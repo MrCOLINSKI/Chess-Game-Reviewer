@@ -44,8 +44,10 @@ function boot() {
 
 export function sf_mode() { return mode; }
 
+// Queued behind any running search so the hash is never cleared mid-search.
 export function sf_new_game() {
-  if (worker) worker.postMessage("ucinewgame");
+  const run = () => { if (worker) worker.postMessage("ucinewgame"); };
+  chain = chain.then(run, run);
 }
 
 export function sf_stop() {
