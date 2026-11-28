@@ -103,6 +103,7 @@ button { font: inherit; color: inherit; }
 /* moves: the piece glides from its origin square */
 .slide { animation: piece-slide .42s cubic-bezier(.3, .7, .3, 1) both; }
 @keyframes piece-slide { from { transform: translate(var(--dx), var(--dy)); } to { transform: none; } }
+.sample.instant .sample-body > *, .sample.instant .slide, .sample.instant .sample-note { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { .sample-body > *, .slide { animation: none; } }
 .sample-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 12.5px; margin-bottom: 2px; }
 .sample-place { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

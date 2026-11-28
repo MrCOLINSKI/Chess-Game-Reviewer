@@ -122,15 +122,22 @@ fn SampleReview() -> impl IntoView {
     // Direction of the last switch, so the next game slides in from that side.
     let dir = RwSignal::new(1i8);
 
-    let show = move |i: usize| {
+    // When the user switches (wheel, swipe, dot) everything is instant: the game
+    // appears on its key move with no transitions. Auto-rotation animates.
+    let instant = RwSignal::new(false);
+    let show = move |i: usize, by_user: bool| {
         let (cur, next) = (idx.get_untracked(), i % n);
         dir.set(if next >= cur { 1 } else { -1 });
-        idx.set(next);
-        back.set(LEAD_IN);
+        instant.set(by_user);
+        back.set(if by_user { 0 } else { LEAD_IN });
         held.set(0);
+        idx.set(next);
     };
-    let step_game = move |d: isize| {
-        show((idx.get_untracked() as isize + d).rem_euclid(n as isize) as usize);
+    let step_game = move |d: isize, by_user: bool| {
+        show(
+            (idx.get_untracked() as isize + d).rem_euclid(n as isize) as usize,
+            by_user,
+        );
         // wrap-around keeps the direction of travel
         dir.set(if d < 0 { -1 } else { 1 });
     };
@@ -142,7 +149,7 @@ fn SampleReview() -> impl IntoView {
             } else if held.get_untracked() < HOLD {
                 held.update(|h| *h += 1);
             } else {
-                step_game(1);
+                step_game(1, false);
             }
         },
         std::time::Duration::from_millis(TICK_MS.into()),
@@ -150,22 +157,35 @@ fn SampleReview() -> impl IntoView {
         on_cleanup(move || h.clear());
     }
 
-    // Mouse wheel: one game per notch, throttled so a trackpad flick isn't ten games.
-    let last_wheel = RwSignal::new(0f64);
+    // Mouse wheel / trackpad: small deltas add up to one "notch" (~80px) per game,
+    // with a short gap between switches so one flick doesn't spin through every game.
+    let wheel_acc = RwSignal::new(0f64);
+    let last_event = RwSignal::new(0f64);
+    let last_switch = RwSignal::new(0f64);
     let on_wheel = move |ev: leptos::ev::WheelEvent| {
         let d = if ev.delta_y().abs() >= ev.delta_x().abs() {
             ev.delta_y()
         } else {
             ev.delta_x()
         };
-        if d.abs() < 4.0 {
-            return;
-        }
+        // Lines / pages (Firefox) to pixels.
+        let d = match ev.delta_mode() {
+            1 => d * 40.0,
+            2 => d * 400.0,
+            _ => d,
+        };
         ev.prevent_default();
         let now = js_sys::Date::now();
-        if now - last_wheel.get_untracked() > 450.0 {
-            last_wheel.set(now);
-            step_game(if d > 0.0 { 1 } else { -1 });
+        if now - last_event.get_untracked() > 400.0 {
+            wheel_acc.set(0.0);
+        }
+        last_event.set(now);
+        wheel_acc.update(|a| *a += d);
+        let acc = wheel_acc.get_untracked();
+        if acc.abs() >= 80.0 && now - last_switch.get_untracked() > 120.0 {
+            wheel_acc.set(0.0);
+            last_switch.set(now);
+            step_game(if acc > 0.0 { 1 } else { -1 }, true);
         }
     };
     // Horizontal swipe on touch screens (vertical swipes still scroll the page).
@@ -179,7 +199,7 @@ fn SampleReview() -> impl IntoView {
         {
             let (dx, dy) = (t.client_x() - x0, t.client_y() - y0);
             if dx.abs() > 40 && dx.abs() > dy.abs() * 2 {
-                step_game(if dx < 0 { 1 } else { -1 });
+                step_game(if dx < 0 { 1 } else { -1 }, true);
             }
         }
         touch_start.set(None);
@@ -219,7 +239,7 @@ fn SampleReview() -> impl IntoView {
                     badge: (ply == key_ply).then_some((mv.to, class)),
                     arrow: None,
                     check: pos.is_check(),
-                    slide: true,
+                    slide: !instant.get_untracked(),
                 })
             }
         };
@@ -262,13 +282,13 @@ fn SampleReview() -> impl IntoView {
     };
 
     view! {
-        <aside class="sample" aria-label="Famous moves" on:wheel=on_wheel on:touchstart=on_touch_start on:touchend=on_touch_end>
+        <aside class="sample" class:instant=move || instant.get() aria-label="Famous moves" on:wheel=on_wheel on:touchstart=on_touch_start on:touchend=on_touch_end>
             {card}
             <div class="sample-dots" role="tablist">
                 {(0..n).map(|i| view! {
                     <button class="dot-btn" class:active=move || idx.get() == i role="tab"
                         aria-label=format!("{} vs {}", SAMPLES[i].white, SAMPLES[i].black)
-                        on:click=move |_| show(i)></button>
+                        on:click=move |_| show(i, true)></button>
                 }).collect_view()}
             </div>
         </aside>
