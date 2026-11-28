@@ -2,7 +2,7 @@
 use crate::book::Book;
 use crate::pgn::Game;
 use crate::score::Score;
-use shakmaty::{san::San, uci::UciMove, CastlingMode, Chess, Color, Move, Position, Role};
+use shakmaty::{san::San, uci::UciMove, Chess, Color, Move, Position, Role};
 
 /// Engine verdict for one position (White POV).
 #[derive(Debug, Clone, PartialEq)]
@@ -59,22 +59,6 @@ impl Class {
             Class::Mistake => "Mistake",
             Class::Miss => "Miss",
             Class::Blunder => "Blunder",
-        }
-    }
-    /// CSS class suffix.
-    pub fn css(self) -> &'static str {
-        match self {
-            Class::Brilliant => "brilliant",
-            Class::Great => "great",
-            Class::Best => "best",
-            Class::Excellent => "excellent",
-            Class::Good => "good",
-            Class::Book => "book",
-            Class::Forced => "forced",
-            Class::Inaccuracy => "inaccuracy",
-            Class::Mistake => "mistake",
-            Class::Miss => "miss",
-            Class::Blunder => "blunder",
         }
     }
     /// Whether the board should show an arrow to the better move.
@@ -227,10 +211,11 @@ fn comment_for(class: Class, san: &str, best: Option<&str>) -> String {
 }
 
 /// Per move: the grade it gets without the engine (Book or Forced), if any.
-/// Book only applies while every move so far is theory from the standard start.
+/// Book only applies while every move so far is theory from the standard start
+/// (same rule as `Book::openings_along`).
 fn engine_free_classes(game: &Game) -> Vec<Option<Class>> {
     let book = Book::get();
-    let mut in_book = game.mode == CastlingMode::Standard && game.positions[0] == Chess::default();
+    let mut in_book = game.positions[0] == Chess::default();
     game.positions
         .windows(2)
         .map(|w| {
@@ -384,6 +369,29 @@ mod tests {
             best: Some(best.into()),
             second: None,
         })
+    }
+
+    #[test]
+    fn great_and_miss() {
+        // Off-book start, so every move is graded by the evals below.
+        let g = parse("[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]\n\n1. e4 Kd7 2. Kd2 *").unwrap();
+        let evals = vec![
+            // e4 is the only good move: the second-best line is far worse.
+            Some(PosEval {
+                score: Score::Cp(0),
+                best: Some("e2e4".into()),
+                second: Some(Score::Cp(-300)),
+            }),
+            ev(0, "e8f7"),   // Kd7 blunders: +6 for White
+            ev(600, "e1f2"), // Kd2 lets most of it go, but White stays better
+            ev(150, "d7e6"),
+        ];
+        let m: Vec<_> = review(&g, &evals)
+            .moves
+            .into_iter()
+            .map(|m| m.unwrap().class)
+            .collect();
+        assert_eq!(m, [Class::Great, Class::Blunder, Class::Miss]);
     }
 
     #[test]

@@ -97,7 +97,9 @@ fn parse_headers(pgn: &str) -> (Vec<(String, String)>, String) {
             let inner = &t[1..t.len() - 1];
             if let Some(sp) = inner.find(char::is_whitespace) {
                 let key = inner[..sp].to_string();
-                let val = inner[sp..].trim().trim_matches('"').replace("\\\"", "\"");
+                let val = inner[sp..].trim();
+                let val = val.strip_prefix('"').unwrap_or(val);
+                let val = val.strip_suffix('"').unwrap_or(val).replace("\\\"", "\"");
                 headers.push((key, val));
             }
         } else {
@@ -192,15 +194,9 @@ fn clean_token(tok: &str) -> Option<String> {
         return None;
     }
     // "0-0" style castling
-    let t = match t {
-        "0-0" => "O-O",
-        "0-0-0" => "O-O-O",
-        "0-0+" => "O-O+",
-        "0-0-0+" => "O-O-O+",
-        "0-0#" => "O-O#",
-        "0-0-0#" => "O-O-O#",
-        x => x,
-    };
+    if t.starts_with("0-0") {
+        return Some(t.replace('0', "O"));
+    }
     Some(t.to_string())
 }
 
@@ -273,7 +269,9 @@ pub fn parse(pgn: &str) -> Result<Game, PgnError> {
         .map(str::to_ascii_lowercase)
         .as_deref()
     {
-        None | Some("") | Some("standard") | Some("chess") => CastlingMode::Standard,
+        None | Some("") | Some("standard") | Some("chess") | Some("from position") => {
+            CastlingMode::Standard
+        }
         Some("chess960") | Some("chess 960") | Some("fischerandom") => CastlingMode::Chess960,
         Some(other) => return Err(PgnError::UnsupportedVariant(other.to_string())),
     };
@@ -412,6 +410,11 @@ mod tests {
         let pgn = "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]\n\n1. e4 Kd7 *";
         let g = parse(pgn).unwrap();
         assert_eq!(g.moves.len(), 2);
+        // lichess marks set-up standard games this way
+        let lichess = format!("[Variant \"From Position\"]\n{pgn}");
+        assert_eq!(parse(&lichess).unwrap().moves.len(), 2);
+        let (h, _) = parse_headers("[Event \"a \\\"b\\\"\"]\n\n1. e4");
+        assert_eq!(h[0].1, "a \"b\"");
     }
 
     #[test]

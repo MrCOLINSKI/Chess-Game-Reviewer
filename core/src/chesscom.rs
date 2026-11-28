@@ -126,8 +126,6 @@ pub struct ApiGame {
     #[serde(default)]
     pub end_time: i64,
     #[serde(default)]
-    pub rated: bool,
-    #[serde(default)]
     pub time_class: String,
     #[serde(default)]
     pub rules: String,
@@ -171,15 +169,12 @@ impl GameSummary {
     }
     /// "Rapid · 10 min · Nov 3, 2026 · checkmate" (date supplied by the caller).
     pub fn subtitle(&self, date: &str) -> String {
-        let mut parts = Vec::new();
-        if !self.game.time_class.is_empty() {
-            parts.push(capitalize(&self.game.time_class));
-        }
-        parts.push(self.time_label());
-        parts.push(date.to_string());
-        if !self.ending().is_empty() {
-            parts.push(self.ending().to_string());
-        }
+        let mut parts = vec![
+            capitalize(&self.game.time_class),
+            self.time_label(),
+            date.to_string(),
+            self.ending().to_string(),
+        ];
         parts.retain(|p| !p.is_empty());
         parts.join(" · ")
     }
@@ -290,8 +285,6 @@ pub struct Profile {
     pub avatar: Option<String>,
     #[serde(default)]
     pub username: String,
-    #[serde(default)]
-    pub name: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
 }

@@ -21,7 +21,7 @@ Everything runs in the browser — no server:
 |---|---|
 | `core/` | Pure Rust logic, unit-tested natively (`cargo test -p review-core`) |
 | `web/` | Leptos UI, Stockfish assets, `_headers`, `index.html` |
-| `e2e/` | Local server with Netlify-like headers + Playwright smoke test (mocked chess.com) |
+| `e2e/` | Local static server + Playwright smoke test (mocked chess.com; fails on page errors) |
 
 ## Build
 

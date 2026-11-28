@@ -18,7 +18,7 @@ pub fn class_color(c: Class) -> &'static str {
 }
 
 fn icon_url(c: Class) -> String {
-    format!("icons/{}.png", c.css())
+    format!("icons/{}.png", c.name().to_ascii_lowercase())
 }
 
 /// Icon in a 20x20 coordinate space, for embedding in other SVGs (board badge).

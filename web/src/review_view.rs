@@ -691,7 +691,7 @@ fn move_cell(game: &Game, rev: Memo<Review>, i: usize, ply: RwSignal<usize>) -> 
             class:current=move || ply.get() == target
             style=move || class.get().map(|c| format!("--c:{}", class_color(c))).unwrap_or_default()
             data-ply=target.to_string()
-            data-class=move || class.get().map(|c| c.css())
+            data-class=move || class.get().map(|c| c.name().to_ascii_lowercase())
             aria-label=aria
             on:click=move |_| ply.set(target)
         >

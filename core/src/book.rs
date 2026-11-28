@@ -66,7 +66,8 @@ impl Book {
     /// named book position up to that point (kept after the game leaves book).
     pub fn openings_along(&self, positions: &[Chess]) -> Vec<Option<Opening>> {
         let mut cur: Option<&Opening> = None;
-        let mut in_book = true;
+        // Only games from the standard start can be in book.
+        let mut in_book = positions.first() == Some(&Chess::default());
         positions
             .iter()
             .enumerate()
@@ -80,20 +81,6 @@ impl Book {
                 cur.cloned()
             })
             .collect()
-    }
-
-    /// Deepest named opening along a game's positions (only while still in book).
-    pub fn opening_of(&self, positions: &[Chess]) -> Option<Opening> {
-        let mut best = None;
-        for p in positions.iter().skip(1) {
-            if !self.contains(p) {
-                break;
-            }
-            if let Some(o) = self.name(p) {
-                best = Some(o.clone());
-            }
-        }
-        best
     }
 }
 
@@ -120,7 +107,7 @@ mod tests {
         let g = parse("1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. h4").unwrap();
         assert!(b.contains(&g.positions[1]));
         assert!(b.contains(&g.positions[10]));
-        let o = b.opening_of(&g.positions).unwrap();
+        let o = b.openings_along(&g.positions).pop().flatten().unwrap();
         assert!(o.name.contains("Najdorf"), "{}", o.name);
         assert!(o.eco.starts_with('B'));
     }
