@@ -76,7 +76,7 @@ pub fn ChessComReview(user: String, year: u32, month: u32, id: String) -> impl I
             let u = back_user.clone();
             view! {
                 <div class="empty"><div class="empty-ico">"♛"</div><p>{e}</p>
-                <button class="btn primary" on:click=move |_| go(Route::Games { user: u.clone(), month: Some((year, month)) })>"Back to games"</button></div>
+                <button class="btn primary" on:click=move |_| go(Route::Games { user: u.clone(), month: Some((year, month)) })>"← Back"</button></div>
             }.into_any()
         }
         Some(Ok(data)) => {
@@ -269,7 +269,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         move || {
             let p = ply.get();
             if p == 0 {
-                return view! { <div class="comment neutral"><span class="c-text">"Starting position. Use ← → or click a move."</span></div> }.into_any();
+                return view! { <div class="comment neutral"><span class="c-text">"Starting position. Use ← → or the buttons below, or tap a move."</span></div> }.into_any();
             }
             let r = rev.get();
             match r.moves.get(p - 1).cloned().flatten() {
@@ -292,9 +292,14 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     // move list
     let list_ref = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
-        let _ = ply.get();
+        let p = ply.get();
+        let _ = rev.get();
         if let Some(list) = list_ref.get() {
-            if let Ok(Some(cur)) = list.query_selector(".mv.current") {
+            if p == 0 {
+                list.set_scroll_top(0);
+                return;
+            }
+            if let Ok(Some(cur)) = list.query_selector(&format!("[data-ply=\"{p}\"]")) {
                 if let Ok(cur) = cur.dyn_into::<web_sys::HtmlElement>() {
                     let top = cur.offset_top() as f64;
                     let h = cur.offset_height() as f64;
@@ -313,7 +318,6 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         let game = game.clone();
         move || {
             let r = rev.get();
-            let cur = ply.get();
             let mut rows = Vec::new();
             let start_black = game.positions[0].turn() == Color::Black;
             let start_no = game.positions[0].fullmoves().get();
@@ -324,11 +328,11 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 if i == 0 && start_black {
                     cells.push(view! { <span class="mv empty">"…"</span> }.into_any());
                 } else {
-                    cells.push(move_cell(&game, &r, i, cur, ply));
+                    cells.push(move_cell(&game, &r, i, ply));
                     i += 1;
                 }
                 if i < n {
-                    cells.push(move_cell(&game, &r, i, cur, ply));
+                    cells.push(move_cell(&game, &r, i, ply));
                     i += 1;
                 }
                 rows.push(view! { <div class="mrow"><span class="mno">{format!("{row_no}.")}</span>{cells}</div> });
@@ -344,7 +348,9 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         let black = data.black.clone();
         move || {
             let r: Review = rev.get();
-            let acc = |a: Option<f64>| a.map(|a| format!("{a:.1}")).unwrap_or_else(|| "—".into());
+            let (d, t) = progress.get();
+            let complete = d == t;
+            let acc = |a: Option<f64>| if complete { a.map(|a| format!("{a:.1}")).unwrap_or_else(|| "—".into()) } else { "…".into() };
             let rows = Class::ALL
                 .iter()
                 .enumerate()
@@ -408,7 +414,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     view! {
         <section class="review">
             <div class="review-head">
-                <button class="btn ghost" on:click=move |_| go(back2.clone())>"← Games"</button>
+                <button class="btn ghost" on:click=move |_| go(back2.clone())>"← Back"</button>
                 <div class="rh-title">
                     <h2>{title}<span class="result-tag">{result}</span></h2>
                     <div class="muted small">{subtitle}</div>
@@ -447,12 +453,12 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     </div>
                     <div class="pname bottom">{move || fmt_player(bottom_name())}</div>
                     <div class="controls">
-                        <button class="btn icon" title="Start (↑)" on:click=move |_| ply.set(0)>"⏮"</button>
-                        <button class="btn icon" title="Previous (←)" on:click=move |_| ply.update(|p| *p = p.saturating_sub(1))>"◀"</button>
-                        <button class="btn icon" title="Next (→)" on:click=move |_| ply.update(|p| *p = (*p + 1).min(n))>"▶"</button>
-                        <button class="btn icon" title="End (↓)" on:click=move |_| ply.set(n)>"⏭"</button>
-                        <button class="btn icon" title="Flip board (F)" on:click=move |_| flipped.update(|f| *f = !*f)>"⇅"</button>
-                        <button class="btn icon" class:active=move || show_arrow.get() title="Show best-move arrow" on:click=move |_| show_arrow.update(|a| *a = !*a)>"➚"</button>
+                        <button class="btn icon" title="Start (↑)" aria-label="First move" on:click=move |_| ply.set(0)>"⏮"</button>
+                        <button class="btn icon" title="Previous (←)" aria-label="Previous move" on:click=move |_| ply.update(|p| *p = p.saturating_sub(1))>"◀"</button>
+                        <button class="btn icon" title="Next (→)" aria-label="Next move" on:click=move |_| ply.update(|p| *p = (*p + 1).min(n))>"▶"</button>
+                        <button class="btn icon" title="End (↓)" aria-label="Last move" on:click=move |_| ply.set(n)>"⏭"</button>
+                        <button class="btn icon" title="Flip board (F)" aria-label="Flip board" on:click=move |_| flipped.update(|f| *f = !*f)>"⇅"</button>
+                        <button class="btn icon wide" class:active=move || show_arrow.get() aria-pressed=move || show_arrow.get().to_string() title="Show the better move as an arrow" on:click=move |_| show_arrow.update(|a| *a = !*a)>{move || if show_arrow.get() { "Hints on" } else { "Hints off" }}</button>
                     </div>
                 </div>
 
@@ -469,17 +475,17 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     }
 }
 
-fn move_cell(game: &Game, r: &Review, i: usize, cur: usize, ply: RwSignal<usize>) -> AnyView {
+fn move_cell(game: &Game, r: &Review, i: usize, ply: RwSignal<usize>) -> AnyView {
     let san = game.moves[i].san.clone();
     let class = r.moves.get(i).cloned().flatten().map(|m| m.class);
-    let is_cur = cur == i + 1;
     let target = i + 1;
     let icon = class.map(|c| {
         view! { <span class="mico" style=format!("background:{}", class_color(c)) title=c.name()>{c.glyph()}</span> }
     });
+    let aria = match class { Some(c) => format!("{} ({})", game.moves[i].san, c.name()), None => game.moves[i].san.clone() };
     let css = class.map(|c| format!("mv cls-{}", c.css())).unwrap_or_else(|| "mv".into());
     view! {
-        <button class=css class:current=is_cur on:click=move |_| ply.set(target)>{icon}<span class="san">{san}</span></button>
+        <button class=css class:current=move || ply.get() == target data-ply=target.to_string() aria-label=aria on:click=move |_| ply.set(target)>{icon}<span class="san">{san}</span></button>
     }
     .into_any()
 }

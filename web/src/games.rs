@@ -124,7 +124,8 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                     </div>
                 }.into_any(),
                 Some(Ok(ms)) if ms.is_empty() => view! {
-                    <div class="empty"><div class="empty-ico">"♙"</div><p>"This player hasn't finished any games yet."</p></div>
+                    <div class="empty"><div class="empty-ico">"♙"</div><p>"This player hasn’t finished any games yet."</p>
+                    <button class="btn primary" on:click=move |_| go(Route::Home)>"Search another player"</button></div>
                 }.into_any(),
                 Some(Ok(ms)) => {
                     let sel = selected.get().map(|m| format!("{}-{}", m.year, m.month)).unwrap_or_default();
@@ -204,6 +205,13 @@ fn game_row(g: GameSummary, user: &str, month: Option<Month>) -> impl IntoView {
         _ => "◷",
     };
     let ending = g.ending();
+    let unsupported = {
+        let r = g.game.rules.as_str();
+        let mut c = r.chars();
+        let name = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_else(|| "Variant".into());
+        format!("{name} isn’t supported")
+    };
+    let phone_line = format!("{} · {}", g.time_label(), if ending.is_empty() { "" } else { ending });
     let route = month.map(|m| Route::Review { user: user.to_string(), year: m.year, month: m.month, id: game_id(&g.game.url) });
     let reviewable = g.reviewable && route.is_some();
     let click = move |_| {
@@ -226,7 +234,8 @@ fn game_row(g: GameSummary, user: &str, month: Option<Month>) -> impl IntoView {
             </span>
             <span class="meta right">
                 <span class="muted small">{format_date(g.game.end_time)}</span>
-                {if reviewable { view! { <span class="go">"Review →"</span> }.into_any() } else { view! { <span class="muted small">"Variant not supported"</span> }.into_any() }}
+                <span class="muted small phone-only">{phone_line}</span>
+                {if reviewable { view! { <span class="go">"Review →"</span> }.into_any() } else { view! { <span class="muted small">{unsupported.clone()}</span> }.into_any() }}
             </span>
         </button>
     }
