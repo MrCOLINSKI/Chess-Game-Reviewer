@@ -35,7 +35,7 @@ pub fn Home() -> impl IntoView {
             <h1>"Review your chess.com games"</h1>
             <p class="sub">"Pick any game you played and Stockfish 19 goes through it move by move: accuracy for both players, every blunder and missed chance, and the better move each time. It runs in your browser."</p>
             <form class="search" on:submit=move |ev| { ev.prevent_default(); submit(); }>
-                <span class="search-icon">"@"</span>
+                <img class="search-icon" src="brand/chesscom-pawn.svg" alt="chess.com" width="16" height="22"/>
                 <input
                     type="text"
                     placeholder="chess.com username"

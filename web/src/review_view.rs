@@ -430,7 +430,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                             view! { <option value=d.to_string() selected=move || depth.get() == d>{l}</option> }
                         }).collect_view()}
                     </select>
-                    {link.map(|l| view! { <a class="btn ghost sm" href=l target="_blank" rel="noopener">"Open on chess.com ↗"</a> })}
+                    {link.map(|l| view! { <a class="btn ghost sm" href=l target="_blank" rel="noopener"><img src="brand/chesscom-pawn.svg" alt="" width="11" height="15"/>"Open on chess.com"</a> })}
                 </div>
             </div>
 
