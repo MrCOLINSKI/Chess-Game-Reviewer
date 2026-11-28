@@ -33,11 +33,15 @@ or `python3 e2e/serve.py 8080` after building to test with headers.
 
 ## Deploy to Netlify
 
-Drag `web/dist` onto Netlify's deploy page, or `netlify deploy --prod --dir web/dist`.
-`web/dist/_headers` sets `Cross-Origin-Opener-Policy`/`Cross-Origin-Embedder-Policy` so
-Stockfish can use multiple threads.
+**From GitHub (recommended):** Netlify → *Add new site* → *Import an existing project* → GitHub →
+pick this repo and branch → *Deploy*. Build settings come from `netlify.toml` (installs Rust,
+downloads Trunk, runs `trunk build`); the first build takes a few minutes.
 
-For Git-based deploys, `netlify.toml` builds with Rust + Trunk on Netlify's image.
+**Manual:** build locally, then drag `web/dist` onto Netlify's deploy page
+(or `netlify deploy --prod --dir web/dist`).
+
+`web/_headers` (copied into `dist`) sets `Cross-Origin-Opener-Policy`/`Cross-Origin-Embedder-Policy`
+so Stockfish can use multiple threads.
 
 ## Tests
 
