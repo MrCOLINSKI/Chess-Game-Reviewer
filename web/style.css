@@ -129,7 +129,6 @@ button { font: inherit; color: inherit; }
 .search .btn { padding: 10px 18px; }
 .hint { color: var(--loss); font-size: 13px; margin: 8px 2px 0; display: none; }
 .hint.show { display: block; }
-.recent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; font-size: 13px; }
 .pgn-box { margin-top: 12px; }
 .pgn-box textarea { width: 100%; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; resize: vertical; margin-bottom: 8px; }
 .pgn-box textarea:focus { outline: none; border-color: var(--accent); }

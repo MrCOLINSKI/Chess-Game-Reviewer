@@ -1,94 +1,111 @@
-// Minimal glue between Rust and the Stockfish 19 WASM web worker.
+// Minimal glue between Rust and the Stockfish 19 WASM web workers.
 // All parsing and logic lives in Rust; this only moves strings.
-let worker = null;
-let ready = null;
-let chain = Promise.resolve();
+//
+// One single-threaded engine per spare core, each searching its own
+// positions. Measured on a 4-core machine (87-move game, depth 14):
+// 3 single-thread engines 7.4 s, one 3-thread engine 57 s. The WASM
+// multithreaded build scales badly at review depths, so it isn't used.
+
+const cores = navigator.hardwareConcurrency || 2;
+// Leave one core for the page; cap the count so phones don't run out of memory.
+const maxSlots = (navigator.deviceMemory || 8) <= 4 ? 2 : 4;
+const SLOTS = Math.max(1, Math.min(cores - 1, maxSlots));
+const HASH = 32;
+const FILE = "stockfish/stockfish-19-lite-single.js";
+
 let mode = "loading";
 
-function boot() {
-  if (ready) return ready;
-  const cores = navigator.hardwareConcurrency || 1;
-  const mt = self.crossOriginIsolated === true && cores > 1;
-  // Leave one core for the page itself.
-  const threads = mt ? Math.max(1, Math.min(cores - 1, 8)) : 1;
-  const file = mt ? "stockfish/stockfish-19-lite.js" : "stockfish/stockfish-19-lite-single.js";
-  ready = new Promise((resolve, reject) => {
-    try {
-      worker = new Worker(file);
-    } catch (e) {
-      reject(String(e));
-      return;
-    }
-    const timer = setTimeout(() => reject("Engine took too long to load"), 30000);
-    const me = worker;
-    worker.onerror = (e) => {
-      clearTimeout(timer);
-      const msg = "Engine crashed: " + (e.message || "unknown error");
-      reject(msg); // no-op once booted, so reset here too
-      if (current) current(msg);
-      if (worker === me) reset();
-    };
-    const onMsg = (e) => {
-      if (e.data === "readyok") {
-        clearTimeout(timer);
-        worker.removeEventListener("message", onMsg);
-        mode = "Stockfish 19 · " + threads + " thread" + (threads > 1 ? "s" : "");
-        resolve();
+function makeEngine() {
+  const e = { worker: null, ready: null, chain: Promise.resolve(), current: null };
+
+  e.reset = () => {
+    if (e.worker) { try { e.worker.terminate(); } catch (_) {} }
+    e.worker = null;
+    e.ready = null;
+  };
+
+  e.boot = () => {
+    if (e.ready) return e.ready;
+    e.ready = new Promise((resolve, reject) => {
+      let w;
+      try {
+        w = new Worker(FILE);
+      } catch (err) {
+        reject(String(err));
+        return;
       }
-    };
-    worker.addEventListener("message", onMsg);
-    worker.postMessage("uci");
-    if (mt) worker.postMessage("setoption name Threads value " + threads);
-    worker.postMessage("setoption name Hash value 64");
-    worker.postMessage("setoption name MultiPV value 2");
-    worker.postMessage("isready");
-  });
-  ready.catch(() => reset());
-  return ready;
+      e.worker = w;
+      const timer = setTimeout(() => reject("Engine took too long to load"), 30000);
+      w.onerror = (ev) => {
+        clearTimeout(timer);
+        const msg = "Engine crashed: " + (ev.message || "unknown error");
+        reject(msg); // no-op once booted, so reset here too
+        if (e.current) e.current(msg);
+        if (e.worker === w) e.reset();
+      };
+      const onMsg = (ev) => {
+        if (ev.data === "readyok") {
+          clearTimeout(timer);
+          w.removeEventListener("message", onMsg);
+          mode = "Stockfish 19 · " + SLOTS + " engine" + (SLOTS > 1 ? "s" : "");
+          resolve();
+        }
+      };
+      w.addEventListener("message", onMsg);
+      w.postMessage("uci");
+      w.postMessage("setoption name Hash value " + HASH);
+      w.postMessage("setoption name MultiPV value 2");
+      w.postMessage("isready");
+    });
+    e.ready.catch(() => e.reset());
+    return e.ready;
+  };
+
+  return e;
 }
 
-let current = null; // rejecter of the search in flight
-
-function reset() {
-  if (worker) { try { worker.terminate(); } catch (_) {} }
-  worker = null;
-  ready = null;
-}
+const engines = Array.from({ length: SLOTS }, makeEngine);
 
 export function sf_mode() { return mode; }
 
-// Start downloading/initialising the engine before it's needed.
-export function sf_warmup() { boot().catch(() => {}); }
+/// How many searches can run at once.
+export function sf_slots() { return SLOTS; }
+
+// Start downloading/initialising the engines before they're needed.
+export function sf_warmup() { for (const e of engines) e.boot().catch(() => {}); }
 
 // Queued behind any running search so the hash is never cleared mid-search.
 export function sf_new_game() {
-  const run = () => { if (worker) worker.postMessage("ucinewgame"); };
-  chain = chain.then(run, run);
+  for (const e of engines) {
+    const run = () => { if (e.worker) e.worker.postMessage("ucinewgame"); };
+    e.chain = e.chain.then(run, run);
+  }
 }
 
 export function sf_stop() {
-  if (worker) worker.postMessage("stop");
+  for (const e of engines) if (e.worker) e.worker.postMessage("stop");
 }
 
-// Resolves with every info/bestmove line of one search; rejects if the
-// engine dies or stops answering.
-export function sf_analyze(fen, depth, movetime, chess960) {
-  const run = () => boot().then(() => new Promise((resolve, reject) => {
+// Resolves with every info/bestmove line of one search on engine `slot`;
+// rejects if the engine dies or stops answering.
+export function sf_analyze(fen, depth, movetime, chess960, slot) {
+  const e = engines[slot % SLOTS];
+  const run = () => e.boot().then(() => new Promise((resolve, reject) => {
     const lines = [];
-    const w = worker;
+    const w = e.worker;
     const done = (fn, v) => {
       clearTimeout(watchdog);
       w.removeEventListener("message", onMsg);
-      current = null;
+      e.current = null;
       fn(v);
     };
     const watchdog = setTimeout(() => {
-      reset();
+      e.reset();
       done(reject, "Engine stopped responding");
     }, movetime + 20000);
-    current = (msg) => done(reject, msg);
-    const onMsg = (e) => {
-      const l = typeof e.data === "string" ? e.data : "";
+    e.current = (msg) => done(reject, msg);
+    const onMsg = (ev) => {
+      const l = typeof ev.data === "string" ? ev.data : "";
       if (l.startsWith("info") && l.includes(" score ")) {
         lines.push(l);
       } else if (l.startsWith("bestmove")) {
@@ -101,7 +118,7 @@ export function sf_analyze(fen, depth, movetime, chess960) {
     w.postMessage("position fen " + fen);
     w.postMessage("go depth " + depth + " movetime " + movetime);
   }));
-  const p = chain.then(run, run);
-  chain = p.catch(() => {});
+  const p = e.chain.then(run, run);
+  e.chain = p.catch(() => {});
   return p;
 }

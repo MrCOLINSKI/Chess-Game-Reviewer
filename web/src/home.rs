@@ -9,7 +9,6 @@ pub fn Home() -> impl IntoView {
     let show_pgn = RwSignal::new(false);
     let pgn = RwSignal::new(String::new());
     let pgn_err = RwSignal::new(None::<String>);
-    let recent = util::recent_users();
 
     let submit = move || {
         let u = clean_username(&name.get_untracked());
@@ -55,15 +54,6 @@ pub fn Home() -> impl IntoView {
             <p class="hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && clean_username(&n).is_empty() }>
                 "Usernames only contain letters, numbers, _ and -. You can also paste your chess.com profile link."
             </p>
-            {(!recent.is_empty()).then(|| view! {
-                <div class="recent">
-                    <span class="muted">"Recent:"</span>
-                    {recent.into_iter().map(|u| {
-                        let u2 = u.clone();
-                        view! { <button class="chip" on:click=move |_| go(Route::Games { user: u2.clone(), month: None })>{u}</button> }
-                    }).collect_view()}
-                </div>
-            })}
             <button class="link-btn" on:click=move |_| show_pgn.update(|v| *v = !*v)>
                 {move || if show_pgn.get() { "Hide PGN box" } else { "Or paste a PGN instead" }}
             </button>

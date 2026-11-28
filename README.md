@@ -11,9 +11,9 @@ Everything runs in the browser — no server:
 
 - **Rust → WebAssembly** (Leptos) for the whole app: chess.com API client, PGN parsing,
   move legality (`shakmaty`), opening book, UCI parsing, classification and accuracy.
-- **Stockfish 19** (WASM build from `stockfish.js` 19.0.1, "lite" NNUE) in a Web Worker.
-  Multi-threaded when the page is cross-origin isolated (the `_headers` file does this on Netlify),
-  single-threaded fallback otherwise. `web/engine.js` is ~70 lines of glue that only passes UCI strings.
+- **Stockfish 19** (WASM build from `stockfish.js` 19.0.1, "lite" NNUE, single-threaded): one engine per spare core, each in its own Web Worker,
+  splitting the game's positions between them (much faster than the multi-threaded WASM build).
+  `web/engine.js` is a small glue file that only passes UCI strings.
 
 ## Layout
 
@@ -31,8 +31,7 @@ cargo install trunk --locked
 cd web && trunk build          # output: web/dist
 ```
 
-Dev server: `cd web && trunk serve` (single-threaded engine, since it lacks the COOP/COEP headers),
-or `python3 e2e/serve.py 8080` after building to test with headers.
+Dev server: `cd web && trunk serve`, or `python3 e2e/serve.py 8080` to serve a release build.
 
 ## Deploy to Netlify
 
@@ -43,8 +42,7 @@ downloads Trunk, runs `trunk build`); the first build takes a few minutes.
 **Manual:** build locally, then drag `web/dist` onto Netlify's deploy page
 (or `netlify deploy --prod --dir web/dist`).
 
-`web/_headers` (copied into `dist`) sets `Cross-Origin-Opener-Policy`/`Cross-Origin-Embedder-Policy`
-so Stockfish can use multiple threads.
+`web/_headers` (copied into `dist`) sets long cache lifetimes for the engine and assets.
 
 ## Tests
 

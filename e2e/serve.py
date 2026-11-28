@@ -1,12 +1,7 @@
-"""Local static server for web/dist that mimics Netlify's _headers (COOP/COEP)."""
+"""Local static server for web/dist that serves .wasm with the right MIME type."""
 import http.server, sys, os, functools
 
 class H(http.server.SimpleHTTPRequestHandler):
-    def end_headers(self):
-        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
-        self.send_header("Cross-Origin-Embedder-Policy", "credentialless")
-        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        super().end_headers()
     def log_message(self, *a):
         pass
 

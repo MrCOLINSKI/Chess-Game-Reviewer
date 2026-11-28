@@ -226,21 +226,45 @@ fn comment_for(class: Class, san: &str, best: Option<&str>) -> String {
     }
 }
 
+/// Per move: still in known opening theory (only from the standard start).
+fn book_moves(game: &Game) -> Vec<bool> {
+    let book = Book::get();
+    let mut in_book = game.mode == CastlingMode::Standard && game.positions[0] == Chess::default();
+    game.positions[1..]
+        .iter()
+        .map(|after| {
+            in_book = in_book && book.contains(after);
+            in_book
+        })
+        .collect()
+}
+
+/// Per position: whether a deep search can change the review. A position
+/// only feeds the grades of the move into it and the move out of it, so if
+/// both are Book or Forced (graded without the engine), a rough eval will do.
+pub fn needs_deep_eval(game: &Game) -> Vec<bool> {
+    let book = book_moves(game);
+    let settled = |i: usize| book[i] || game.positions[i].legal_moves().len() == 1;
+    let n = game.moves.len();
+    (0..=n)
+        .map(|i| !((i == 0 || settled(i - 1)) && (i == n || settled(i))))
+        .collect()
+}
+
 /// Build the review from whatever evals are available (evals[i] for positions[i]).
 pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
-    let book = Book::get();
+    let book = book_moves(game);
     let n = game.moves.len();
     let mut moves: Vec<Option<MoveReview>> = Vec::with_capacity(n);
-    let mut in_book = game.mode == CastlingMode::Standard && game.positions[0] == Chess::default();
     let mut prev_class: Option<Class> = None;
 
+    #[allow(clippy::needless_range_loop)] // i indexes moves, positions and evals
     for i in 0..n {
         let before = &game.positions[i];
         let after = &game.positions[i + 1];
         let pm = &game.moves[i];
         let color = before.turn();
-
-        in_book = in_book && book.contains(after);
+        let in_book = book[i];
 
         let (Some(Some(eb)), Some(Some(ea))) = (evals.get(i), evals.get(i + 1)) else {
             moves.push(None);
@@ -356,6 +380,15 @@ mod tests {
             best: Some(best.into()),
             second: None,
         })
+    }
+
+    #[test]
+    fn deep_eval_skips_book_positions() {
+        let g = crate::pgn::parse("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 Qh4").unwrap();
+        let d = needs_deep_eval(&g);
+        assert_eq!(d.len(), 9);
+        assert!(!d[0] && !d[6]);
+        assert!(d[7] && d[8]);
     }
 
     #[test]

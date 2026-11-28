@@ -50,26 +50,6 @@ pub fn session_set(key: &str, val: &str) {
     set(true, key, val)
 }
 
-/// Recently searched usernames, newest first (max 6).
-pub fn recent_users() -> Vec<String> {
-    store_get("recent_users")
-        .map(|s| {
-            s.split(',')
-                .filter(|x| !x.is_empty())
-                .map(String::from)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-pub fn push_recent_user(u: &str) {
-    let mut list = recent_users();
-    list.retain(|x| !x.eq_ignore_ascii_case(u));
-    list.insert(0, u.to_string());
-    list.truncate(6);
-    store_set("recent_users", &list.join(","));
-}
-
 pub fn current_hash() -> String {
     window().location().hash().unwrap_or_default()
 }

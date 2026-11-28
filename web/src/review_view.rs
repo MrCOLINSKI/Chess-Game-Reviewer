@@ -13,6 +13,8 @@ use review_core::pgn::{self, Game};
 use review_core::review::{review, Class, PosEval, Review};
 use review_core::score::Score;
 use shakmaty::{Color, Position};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use wasm_bindgen::JsCast;
@@ -218,29 +220,51 @@ fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) {
         } else {
             &[(depth, engine::MOVETIME_MS, true)]
         };
+        // After a quick pass, Book/Forced-only positions keep their rough eval.
+        let deep = review_core::review::needs_deep_eval(&game);
         for &(d, movetime, last) in passes {
-            for i in 0..n {
-                if !is_current(gen) {
-                    return;
-                }
-                let result = engine::analyze(&game, i, d, movetime).await;
-                // A superseded run (user navigated / changed depth) stops quietly.
-                if !is_current(gen) {
-                    return;
-                }
-                match result {
-                    Ok(e) => {
-                        let _ = p.evals.try_update(|v| v[i] = Some(e));
-                        if last {
-                            let _ = p.refined.try_update(|r| *r = i + 1);
+            let todo: Vec<usize> = (0..n).filter(|&i| !(last && quick) || deep[i]).collect();
+            if last {
+                let _ = p.refined.try_set(n - todo.len());
+            }
+            // Each engine pulls the next position, so they stay near each other in the game.
+            let next = Rc::new(Cell::new(0usize));
+            let todo = Rc::new(todo);
+            let workers = (0..engine::sf_slots().max(1)).map(|slot| {
+                let (next, todo, game) = (next.clone(), todo.clone(), game.clone());
+                async move {
+                    loop {
+                        let k = next.get();
+                        let Some(&i) = todo.get(k) else { return true };
+                        next.set(k + 1);
+                        if !is_current(gen) {
+                            return false;
                         }
-                        let _ = p.engine_label.try_set(engine::sf_mode());
-                    }
-                    Err(msg) => {
-                        let _ = p.error.try_set(Some(msg));
-                        return;
+                        let result = engine::analyze(&game, i, d, movetime, slot).await;
+                        // A superseded run (user navigated / changed depth) stops quietly.
+                        if !is_current(gen) {
+                            return false;
+                        }
+                        match result {
+                            Ok(e) => {
+                                let _ = p.evals.try_update(|v| v[i] = Some(e));
+                                if last {
+                                    let _ = p.refined.try_update(|r| *r += 1);
+                                }
+                                let _ = p.engine_label.try_set(engine::sf_mode());
+                            }
+                            Err(msg) => {
+                                let _ = p.error.try_set(Some(msg));
+                                next.set(usize::MAX);
+                                return false;
+                            }
+                        }
                     }
                 }
+            });
+            let ok = futures::future::join_all(workers).await;
+            if !ok.into_iter().all(|x| x) {
+                return;
             }
         }
         if let Some(v) = p.evals.try_get_untracked() {

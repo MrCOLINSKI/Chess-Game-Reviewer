@@ -12,5 +12,7 @@ mod util;
 
 fn main() {
     console_error_panic_hook::set_once();
+    // Searched usernames are no longer remembered; drop the old list.
+    util::store_remove("recent_users");
     leptos::mount::mount_to_body(app::App);
 }

@@ -48,9 +48,6 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
             spawn_local(async move {
                 let ms = api::archives(&user).await;
                 if let Ok(list) = &ms {
-                    if !list.is_empty() {
-                        util::push_recent_user(&user);
-                    }
                     let requested = month.and_then(|(y, m)| {
                         list.iter().find(|x| x.year == y && x.month == m).cloned()
                     });

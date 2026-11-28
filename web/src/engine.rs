@@ -14,7 +14,9 @@ extern "C" {
         depth: u32,
         movetime: u32,
         chess960: bool,
+        slot: u32,
     ) -> Result<JsValue, JsValue>;
+    pub fn sf_slots() -> u32;
     pub fn sf_stop();
     pub fn sf_new_game();
     pub fn sf_mode() -> String;
@@ -29,6 +31,7 @@ pub async fn analyze(
     ply: usize,
     depth: u32,
     movetime_ms: u32,
+    slot: u32,
 ) -> Result<PosEval, String> {
     let pos = &game.positions[ply];
     if let Some(t) = terminal_eval(pos) {
@@ -39,6 +42,7 @@ pub async fn analyze(
         depth,
         movetime_ms,
         game.mode == CastlingMode::Chess960,
+        slot,
     )
     .await
     .map_err(|e| e.as_string().unwrap_or_else(|| "Engine error".into()))?;
