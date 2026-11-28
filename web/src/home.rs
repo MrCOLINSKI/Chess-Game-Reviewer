@@ -43,6 +43,7 @@ pub fn Home() -> impl IntoView {
                     autocapitalize="off"
                     spellcheck="false"
                     aria-label="chess.com username"
+                    on:focus=move |_| crate::engine::sf_warmup()
                     prop:value=move || name.get()
                     on:input=move |ev| name.set(event_target_value(&ev))
                 />

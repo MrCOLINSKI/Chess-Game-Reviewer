@@ -3,7 +3,11 @@ resolver = "2"
 members = ["core", "web"]
 
 [profile.release]
-opt-level = 3
+opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# UI crate is optimised for download size; the analysis core for speed.
+[profile.release.package.review-core]
+opt-level = 3

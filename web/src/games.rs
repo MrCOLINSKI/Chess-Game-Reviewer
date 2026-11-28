@@ -1,9 +1,13 @@
 use crate::api;
+use crate::engine;
 use crate::app::{go, Route};
 use crate::util::{self, format_date, game_id};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use review_core::chesscom::{clean_username, GameSummary, Month, Outcome, Profile};
+
+/// Rows rendered at a time; big months (500+ games) stay snappy.
+const PAGE: usize = 40;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Filter {
@@ -80,6 +84,12 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
             let _ = profile.try_set(p);
         });
     }
+
+    // Get the engine and opening book ready while the user picks a game.
+    engine::sf_warmup();
+    leptos::task::spawn_local(async {
+        let _ = review_core::book::Book::get();
+    });
 
     let user_hdr = user.clone();
     let user_sel = user.clone();
@@ -166,6 +176,12 @@ fn GameList(
     user: String,
     selected: RwSignal<Option<Month>>,
 ) -> impl IntoView {
+    let visible = RwSignal::new(PAGE);
+    Effect::new(move |_| {
+        filter.track();
+        games.track();
+        visible.set(PAGE);
+    });
     move || match games.get() {
         None => view! { <SkeletonList/> }.into_any(),
         Some(Err(e)) => view! { <div class="empty"><p>{e}</p></div> }.into_any(),
@@ -177,14 +193,19 @@ fn GameList(
             }
             let month = selected.get_untracked();
             let count = shown.len();
+            let limit = visible.get();
+            let more = count.saturating_sub(limit);
             view! {
                 <div class="muted small count">{format!("{count} game{}", if count == 1 { "" } else { "s" })}</div>
                 <div class="list">
                     <div class="game-head" aria-hidden="true">
                         <span>"Time"</span><span>"Players"</span><span class="c">"Result"</span><span></span><span class="c">"Moves"</span><span class="r">"Date"</span>
                     </div>
-                    {shown.into_iter().map(|g| game_row(g, &user, month.clone())).collect_view()}
+                    {shown.into_iter().take(limit).map(|g| game_row(g, &user, month.clone())).collect_view()}
                 </div>
+                {(more > 0).then(|| view! {
+                    <button class="btn more" on:click=move |_| visible.update(|v| *v += PAGE)>{format!("Show {} more", more.min(PAGE))}</button>
+                })}
             }.into_any()
         }
     }

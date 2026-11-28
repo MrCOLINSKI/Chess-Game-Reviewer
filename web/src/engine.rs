@@ -13,6 +13,7 @@ extern "C" {
     pub fn sf_stop();
     pub fn sf_new_game();
     pub fn sf_mode() -> String;
+    pub fn sf_warmup();
 }
 
 /// Hard cap per position so one sharp position can't stall the review.

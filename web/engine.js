@@ -55,6 +55,9 @@ function reset() {
 
 export function sf_mode() { return mode; }
 
+// Start downloading/initialising the engine before it's needed.
+export function sf_warmup() { boot().catch(() => {}); }
+
 // Queued behind any running search so the hash is never cleared mid-search.
 export function sf_new_game() {
   const run = () => { if (worker) worker.postMessage("ucinewgame"); };
