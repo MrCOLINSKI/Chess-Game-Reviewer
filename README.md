@@ -52,4 +52,5 @@ node e2e/smoke.js http://127.0.0.1:8080/
 - Stockfish 19 — GPLv3 (`web/assets/stockfish/COPYING.txt`), WASM port by Nathan Rugg.
 - Pieces — Cburnett (CC BY-SA 3.0), via cm-chessboard.
 - Opening names — lichess-org/chess-openings (CC0).
+- Move-classification and time-control icons (`web/assets/icons`) are from chess.com's public brand resources (chess.com/article/view/chess-com-brand-resources).
 - Not affiliated with chess.com; uses its public API.
