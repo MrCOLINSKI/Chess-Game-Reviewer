@@ -2,6 +2,8 @@
 use review_core::review::Class;
 use shakmaty::{Chess, Color, Position, Role};
 use std::fmt::Write;
+pub use crate::icons::class_color;
+use crate::icons::class_icon_inner;
 
 pub const SPRITE: &str = include_str!("pieces.svg");
 const SQ: f64 = 40.0;
@@ -27,22 +29,6 @@ fn xy(sq: u8, flipped: bool) -> (f64, f64) {
 
 fn piece_id(color: Color, role: Role) -> String {
     format!("{}{}", if color == Color::White { 'w' } else { 'b' }, role.char())
-}
-
-pub fn class_color(c: Class) -> &'static str {
-    match c {
-        Class::Brilliant => "#26c2b0",
-        Class::Great => "#5b8fd6",
-        Class::Best => "#7fbf4d",
-        Class::Excellent => "#8fc057",
-        Class::Good => "#9bb38a",
-        Class::Book => "#b08a63",
-        Class::Forced => "#97a3ad",
-        Class::Inaccuracy => "#f2c14e",
-        Class::Mistake => "#f08c2e",
-        Class::Miss => "#ee6b55",
-        Class::Blunder => "#e0413a",
-    }
 }
 
 pub fn board_svg(s: &BoardState) -> String {
@@ -96,14 +82,8 @@ pub fn board_svg(s: &BoardState) -> String {
     }
     if let Some((sq, c)) = s.badge {
         let (x, y) = xy(sq, s.flipped);
-        let (cx, cy) = ((x + 35.0).min(312.0), (y + 5.0).max(8.0));
-        let _ = write!(
-            o,
-            r##"<g class="badge"><circle cx="{cx}" cy="{cy}" r="8" fill="{}" stroke="#fff" stroke-width="1.2"/><text x="{cx}" y="{}" text-anchor="middle" class="badge-t">{}</text></g>"##,
-            class_color(c),
-            cy + 3.2,
-            c.glyph()
-        );
+        let (bx, by) = ((x + 27.0).min(304.0), (y - 4.0).max(0.0));
+        let _ = write!(o, r#"<g transform="translate({bx},{by}) scale(0.78)">{}</g>"#, class_icon_inner(c));
     }
     o.push_str("</svg>");
     o

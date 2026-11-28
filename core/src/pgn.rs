@@ -210,6 +210,12 @@ pub fn move_squares(mv: &Move, _mode: CastlingMode) -> (u8, u8) {
     (from, to)
 }
 
+/// Number of full moves in a PGN without validating them (for list views).
+pub fn move_count(pgn: &str) -> usize {
+    let (_, body) = parse_headers(pgn);
+    san_tokens(&body).len().div_ceil(2)
+}
+
 pub fn parse(pgn: &str) -> Result<Game, PgnError> {
     let (headers, body) = parse_headers(pgn);
     let hv = |k: &str| {
@@ -268,6 +274,12 @@ mod tests {
         assert_eq!(g.moves[0].uci, "e2e4");
         assert_eq!(g.moves[13].san, "Nf3#");
         assert!(g.positions[14].is_checkmate());
+    }
+
+    #[test]
+    fn counts_moves() {
+        assert_eq!(move_count(CHESSCOM), 7);
+        assert_eq!(move_count("[A \"b\"]\n\n1. e4 e5 2. Nf3 *"), 2);
     }
 
     #[test]

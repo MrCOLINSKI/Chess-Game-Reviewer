@@ -282,7 +282,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     let color = class_color(m.class);
                     view! {
                         <div class="comment" style=format!("--c:{color}")>
-                            <span class="c-ico" style=format!("background:{color}")>{m.class.glyph()}</span>
+                            <span class="c-ico" inner_html=crate::icons::class_icon(m.class)></span>
                             <span class="c-text">{m.comment.clone()}</span>
                             <span class="c-eval">{ev}</span>
                         </div>
@@ -364,7 +364,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     view! {
                         <div class="crow" class:zero=wc + bc == 0>
                             <span class="cnum" style=format!("color:{color}")>{wc}</span>
-                            <span class="cname"><span class="cico" style=format!("background:{color}")>{c.glyph()}</span>{c.name()}</span>
+                            <span class="cname"><span class="cico" inner_html=crate::icons::class_icon(*c)></span>{c.name()}</span>
                             <span class="cnum" style=format!("color:{color}")>{bc}</span>
                         </div>
                     }
@@ -488,7 +488,7 @@ fn move_cell(game: &Game, r: &Review, i: usize, ply: RwSignal<usize>) -> AnyView
     let class = r.moves.get(i).cloned().flatten().map(|m| m.class);
     let target = i + 1;
     let icon = class.map(|c| {
-        view! { <span class="mico" style=format!("background:{}", class_color(c)) title=c.name()>{c.glyph()}</span> }
+        view! { <span class="mico" title=c.name() inner_html=crate::icons::class_icon(c)></span> }
     });
     let aria = match class { Some(c) => format!("{} ({})", game.moves[i].san, c.name()), None => game.moves[i].san.clone() };
     let css = class.map(|c| format!("mv cls-{}", c.css())).unwrap_or_else(|| "mv".into());

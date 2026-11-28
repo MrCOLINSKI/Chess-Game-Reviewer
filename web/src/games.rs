@@ -180,6 +180,9 @@ fn GameList(
             view! {
                 <div class="muted small count">{format!("{count} game{}", if count == 1 { "" } else { "s" })}</div>
                 <div class="list">
+                    <div class="game-head" aria-hidden="true">
+                        <span>"Time"</span><span>"Players"</span><span class="c">"Result"</span><span></span><span class="c">"Moves"</span><span class="r">"Date"</span>
+                    </div>
                     {shown.into_iter().map(|g| game_row(g, &user, month.clone())).collect_view()}
                 </div>
             }.into_any()
@@ -187,31 +190,37 @@ fn GameList(
     }
 }
 
+fn score(result: &str, other: &str) -> &'static str {
+    if result == "win" {
+        "1"
+    } else if other == "win" {
+        "0"
+    } else {
+        "½"
+    }
+}
+
 fn game_row(g: GameSummary, user: &str, month: Option<Month>) -> impl IntoView {
-    let (cls, letter) = match g.outcome {
-        Outcome::Win => ("win", "W"),
-        Outcome::Loss => ("loss", "L"),
-        Outcome::Draw => ("draw", "D"),
+    let (cls, sign, label) = match g.outcome {
+        Outcome::Win => ("win", "+", "Won"),
+        Outcome::Loss => ("loss", "−", "Lost"),
+        Outcome::Draw => ("draw", "=", "Draw"),
     };
-    let me = g.me().clone();
-    let opp = g.opponent().clone();
-    let my_color = if g.user_is_white { "white" } else { "black" };
-    let opp_color = if g.user_is_white { "black" } else { "white" };
-    let tc_icon = match g.game.time_class.as_str() {
-        "bullet" => "•",
-        "blitz" => "⚡",
-        "rapid" => "◷",
-        "daily" => "☀",
-        _ => "◷",
-    };
+    let w = g.game.white.clone();
+    let b = g.game.black.clone();
+    let w_score = score(&w.result, &b.result);
+    let b_score = score(&b.result, &w.result);
+    let user_white = g.user_is_white;
+    let moves = review_core::pgn::move_count(&g.game.pgn);
+    let tc_label = g.time_label();
+    let tc_icon = crate::icons::time_icon(&g.game.time_class);
     let ending = g.ending();
     let unsupported = {
         let r = g.game.rules.as_str();
         let mut c = r.chars();
         let name = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_else(|| "Variant".into());
-        format!("{name} isn’t supported")
+        format!("{name} isn\u{2019}t supported")
     };
-    let phone_line = format!("{} · {}", g.time_label(), if ending.is_empty() { "" } else { ending });
     let route = month.map(|m| Route::Review { user: user.to_string(), year: m.year, month: m.month, id: game_id(&g.game.url) });
     let reviewable = g.reviewable && route.is_some();
     let click = move |_| {
@@ -221,22 +230,20 @@ fn game_row(g: GameSummary, user: &str, month: Option<Month>) -> impl IntoView {
             }
         }
     };
+    let title = if ending.is_empty() { label.to_string() } else { format!("{label} by {ending}") };
+    let title2 = title.clone();
     view! {
-        <button class=format!("game {cls}") class:disabled=!reviewable on:click=click disabled=!reviewable>
-            <span class=format!("res {cls}")>{letter}</span>
-            <span class="players">
-                <span class="pl"><span class=format!("dot {my_color}")></span><b>{me.username.clone()}</b><span class="rt">{format!("({})", me.rating)}</span></span>
-                <span class="pl"><span class=format!("dot {opp_color}")></span>{opp.username.clone()}<span class="rt">{format!("({})", opp.rating)}</span></span>
+        <button class="game" class:disabled=!reviewable on:click=click disabled=!reviewable title=title2>
+            <span class="g-tc"><span class="g-tc-ico" inner_html=tc_icon></span><span class="g-tc-txt">{tc_label}</span></span>
+            <span class="g-players">
+                <span class="g-pl" class:me=user_white><span class="sq white"></span><span class="g-name">{w.username.clone()}</span><span class="rt">{format!("({})", w.rating)}</span></span>
+                <span class="g-pl" class:me=!user_white><span class="sq black"></span><span class="g-name">{b.username.clone()}</span><span class="rt">{format!("({})", b.rating)}</span></span>
+                {(!reviewable).then(|| view! { <span class="g-note">{unsupported.clone()}</span> })}
             </span>
-            <span class="meta">
-                <span class="tc">{tc_icon}" "{g.time_label()}</span>
-                <span class="muted small">{if ending.is_empty() { String::new() } else { format!("by {ending}") }}</span>
-            </span>
-            <span class="meta right">
-                <span class="muted small">{format_date(g.game.end_time)}</span>
-                <span class="muted small phone-only">{phone_line}</span>
-                {if reviewable { view! { <span class="go">"Review →"</span> }.into_any() } else { view! { <span class="muted small">{unsupported.clone()}</span> }.into_any() }}
-            </span>
+            <span class="g-scores"><span>{w_score}</span><span>{b_score}</span></span>
+            <span class=format!("g-res {cls}") title=title>{sign}</span>
+            <span class="g-moves">{moves}</span>
+            <span class="g-date">{format_date(g.game.end_time)}</span>
         </button>
     }
 }

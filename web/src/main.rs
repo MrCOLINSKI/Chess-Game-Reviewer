@@ -4,6 +4,7 @@ mod board;
 mod engine;
 mod games;
 mod home;
+mod icons;
 mod review_view;
 mod util;
 

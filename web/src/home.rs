@@ -84,7 +84,7 @@ pub fn Home() -> impl IntoView {
             <p class="muted">"Each move is scored by how much it lowered your winning chances compared with the engine\u{2019}s best move."</p>
             <ul class="legend-list">
                 {review_core::review::Class::ALL.into_iter().map(|c| view! {
-                    <li><span class="lg-ico" style=format!("background:{}", crate::board::class_color(c))>{c.glyph()}</span>
+                    <li><span class="lg-ico" inner_html=crate::icons::class_icon(c)></span>
                     <b>{c.name()}</b><span class="muted">{legend_text(c)}</span></li>
                 }).collect_view()}
             </ul>
