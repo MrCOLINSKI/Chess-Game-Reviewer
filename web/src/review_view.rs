@@ -13,7 +13,7 @@ use review_core::pgn::{self, Game};
 use review_core::review::{review, Class, PosEval, Review};
 use review_core::score::Score;
 use shakmaty::{Color, Position};
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -220,50 +220,58 @@ fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) {
         } else {
             &[(depth, engine::MOVETIME_MS, true)]
         };
-        // After a quick pass, Book/Forced-only positions keep their rough eval.
-        let deep = review_core::review::needs_deep_eval(&game);
+        // After a quick pass, positions only Book/Forced moves touch keep their rough eval.
+        let deep = quick.then(|| review_core::review::needs_deep_eval(&game));
         for &(d, movetime, last) in passes {
-            let todo: Vec<usize> = (0..n).filter(|&i| !(last && quick) || deep[i]).collect();
+            let todo: Vec<usize> = match (&deep, last) {
+                (Some(deep), true) => (0..n).filter(|&i| deep[i]).collect(),
+                _ => (0..n).collect(),
+            };
             if last {
                 let _ = p.refined.try_set(n - todo.len());
             }
             // Each engine pulls the next position, so they stay near each other in the game.
-            let next = Rc::new(Cell::new(0usize));
-            let todo = Rc::new(todo);
-            let workers = (0..engine::sf_slots().max(1)).map(|slot| {
-                let (next, todo, game) = (next.clone(), todo.clone(), game.clone());
+            let queue = Rc::new(RefCell::new(todo.into_iter()));
+            let workers = (0..engine::sf_slots()).map(|slot| {
+                let (queue, game) = (queue.clone(), game.clone());
                 async move {
                     loop {
-                        let k = next.get();
-                        let Some(&i) = todo.get(k) else { return true };
-                        next.set(k + 1);
+                        let Some(i) = queue.borrow_mut().next() else {
+                            return;
+                        };
                         if !is_current(gen) {
-                            return false;
+                            return;
                         }
                         let result = engine::analyze(&game, i, d, movetime, slot).await;
                         // A superseded run (user navigated / changed depth) stops quietly.
                         if !is_current(gen) {
-                            return false;
+                            return;
                         }
                         match result {
                             Ok(e) => {
                                 let _ = p.evals.try_update(|v| v[i] = Some(e));
+                                // The label only changes once, when the engines are up.
+                                if p.engine_label
+                                    .try_with_untracked(|l| l != &engine::sf_mode())
+                                    == Some(true)
+                                {
+                                    let _ = p.engine_label.try_set(engine::sf_mode());
+                                }
                                 if last {
                                     let _ = p.refined.try_update(|r| *r += 1);
                                 }
-                                let _ = p.engine_label.try_set(engine::sf_mode());
                             }
                             Err(msg) => {
                                 let _ = p.error.try_set(Some(msg));
-                                next.set(usize::MAX);
-                                return false;
+                                queue.borrow_mut().by_ref().for_each(drop);
+                                return;
                             }
                         }
                     }
                 }
             });
-            let ok = futures::future::join_all(workers).await;
-            if !ok.into_iter().all(|x| x) {
+            futures::future::join_all(workers).await;
+            if !is_current(gen) || p.error.try_get_untracked().flatten().is_some() {
                 return;
             }
         }

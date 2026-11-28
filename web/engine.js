@@ -13,6 +13,7 @@ const SLOTS = Math.max(1, Math.min(cores - 1, maxSlots));
 const HASH = 32;
 const FILE = "stockfish/stockfish-19-lite-single.js";
 
+const LABEL = "Stockfish 19 · " + SLOTS + " engine" + (SLOTS > 1 ? "s" : "");
 let mode = "loading";
 
 function makeEngine() {
@@ -47,7 +48,7 @@ function makeEngine() {
         if (ev.data === "readyok") {
           clearTimeout(timer);
           w.removeEventListener("message", onMsg);
-          mode = "Stockfish 19 · " + SLOTS + " engine" + (SLOTS > 1 ? "s" : "");
+          mode = LABEL;
           resolve();
         }
       };
@@ -71,8 +72,9 @@ export function sf_mode() { return mode; }
 /// How many searches can run at once.
 export function sf_slots() { return SLOTS; }
 
-// Start downloading/initialising the engines before they're needed.
-export function sf_warmup() { for (const e of engines) e.boot().catch(() => {}); }
+// Start the first engine before it's needed; the rest boot on their first search,
+// so a visitor who never opens a review doesn't compile several engines.
+export function sf_warmup() { engines[0].boot().catch(() => {}); }
 
 // Queued behind any running search so the hash is never cleared mid-search.
 export function sf_new_game() {
@@ -89,7 +91,7 @@ export function sf_stop() {
 // Resolves with every info/bestmove line of one search on engine `slot`;
 // rejects if the engine dies or stops answering.
 export function sf_analyze(fen, depth, movetime, chess960, slot) {
-  const e = engines[slot % SLOTS];
+  const e = engines[slot];
   const run = () => e.boot().then(() => new Promise((resolve, reject) => {
     const lines = [];
     const w = e.worker;

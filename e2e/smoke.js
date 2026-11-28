@@ -19,7 +19,6 @@ const base = process.argv[2] || "http://127.0.0.1:8080/";
   await page.waitForSelector(".board svg");
   await page.waitForSelector(".progress.done", { timeout: 120000 });
   console.log("progress:", await page.textContent(".ptext"));
-  console.log("isolated:", await page.evaluate(() => crossOriginIsolated));
   await page.keyboard.press("End");
   console.log("comment:", await page.textContent(".comment"));
   console.log("acc:", await page.locator(".acc-num").allTextContents());

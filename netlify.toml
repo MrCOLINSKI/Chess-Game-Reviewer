@@ -1,5 +1,5 @@
 # Netlify builds the Rust/WASM app with Trunk and serves web/dist.
-# web/_headers (copied into dist) enables multi-threaded Stockfish.
+# web/_headers (copied into dist) sets cache lifetimes.
 [build]
   publish = "web/dist"
   command = """

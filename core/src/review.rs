@@ -226,34 +226,41 @@ fn comment_for(class: Class, san: &str, best: Option<&str>) -> String {
     }
 }
 
-/// Per move: still in known opening theory (only from the standard start).
-fn book_moves(game: &Game) -> Vec<bool> {
+/// Per move: the grade it gets without the engine (Book or Forced), if any.
+/// Book only applies while every move so far is theory from the standard start.
+fn engine_free_classes(game: &Game) -> Vec<Option<Class>> {
     let book = Book::get();
     let mut in_book = game.mode == CastlingMode::Standard && game.positions[0] == Chess::default();
-    game.positions[1..]
-        .iter()
-        .map(|after| {
-            in_book = in_book && book.contains(after);
-            in_book
+    game.positions
+        .windows(2)
+        .map(|w| {
+            in_book = in_book && book.contains(&w[1]);
+            if in_book {
+                Some(Class::Book)
+            } else if w[0].legal_moves().len() == 1 {
+                Some(Class::Forced)
+            } else {
+                None
+            }
         })
         .collect()
 }
 
 /// Per position: whether a deep search can change the review. A position
 /// only feeds the grades of the move into it and the move out of it, so if
-/// both are Book or Forced (graded without the engine), a rough eval will do.
+/// both are graded without the engine, a rough eval will do.
 pub fn needs_deep_eval(game: &Game) -> Vec<bool> {
-    let book = book_moves(game);
-    let settled = |i: usize| book[i] || game.positions[i].legal_moves().len() == 1;
-    let n = game.moves.len();
+    let free = engine_free_classes(game);
+    let graded = |i: usize| free[i].is_none();
+    let n = free.len();
     (0..=n)
-        .map(|i| !((i == 0 || settled(i - 1)) && (i == n || settled(i))))
+        .map(|i| (i > 0 && graded(i - 1)) || (i < n && graded(i)))
         .collect()
 }
 
 /// Build the review from whatever evals are available (evals[i] for positions[i]).
 pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
-    let book = book_moves(game);
+    let free = engine_free_classes(game);
     let n = game.moves.len();
     let mut moves: Vec<Option<MoveReview>> = Vec::with_capacity(n);
     let mut prev_class: Option<Class> = None;
@@ -264,7 +271,6 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         let after = &game.positions[i + 1];
         let pm = &game.moves[i];
         let color = before.turn();
-        let in_book = book[i];
 
         let (Some(Some(eb)), Some(Some(ea))) = (evals.get(i), evals.get(i + 1)) else {
             moves.push(None);
@@ -279,10 +285,8 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         let best_move = eb.best.as_deref().and_then(|u| uci_to_move(before, u));
         let best_san = best_move.map(|m| San::from_move(before, m).to_string());
 
-        let class = if in_book {
-            Class::Book
-        } else if before.legal_moves().len() == 1 {
-            Class::Forced
+        let class = if let Some(c) = free[i] {
+            c
         } else {
             let [ex, good, inacc, mist] = LOSS_THRESHOLDS.map(f64::from);
             let mut c = if is_best {
