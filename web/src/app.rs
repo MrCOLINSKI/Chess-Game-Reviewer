@@ -121,7 +121,7 @@ pub fn App() -> impl IntoView {
         </header>
         <main class="page">{page}</main>
         <footer class="footer">
-            "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the "<a class="cc-word" href="https://www.chess.com" target="_blank" rel="noopener" aria-label="chess.com"><img class="wm light" src="brand/chesscom-wordmark-negative.svg" alt="chess.com" height="14"/><img class="wm dark" src="brand/chesscom-wordmark.svg" alt="chess.com" height="14"/></a>" public API. Pieces by Cburnett (CC BY-SA 3.0). Not affiliated with chess.com."
+            "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com public API. Pieces by Cburnett (CC BY-SA 3.0). Not affiliated with chess.com."
         </footer>
     }
 }

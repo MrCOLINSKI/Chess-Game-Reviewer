@@ -82,7 +82,6 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
     }
 
     let user_hdr = user.clone();
-    let user_hdr2 = user.clone();
     let user_sel = user.clone();
     let user_list = user.clone();
 
@@ -107,7 +106,7 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                             {move || profile.get().and_then(|p| p.title).map(|t| view! { <span class="title-tag">{t}</span> })}
                             {move || profile.get().map(|p| p.username).filter(|u| !u.is_empty()).unwrap_or_else(|| user.clone())}
                         </div>
-                        <a class="cc-link small" href=format!("https://www.chess.com/member/{}", user_hdr2) target="_blank" rel="noopener"><img src="brand/chesscom-pawn.svg" alt="" width="10" height="14"/>"View profile on chess.com"</a>
+                        <div class="muted small">"chess.com games"</div>
                     </div>
                 </div>
             </div>

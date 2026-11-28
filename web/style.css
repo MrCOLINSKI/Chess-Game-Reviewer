@@ -307,12 +307,3 @@ button { font: inherit; color: inherit; }
 .dot.black { background: #2b2b2b; }
 .lg-ico, .mico, .cico, .c-ico { background: none !important; }
 .lg-ico svg, .mico svg, .cico svg, .c-ico svg { display: block; }
-
-.search-icon { width: 16px; height: 22px; flex: none; }
-.cc-link { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
-.cc-link img, .rh-tools a img { flex: none; }
-.cc-word { display: inline-flex; vertical-align: middle; margin: 0 2px; }
-.cc-word .wm { height: 16px; width: auto; }
-.cc-word .wm.dark { display: none; }
-:root[data-theme="dark"] .cc-word .wm.light { display: none; }
-:root[data-theme="dark"] .cc-word .wm.dark { display: inline; }
