@@ -104,7 +104,7 @@ pub fn App() -> impl IntoView {
         <header class="topbar">
             <a class="brand" href="#/">
                 <span class="brand-mark" aria-hidden="true">"♞"</span>
-                <span class="brand-name">"Game Analyzer"</span>
+                <span class="brand-name">"Hindsight"</span>
             </a>
             <div class="topbar-right">
                 <span class="topbar-tag">"Stockfish 19"</span>

@@ -1,4 +1,4 @@
-# Game Analyzer — chess.com game review with Stockfish 19
+# Hindsight — chess.com game review with Stockfish 19
 
 Enter a chess.com username, pick a game, get a full engine review:
 move labels (Brilliant, Great, Best, Excellent, Good, Book, Forced, Inaccuracy, Mistake, Miss, Blunder),
