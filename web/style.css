@@ -167,7 +167,7 @@ button { font: inherit; color: inherit; }
 /* review */
 .review-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .rh-title { flex: 1; min-width: 220px; }
-.rh-title h2 { margin: 0; font-size: 21px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rh-title h2 { margin: 0; font-size: 21px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .result-tag { font-size: 12.5px; background: var(--surface-2); padding: 1px 7px; border-radius: 5px; color: var(--muted); }
 .opening { font-size: 13px; color: var(--text); margin-top: 2px; }
 .rh-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -186,7 +186,7 @@ button { font: inherit; color: inherit; }
 .sq-d { fill: var(--sq-d); }
 .sq-last { fill: rgba(240, 200, 80, 0.45); }
 .sq-check { fill: rgba(220, 60, 50, 0.55); }
-.coord { font-size: 7.5px; font-weight: 700; font-family: var(--font-body); }
+.coord { font-size: 8.5px; font-weight: 700; font-family: var(--font-body); }
 .c-l { fill: var(--sq-l); }
 .c-d { fill: var(--sq-d); }
 .arrow { stroke: #58b36b; stroke-width: 7; stroke-linecap: round; opacity: .85; }
@@ -242,9 +242,9 @@ button { font: inherit; color: inherit; }
 .acc.black-side .rt, .acc.black-side .muted { color: #98a19b; }
 .acc-name { display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acc-num { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.counts { display: flex; flex-direction: column; }
+.counts { display: flex; flex-direction: column; max-width: 420px; margin: 0 auto; }
 .crow { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; padding: 2px 0; }
-.crow.zero { opacity: .4; }
+.crow.zero { opacity: .55; }
 .cnum { text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* fixed-width icon + name block, centred: icons line up in one column */
 .cname { display: grid; grid-template-columns: 20px 92px; align-items: center; justify-content: center; column-gap: 10px; font-size: 13.5px; font-weight: 500; text-align: left; }
@@ -274,8 +274,14 @@ button { font: inherit; color: inherit; }
   .btn.icon svg { width: 26px; height: 26px; }
   .btn.icon.wide { font-size: 13px; }
   .board-wrap { gap: 6px; }
-  .evalbar { width: 22px; }
-  .eb-label { font-size: 8.5px; }
+  .evalbar { width: 24px; }
+  .eb-label { font-size: 9.5px; }
 }
 .lg-ico img, .mico img, .cico img, .c-ico img, .g-tc-ico img { display: block; width: 100%; height: 100%; }
 .btn.more { display: block; margin: 12px auto 0; }
+
+/* touch screens: comfortable tap targets */
+@media (pointer: coarse) {
+  .mv { min-height: 40px; }
+  .btn.ghost, .select.sm, .rh-tools .btn { min-height: 40px; }
+}
