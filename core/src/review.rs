@@ -219,7 +219,9 @@ fn comment_for(class: Class, san: &str, best: Option<&str>) -> String {
         Class::Forced => format!("{san} was forced."),
         Class::Inaccuracy => alt(&format!("{san} is an inaccuracy.")),
         Class::Mistake => alt(&format!("{san} is a mistake.")),
-        Class::Miss => alt(&format!("{san} misses a chance to punish.")),
+        Class::Miss => alt(&format!(
+            "{san} is a miss: it doesn\u{2019}t punish the error."
+        )),
         Class::Blunder => alt(&format!("{san} is a blunder.")),
     }
 }

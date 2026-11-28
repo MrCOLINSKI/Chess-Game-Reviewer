@@ -45,7 +45,7 @@ fn piece_id(color: Color, role: Role) -> String {
 pub fn board_svg(s: &BoardState) -> String {
     let mut o = String::with_capacity(8000);
     o.push_str(r#"<svg viewBox="0 0 320 320" xmlns="http://www.w3.org/2000/svg" class="board-svg" role="img" aria-label="Chess board">"#);
-    o.push_str(r##"<defs><marker id="ah" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58b36b"/></marker></defs>"##);
+    o.push_str(r##"<defs><marker id="ah" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4f9a45"/></marker></defs>"##);
     for sq in 0u8..64 {
         let (x, y) = xy(sq, s.flipped);
         let light = (sq % 8 + sq / 8) % 2 == 1;

@@ -417,7 +417,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     view! {
                         <div class="comment" style=format!("--c:{}", class_color(m.class))>
                             <span class="c-ico" inner_html=class_icon(m.class)></span>
-                            <span class="c-text">{m.comment}</span>
+                            <span class="c-text">{grade_words(&m.comment, m.class)}</span>
                             <span class="c-eval">{eval}</span>
                         </div>
                     }
@@ -614,7 +614,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 <div class="panel">
                     {has_opening.then(|| view! {
                         <div class="opening-now" title="Opening so far">
-                            <img src="icons/book.png" alt="" width="18" height="18"/>
+                            <img src="icons/book.png" alt="" width="18" height="18" style:visibility=move || if ply.get() == 0 { "hidden" } else { "visible" }/>
                             <span>{opening_now}</span>
                         </div>
                     })}
@@ -660,4 +660,17 @@ fn move_cell(game: &Game, rev: Memo<Review>, i: usize, ply: RwSignal<usize>) -> 
         </button>
     }
     .into_any()
+}
+
+/// Comment text with the grade word ("brilliant", "blunder", ...) in bold, which CSS colours.
+fn grade_words(comment: &str, class: Class) -> AnyView {
+    let word = class.name().to_lowercase();
+    match comment.find(&word) {
+        Some(i) => {
+            let (a, rest) = comment.split_at(i);
+            let (w, b) = rest.split_at(word.len());
+            view! { {a.to_string()}<b>{w.to_string()}</b>{b.to_string()} }.into_any()
+        }
+        None => comment.to_string().into_any(),
+    }
 }

@@ -70,6 +70,7 @@ pub fn Home() -> impl IntoView {
             <Show when=move || show_pgn.get()>
                 <div class="pgn-box">
                     <textarea
+                        class:invalid=move || pgn_err.get().is_some()
                         rows="7"
                         placeholder="[Event \"...\"]\n1. e4 e5 2. Nf3 ..."
                         aria-label="PGN"
