@@ -52,7 +52,6 @@ function makeEngine() {
       w.addEventListener("message", onMsg);
       w.postMessage("uci");
       w.postMessage("setoption name Hash value " + HASH);
-      w.postMessage("setoption name MultiPV value 2");
       w.postMessage("isready");
     });
     e.ready.catch(() => e.reset());
@@ -71,21 +70,13 @@ export function sf_slots() { return SLOTS; }
 // so a visitor who never opens a review doesn't compile several engines.
 export function sf_warmup() { engines[0].boot().catch(() => {}); }
 
-// Queued behind any running search so the hash is never cleared mid-search.
-export function sf_new_game() {
-  for (const e of engines) {
-    const run = () => { if (e.worker) e.worker.postMessage("ucinewgame"); };
-    e.chain = e.chain.then(run, run);
-  }
-}
-
 export function sf_stop() {
   for (const e of engines) if (e.worker) e.worker.postMessage("stop");
 }
 
 // Resolves with every info/bestmove line of one search on engine `slot`;
 // rejects if the engine dies or stops answering.
-export function sf_analyze(fen, depth, movetime, chess960, slot) {
+export function sf_analyze(fen, depth, movetime, multipv, chess960, slot) {
   const e = engines[slot];
   const run = () => e.boot().then(() => new Promise((resolve, reject) => {
     const lines = [];
@@ -111,6 +102,10 @@ export function sf_analyze(fen, depth, movetime, chess960, slot) {
       }
     };
     w.addEventListener("message", onMsg);
+    // Fresh hash per search: grades then don't depend on which engine searched what
+    // before, so re-running a review gives the same result (measured: same median time).
+    w.postMessage("ucinewgame");
+    w.postMessage("setoption name MultiPV value " + multipv);
     w.postMessage("setoption name UCI_Chess960 value " + (chess960 ? "true" : "false"));
     w.postMessage("position fen " + fen);
     w.postMessage("go depth " + depth + " movetime " + movetime);

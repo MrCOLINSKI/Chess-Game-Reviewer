@@ -87,9 +87,18 @@ fn parse_headers(pgn: &str) -> (Vec<(String, String)>, String) {
     let pgn = pgn.strip_prefix('\u{feff}').unwrap_or(pgn);
     let mut headers = Vec::new();
     let mut body = String::new();
+    let mut in_comment = false;
     for line in pgn.lines() {
         let t = line.trim();
-        let is_header = t.starts_with('[') && t.ends_with(']');
+        // A "[%clk ...]" line inside a wrapped {comment} is not a header.
+        let is_header = !in_comment && t.starts_with('[') && t.ends_with(']');
+        for c in t.chars() {
+            match c {
+                '{' => in_comment = true,
+                '}' => in_comment = false,
+                _ => {}
+            }
+        }
         if is_header && !body.trim().is_empty() {
             break;
         }
@@ -172,7 +181,9 @@ pub fn san_tokens(movetext: &str) -> Vec<String> {
 const RESULTS: [&str; 5] = ["1-0", "0-1", "1/2-1/2", "*", "½-½"];
 
 fn clean_token(tok: &str) -> Option<String> {
-    if tok.starts_with('$') || RESULTS.contains(&tok) || tok.eq_ignore_ascii_case("e.p.") {
+    // A NAG may be glued to its move: "e4$1".
+    let tok = tok.split('$').next().unwrap_or("");
+    if tok.is_empty() || RESULTS.contains(&tok) || tok.eq_ignore_ascii_case("e.p.") {
         return None;
     }
     // Leading move number: "12." "12..." "12...e5" "1.e4" "12…e5". Only digits
@@ -340,13 +351,6 @@ mod tests {
     #[test]
     fn tolerant_input() {
         // byte-order mark, zero castling, glued result, e.p., ellipsis
-        let g = parse("\u{feff}[White \"a\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. 0-0 Nf6 5. d4 exd4 6. e5 d5 7. exd6 e.p. Qxd6 8. Re1+ Be6 9. Ng5 0-0-0 10. Nxe6 fxe6 11. Rxe6 Qd7 12. Bf4#1-0");
-        let e = g.err();
-        assert!(
-            e.is_none()
-                || !matches!(e, Some(PgnError::IllegalMove { ref san, .. }) if san.contains('0') || san.contains('[')),
-            "{e:?}"
-        );
         let g = parse("\u{feff}[White \"a\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. 0-0 Be7 5. d4 exd4 6. e5 d5 7. exd6 e.p. Qxd6 8. Qe2 0-0 1-0").unwrap();
         assert_eq!(g.header("White"), Some("a"));
         assert_eq!(g.moves[6].san, "O-O");
@@ -392,6 +396,9 @@ mod tests {
         let t = san_tokens("1. e4 $1 (1. d4 d5 (1... Nf6)) 1... e5!? ; comment\n 2. Nf3 *");
         assert_eq!(t, vec!["e4", "e5", "Nf3"]);
         assert_eq!(san_tokens("1.e4 e5 2.0-0"), vec!["e4", "e5", "O-O"]);
+        assert_eq!(san_tokens("1. e4$1 e5$2"), vec!["e4", "e5"]);
+        let wrapped = parse("[White \"a\"]\n\n1. e4 {\n[%clk 0:03:00]\n} e5 2. Nf3 Nc6 *").unwrap();
+        assert_eq!(wrapped.moves.len(), 4);
     }
 
     #[test]

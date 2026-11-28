@@ -13,12 +13,12 @@ extern "C" {
         fen: &str,
         depth: u32,
         movetime: u32,
+        multipv: u32,
         chess960: bool,
         slot: u32,
     ) -> Result<JsValue, JsValue>;
     pub fn sf_slots() -> u32;
     pub fn sf_stop();
-    pub fn sf_new_game();
     pub fn sf_warmup();
 }
 
@@ -39,6 +39,7 @@ pub async fn analyze(
     ply: usize,
     depth: u32,
     movetime_ms: u32,
+    multipv: u32,
     slot: u32,
 ) -> Result<PosEval, String> {
     let pos = &game.positions[ply];
@@ -49,6 +50,7 @@ pub async fn analyze(
         &game.fen_at(ply),
         depth,
         movetime_ms,
+        multipv,
         game.mode == CastlingMode::Chess960,
         slot,
     )

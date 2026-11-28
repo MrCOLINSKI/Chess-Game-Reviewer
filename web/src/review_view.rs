@@ -184,7 +184,6 @@ struct Progress {
 fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) {
     let gen = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     engine::sf_stop();
-    engine::sf_new_game();
     let n = game.positions.len();
     let _ = p.error.try_set(None);
 
@@ -230,7 +229,9 @@ fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) {
                         if !is_current(gen) {
                             return;
                         }
-                        let result = engine::analyze(&game, i, d, movetime, slot).await;
+                        // The second-best line only feeds Great/Brilliant, which the final pass decides.
+                        let multipv = if last { 2 } else { 1 };
+                        let result = engine::analyze(&game, i, d, movetime, multipv, slot).await;
                         // A superseded run (user navigated / changed depth) stops quietly.
                         if !is_current(gen) {
                             return;

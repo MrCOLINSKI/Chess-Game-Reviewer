@@ -90,8 +90,14 @@ pub fn collect(output: &[String]) -> EngineResult {
             res.bestmove = bm;
         }
     }
-    // Keep a contiguous prefix: line 2 is meaningless without line 1.
-    res.lines = slots.into_iter().map_while(|s| s).collect();
+    // Keep a contiguous prefix: line 2 is meaningless without line 1, and a
+    // line left shallower by a cut-off search isn't comparable to line 1.
+    let top = slots.first().cloned().flatten().map(|l| l.depth);
+    res.lines = slots
+        .into_iter()
+        .map_while(|s| s)
+        .take_while(|l| Some(l.depth) == top)
+        .collect();
     res
 }
 
@@ -147,9 +153,15 @@ mod tests {
         .map(|s| s.to_string())
         .collect();
         let r = collect(&out);
-        assert_eq!(r.lines.len(), 2);
+        // Search cut off after line 1 reached depth 2: the depth-1 line 2 is dropped.
+        assert_eq!(r.lines.len(), 1);
         assert_eq!(r.lines[0].pv[0], "g1f3");
-        assert_eq!(r.lines[1].pv[0], "d2d4");
         assert_eq!(r.bestmove.as_deref(), Some("g1f3"));
+
+        let mut full = out.clone();
+        full.insert(3, "info depth 2 multipv 2 score cp 15 pv d2d4".into());
+        let r = collect(&full);
+        assert_eq!(r.lines.len(), 2);
+        assert_eq!(r.lines[1].pv[0], "d2d4");
     }
 }
