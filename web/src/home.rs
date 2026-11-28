@@ -99,19 +99,20 @@ pub fn Home() -> impl IntoView {
     }
 }
 
-/// Famous games on the home page, each stopped at its key move. Rotates every
-/// few seconds (paused while hovered); the dots pick one directly.
+/// Famous games on the home page, each stopped at its key move. Rotates on its
+/// own every few seconds; the dots jump to one (and restart the timer).
 #[component]
 fn SampleReview() -> impl IntoView {
     use crate::samples::SAMPLES;
     use shakmaty::{Color, Position};
-    const EVERY: std::time::Duration = std::time::Duration::from_secs(8);
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(6);
 
     let idx = RwSignal::new(0usize);
-    let paused = RwSignal::new(false);
+    // Bumped when a dot is clicked so the next switch waits a full interval.
+    let last_pick = RwSignal::new(0f64);
     if let Ok(h) = set_interval_with_handle(
         move || {
-            if !paused.get_untracked() {
+            if js_sys::Date::now() - last_pick.get_untracked() >= EVERY.as_millis() as f64 - 50.0 {
                 idx.update(|i| *i = (*i + 1) % SAMPLES.len());
             }
         },
@@ -177,13 +178,13 @@ fn SampleReview() -> impl IntoView {
     };
 
     view! {
-        <aside class="sample" aria-label="Famous moves" on:mouseenter=move |_| paused.set(true) on:mouseleave=move |_| paused.set(false)>
+        <aside class="sample" aria-label="Famous moves">
             {card}
             <div class="sample-dots" role="tablist">
                 {(0..SAMPLES.len()).map(|i| view! {
                     <button class="dot-btn" class:active=move || idx.get() == i role="tab"
                         aria-label=format!("{} vs {}", SAMPLES[i].white, SAMPLES[i].black)
-                        on:click=move |_| idx.set(i)></button>
+                        on:click=move |_| { idx.set(i); last_pick.set(js_sys::Date::now()); }></button>
                 }).collect_view()}
             </div>
         </aside>
