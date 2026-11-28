@@ -1,0 +1,139 @@
+use serde::{Deserialize, Serialize};
+use shakmaty::Color;
+
+/// Engine score, always from White's point of view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Score {
+    /// Centipawns, positive = White better.
+    Cp(i32),
+    /// Forced mate. `moves == 0` means the side to move is already checkmated.
+    Mate { white_wins: bool, moves: u32 },
+}
+
+impl Score {
+    /// Convert a side-to-move relative UCI score into White POV.
+    pub fn from_uci(raw: RawScore, turn: Color) -> Score {
+        let flip = turn == Color::Black;
+        match raw {
+            RawScore::Cp(cp) => Score::Cp(if flip { -cp } else { cp }),
+            RawScore::Mate(n) => {
+                // n > 0: side to move mates. n <= 0: side to move gets mated.
+                let stm_wins = n > 0;
+                let white_wins = stm_wins != flip;
+                Score::Mate { white_wins, moves: n.unsigned_abs() }
+            }
+        }
+    }
+
+    /// Winning chances for White in percent (0..=100), lichess model.
+    pub fn white_win_pct(self) -> f64 {
+        match self {
+            Score::Cp(cp) => {
+                let cp = cp.clamp(-1000, 1000) as f64;
+                50.0 + 50.0 * (2.0 / (1.0 + (-0.00368208 * cp).exp()) - 1.0)
+            }
+            Score::Mate { white_wins, .. } => {
+                if white_wins {
+                    100.0
+                } else {
+                    0.0
+                }
+            }
+        }
+    }
+
+    pub fn win_pct_for(self, color: Color) -> f64 {
+        let w = self.white_win_pct();
+        if color == Color::White {
+            w
+        } else {
+            100.0 - w
+        }
+    }
+
+    /// Value in pawns for the eval bar, clamped; mates map to +-10.
+    pub fn bar_pawns(self) -> f64 {
+        match self {
+            Score::Cp(cp) => (cp as f64 / 100.0).clamp(-10.0, 10.0),
+            Score::Mate { white_wins, .. } => {
+                if white_wins {
+                    10.0
+                } else {
+                    -10.0
+                }
+            }
+        }
+    }
+
+    /// Short label like "+1.3", "-0.4", "M3", "-M2", "1-0".
+    pub fn label(self) -> String {
+        match self {
+            Score::Cp(cp) => {
+                let p = cp as f64 / 100.0;
+                if p.abs() < 0.05 {
+                    "0.0".into()
+                } else {
+                    format!("{:+.1}", p)
+                }
+            }
+            Score::Mate { white_wins, moves: 0 } => {
+                if white_wins { "1-0".into() } else { "0-1".into() }
+            }
+            Score::Mate { white_wins, moves } => {
+                if white_wins {
+                    format!("M{moves}")
+                } else {
+                    format!("-M{moves}")
+                }
+            }
+        }
+    }
+}
+
+/// Score as reported by UCI (relative to side to move).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RawScore {
+    Cp(i32),
+    Mate(i32),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flips_for_black() {
+        assert_eq!(Score::from_uci(RawScore::Cp(50), Color::Black), Score::Cp(-50));
+        assert_eq!(
+            Score::from_uci(RawScore::Mate(2), Color::Black),
+            Score::Mate { white_wins: false, moves: 2 }
+        );
+        assert_eq!(
+            Score::from_uci(RawScore::Mate(-3), Color::Black),
+            Score::Mate { white_wins: true, moves: 3 }
+        );
+        assert_eq!(
+            Score::from_uci(RawScore::Mate(0), Color::White),
+            Score::Mate { white_wins: false, moves: 0 }
+        );
+    }
+
+    #[test]
+    fn win_pct_bounds() {
+        assert!((Score::Cp(0).white_win_pct() - 50.0).abs() < 1e-9);
+        assert!(Score::Cp(300).white_win_pct() > 70.0);
+        assert!(Score::Cp(-300).white_win_pct() < 30.0);
+        assert_eq!(Score::Mate { white_wins: true, moves: 1 }.white_win_pct(), 100.0);
+        assert!(!Score::Cp(i32::MAX).white_win_pct().is_nan());
+        assert_eq!(Score::Cp(20).win_pct_for(Color::Black), 100.0 - Score::Cp(20).white_win_pct());
+    }
+
+    #[test]
+    fn labels() {
+        assert_eq!(Score::Cp(134).label(), "+1.3");
+        assert_eq!(Score::Cp(-40).label(), "-0.4");
+        assert_eq!(Score::Cp(2).label(), "0.0");
+        assert_eq!(Score::Mate { white_wins: false, moves: 2 }.label(), "-M2");
+        assert_eq!(Score::Mate { white_wins: true, moves: 0 }.label(), "1-0");
+    }
+}

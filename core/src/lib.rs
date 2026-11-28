@@ -1,0 +1,10 @@
+//! Pure-Rust core of the game reviewer: no browser APIs, fully unit-tested natively.
+pub mod book;
+pub mod chesscom;
+pub mod review;
+
+
+pub mod pgn;
+
+pub mod score;
+pub mod uci;
