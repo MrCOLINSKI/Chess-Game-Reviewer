@@ -183,8 +183,11 @@ impl GameSummary {
         parts.retain(|p| !p.is_empty());
         parts.join(" · ")
     }
-    /// "Crazyhouse isn't supported".
+    /// Why the game can't be reviewed: "No moves played" / "Crazyhouse isn't supported".
     pub fn unsupported_reason(&self) -> String {
+        if self.moves == 0 {
+            return "No moves played".into();
+        }
         let name = if self.game.rules.is_empty() {
             "Variant".into()
         } else {
@@ -267,6 +270,7 @@ pub fn parse_games(json: &str, username: &str) -> Result<Vec<GameSummary>, Strin
             let reviewable = (g.rules == "chess" || g.rules == "chess960" || g.rules.is_empty())
                 && !g.pgn.is_empty();
             let moves = crate::pgn::move_count(&g.pgn);
+            let reviewable = reviewable && moves > 0;
             GameSummary {
                 game: g,
                 user_is_white,

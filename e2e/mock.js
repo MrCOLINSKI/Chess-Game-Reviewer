@@ -32,6 +32,7 @@ function games() {
     g(1002, SCHOLAR, "foo", "testuser", "win", "checkmated", "180+2", "blitz", 1730100000),
     g(1003, FOOLS, "bar", "TestUser", "checkmated", "win", "60", "bullet", 1730200000),
     g(1004, "[Variant \"Crazyhouse\"]\n1. e4", "testuser", "zed", "win", "resigned", "180", "blitz", 1730300000, "crazyhouse"),
+    g(1005, "[White \"testuser\"]\n[Black \"ghost\"]\n[Result \"1-0\"]\n\n1-0", "testuser", "ghost", "win", "abandoned", "600", "rapid", 1730050000),
   ]};
 }
 

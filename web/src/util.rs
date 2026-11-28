@@ -65,6 +65,14 @@ pub fn current_hash() -> String {
     window().location().hash().unwrap_or_default()
 }
 
+/// Change the hash without adding a history entry (for correcting the URL).
+pub fn replace_hash(h: &str) {
+    let loc = window().location();
+    let base = loc.href().unwrap_or_default();
+    let base = base.split('#').next().unwrap_or("").to_string();
+    let _ = loc.replace(&format!("{base}{h}"));
+}
+
 pub fn set_hash(h: &str) {
     let _ = window().location().set_hash(h);
 }

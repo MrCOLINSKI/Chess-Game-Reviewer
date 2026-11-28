@@ -31,8 +31,8 @@ fn keeps(f: Filter, g: &GameSummary) -> bool {
 #[component]
 pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
     let user = clean_username(&user);
-    let months = RwSignal::new(None::<Result<Vec<Month>, String>>);
-    let games = RwSignal::new(None::<Result<Vec<GameSummary>, String>>);
+    let months = RwSignal::new(None::<Result<Vec<Month>, api::ApiError>>);
+    let games = RwSignal::new(None::<Result<Vec<GameSummary>, api::ApiError>>);
     let profile = RwSignal::new(None::<Profile>);
     let filter = RwSignal::new(FILTERS[0]);
     let selected = RwSignal::new(None::<Month>);
@@ -51,11 +51,21 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                     if !list.is_empty() {
                         util::push_recent_user(&user);
                     }
-                    let pick = month
-                        .and_then(|(y, m)| {
-                            list.iter().find(|x| x.year == y && x.month == m).cloned()
-                        })
-                        .or_else(|| list.first().cloned());
+                    let requested = month.and_then(|(y, m)| {
+                        list.iter().find(|x| x.year == y && x.month == m).cloned()
+                    });
+                    let pick = requested.clone().or_else(|| list.first().cloned());
+                    // A month that isn't in the archive: point the URL at the month actually shown.
+                    if let (Some((_, _)), None, Some(p)) = (month, &requested, &pick) {
+                        util::replace_hash(
+                            &Route::Games {
+                                user: user.clone(),
+                                month: Some((p.year, p.month)),
+                            }
+                            .to_hash(),
+                        );
+                        return;
+                    }
                     let _ = selected.try_set(pick.clone());
                     let _ = months.try_set(Some(ms.clone()));
                     if let Some(p) = pick {
@@ -123,9 +133,9 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                 Some(Err(e)) => view! {
                     <div class="empty">
                         <div class="empty-ico">"♚"</div>
-                        <p>{e}</p>
+                        <p>{e.msg}</p>
                         <div class="row center">
-                            <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button>
+                            {e.retry.then(|| view! { <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button> })}
                             <button class="btn primary" on:click=move |_| go(Route::Home)>"Search again"</button>
                         </div>
                     </div>
@@ -153,7 +163,7 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                                 }).collect_view()}
                             </div>
                         </div>
-                        <GameList games=games filter=filter user=user_list selected=selected/>
+                        <GameList games=games retry=retry filter=filter user=user_list selected=selected/>
                     }.into_any()
                 }
             }}
@@ -168,7 +178,8 @@ fn SkeletonList() -> impl IntoView {
 
 #[component]
 fn GameList(
-    games: RwSignal<Option<Result<Vec<GameSummary>, String>>>,
+    games: RwSignal<Option<Result<Vec<GameSummary>, api::ApiError>>>,
+    retry: RwSignal<u32>,
     filter: RwSignal<Filter>,
     user: String,
     selected: RwSignal<Option<Month>>,
@@ -199,7 +210,10 @@ fn GameList(
         });
         match page {
             None => view! { <SkeletonList/> }.into_any(),
-            Some(Err(e)) => view! { <div class="empty"><p>{e}</p></div> }.into_any(),
+            Some(Err(e)) => view! {
+                <div class="empty"><p>{e.msg}</p>
+                {e.retry.then(|| view! { <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button> })}</div>
+            }.into_any(),
             Some(Ok((count, shown))) => {
                 if shown.is_empty() {
                     return view! { <div class="empty"><div class="empty-ico">"♘"</div><p>"No games here. Try another month or filter."</p></div> }.into_any();

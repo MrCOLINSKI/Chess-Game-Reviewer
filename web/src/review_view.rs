@@ -57,47 +57,64 @@ pub struct ReviewData {
     pub result: String,
 }
 
+async fn load_game(
+    user: &str,
+    year: u32,
+    month: u32,
+    id: &str,
+) -> Result<ReviewData, api::ApiError> {
+    let m = Month {
+        year,
+        month,
+        url: month_url(user, year, month),
+    };
+    let list = api::games(&m, user).await?;
+    let fatal = |msg: String| api::ApiError { msg, retry: false };
+    let s = list
+        .into_iter()
+        .find(|g| game_id(&g.game.url) == id)
+        .ok_or_else(|| {
+            fatal("That game couldn\u{2019}t be found in this player\u{2019}s archive.".into())
+        })?;
+    let game = pgn::parse(&s.game.pgn)
+        .map_err(|e| fatal(format!("Couldn\u{2019}t read this game: {e}")))?;
+    Ok(ReviewData {
+        white: Player {
+            name: s.game.white.username.clone(),
+            rating: Some(s.game.white.rating),
+        },
+        black: Player {
+            name: s.game.black.username.clone(),
+            rating: Some(s.game.black.rating),
+        },
+        user_color: Some(if s.user_is_white {
+            Color::White
+        } else {
+            Color::Black
+        }),
+        subtitle: s.subtitle(&format_date(s.game.end_time)),
+        link: Some(s.game.url.clone()),
+        result: game.header("Result").unwrap_or("*").to_string(),
+        game: Arc::new(game),
+    })
+}
+
 /// Loads a chess.com game by route params, then shows the review.
 #[component]
 pub fn ChessComReview(user: String, year: u32, month: u32, id: String) -> impl IntoView {
     let user = clean_username(&user);
-    let state = RwSignal::new(None::<Result<ReviewData, String>>);
+    let state = RwSignal::new(None::<Result<ReviewData, api::ApiError>>);
+    let retry = RwSignal::new(0u32);
     {
         let user = user.clone();
-        spawn_local(async move {
-            let m = Month {
-                year,
-                month,
-                url: month_url(&user, year, month),
-            };
-            let res = api::games(&m, &user).await.and_then(|list| {
-                let s = list
-                    .into_iter()
-                    .find(|g| game_id(&g.game.url) == id)
-                    .ok_or("That game couldn\u{2019}t be found in this player\u{2019}s archive.")?;
-                let game = pgn::parse(&s.game.pgn)
-                    .map_err(|e| format!("Couldn\u{2019}t read this game: {e}"))?;
-                Ok(ReviewData {
-                    white: Player {
-                        name: s.game.white.username.clone(),
-                        rating: Some(s.game.white.rating),
-                    },
-                    black: Player {
-                        name: s.game.black.username.clone(),
-                        rating: Some(s.game.black.rating),
-                    },
-                    user_color: Some(if s.user_is_white {
-                        Color::White
-                    } else {
-                        Color::Black
-                    }),
-                    subtitle: s.subtitle(&format_date(s.game.end_time)),
-                    link: Some(s.game.url.clone()),
-                    result: game.header("Result").unwrap_or("*").to_string(),
-                    game: Arc::new(game),
-                })
+        Effect::new(move |_| {
+            retry.track();
+            let _ = state.try_set(None);
+            let (user, id) = (user.clone(), id.clone());
+            spawn_local(async move {
+                let res = load_game(&user, year, month, &id).await;
+                let _ = state.try_set(Some(res));
             });
-            let _ = state.try_set(Some(res));
         });
     }
     let back = Route::Games {
@@ -110,8 +127,11 @@ pub fn ChessComReview(user: String, year: u32, month: u32, id: String) -> impl I
         Some(Err(e)) => {
             let back = back.clone();
             view! {
-                <div class="empty"><div class="empty-ico">"♛"</div><p>{e}</p>
-                <button class="btn primary" on:click=move |_| go(back.clone())>"← Back"</button></div>
+                <div class="empty"><div class="empty-ico">"♛"</div><p>{e.msg}</p>
+                <div class="row center">
+                    {e.retry.then(|| view! { <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button> })}
+                    <button class="btn primary" on:click=move |_| go(back.clone())>"← Back"</button>
+                </div></div>
             }
             .into_any()
         }
