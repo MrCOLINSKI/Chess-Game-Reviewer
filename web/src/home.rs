@@ -116,21 +116,27 @@ fn SampleReview() -> impl IntoView {
             check: true,
         })
     });
+    let icon =
+        |c: Class| view! { <span class="mico" inner_html=crate::icons::class_icon(c)></span> };
     view! {
         <aside class="sample" aria-label="Example review">
-            <div class="sample-board">
-                <div class="evalbar white-ahead" aria-hidden="true">
-                    <div class="eb-white" style="height:100%"></div>
-                    <span class="eb-label">"M2"</span>
+            <div class="sample-head">
+                <span class="sample-tag">"Example review"</span>
+                <span class="muted">"Paris, 1858"</span>
+            </div>
+            <div class="sample-player"><span class="sq black"></span>"Duke Karl & Count Isouard"</div>
+            <div class="board" inner_html=board.unwrap_or_default()></div>
+            <div class="sample-player"><span class="sq white"></span>"Paul Morphy"</div>
+            <div class="sample-moves">
+                <div class="mrow"><span class="mno">"15."</span>
+                    <span class="mv">{icon(Class::Best)}<span class="san">"Bxd7+"</span></span>
+                    <span class="mv">{icon(Class::Forced)}<span class="san">"Nxd7"</span></span>
                 </div>
-                <div class="board" inner_html=board.unwrap_or_default()></div>
+                <div class="mrow"><span class="mno">"16."</span>
+                    <span class="mv current">{icon(Class::Brilliant)}<span class="san">"Qb8+"</span></span>
+                    <span class="mv sample-note">"Brilliant · mate in 2"</span>
+                </div>
             </div>
-            <div class="comment" style=format!("--c:{}", crate::icons::class_color(Class::Brilliant))>
-                <span class="c-ico" inner_html=crate::icons::class_icon(Class::Brilliant)></span>
-                <span class="c-text">"Qb8+ is brilliant!"</span>
-                <span class="c-eval">"M2"</span>
-            </div>
-            <p class="sample-cap">"Morphy vs Duke Karl & Count Isouard, Paris 1858. White gives up the queen; mate follows with Rd8#."</p>
         </aside>
     }
 }
