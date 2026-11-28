@@ -20,6 +20,13 @@ use wasm_bindgen::JsCast;
 /// the mismatch and stop.
 static GENERATION: AtomicU32 = AtomicU32::new(0);
 
+// Drawn icons for the board controls (Unicode media symbols turn into emoji on iOS).
+const ICON_FIRST: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5l-9 7 9 7z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>"#;
+const ICON_PREV: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>"#;
+const ICON_NEXT: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>"#;
+const ICON_LAST: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l9 7-9 7z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>"#;
+const ICON_FLIP: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
+
 fn is_current(gen: u32) -> bool {
     GENERATION.load(Ordering::SeqCst) == gen
 }
@@ -502,11 +509,11 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     </div>
                     <div class="pname">{bottom_name}</div>
                     <div class="controls">
-                        <button class="btn icon" title="Start (↑)" aria-label="First move" on:click=move |_| goto(0)>"⏮"</button>
-                        <button class="btn icon" title="Previous (←)" aria-label="Previous move" on:click=move |_| step(-1)>"◀"</button>
-                        <button class="btn icon" title="Next (→)" aria-label="Next move" on:click=move |_| step(1)>"▶"</button>
-                        <button class="btn icon" title="End (↓)" aria-label="Last move" on:click=move |_| goto(n)>"⏭"</button>
-                        <button class="btn icon" title="Flip board (F)" aria-label="Flip board" on:click=move |_| flip()>"⇅"</button>
+                        <button class="btn icon" title="Start (↑)" aria-label="First move" on:click=move |_| goto(0) inner_html=ICON_FIRST></button>
+                        <button class="btn icon" title="Previous (←)" aria-label="Previous move" on:click=move |_| step(-1) inner_html=ICON_PREV></button>
+                        <button class="btn icon" title="Next (→)" aria-label="Next move" on:click=move |_| step(1) inner_html=ICON_NEXT></button>
+                        <button class="btn icon" title="End (↓)" aria-label="Last move" on:click=move |_| goto(n) inner_html=ICON_LAST></button>
+                        <button class="btn icon" title="Flip board (F)" aria-label="Flip board" on:click=move |_| flip() inner_html=ICON_FLIP></button>
                         <button class="btn icon wide" class:active=move || show_arrow.get() aria-pressed=move || show_arrow.get().to_string() title="Show the better move as an arrow" on:click=move |_| show_arrow.update(|a| *a = !*a)>{move || if show_arrow.get() { "Hints on" } else { "Hints off" }}</button>
                     </div>
                 </div>
