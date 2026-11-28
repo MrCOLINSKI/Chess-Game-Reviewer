@@ -1,6 +1,6 @@
 use crate::api;
-use crate::engine;
 use crate::app::{go, Route};
+use crate::engine;
 use crate::util::{self, format_date, game_id};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -9,34 +9,23 @@ use review_core::chesscom::{clean_username, GameSummary, Month, Outcome, Profile
 /// Rows rendered at a time; big months (500+ games) stay snappy.
 const PAGE: usize = 40;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Filter {
-    All,
-    Bullet,
-    Blitz,
-    Rapid,
-    Daily,
+/// Time-control filter: label and the chess.com `time_class` it keeps (None = all).
+type Filter = (&'static str, Option<&'static str>);
+const FILTERS: [Filter; 5] = [
+    ("All", None),
+    ("Bullet", Some("bullet")),
+    ("Blitz", Some("blitz")),
+    ("Rapid", Some("rapid")),
+    ("Daily", Some("daily")),
+];
+
+/// `<select>` value for a month; parsed back in `on_month`.
+fn month_key(m: &Month) -> String {
+    format!("{}-{}", m.year, m.month)
 }
 
-impl Filter {
-    fn label(self) -> &'static str {
-        match self {
-            Filter::All => "All",
-            Filter::Bullet => "Bullet",
-            Filter::Blitz => "Blitz",
-            Filter::Rapid => "Rapid",
-            Filter::Daily => "Daily",
-        }
-    }
-    fn matches(self, tc: &str) -> bool {
-        match self {
-            Filter::All => true,
-            Filter::Bullet => tc == "bullet",
-            Filter::Blitz => tc == "blitz",
-            Filter::Rapid => tc == "rapid",
-            Filter::Daily => tc == "daily",
-        }
-    }
+fn keeps(f: Filter, g: &GameSummary) -> bool {
+    f.1.is_none_or(|tc| g.game.time_class == tc)
 }
 
 #[component]
@@ -45,7 +34,7 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
     let months = RwSignal::new(None::<Result<Vec<Month>, String>>);
     let games = RwSignal::new(None::<Result<Vec<GameSummary>, String>>);
     let profile = RwSignal::new(None::<Profile>);
-    let filter = RwSignal::new(Filter::All);
+    let filter = RwSignal::new(FILTERS[0]);
     let selected = RwSignal::new(None::<Month>);
     let retry = RwSignal::new(0u32);
 
@@ -63,7 +52,9 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                         util::push_recent_user(&user);
                     }
                     let pick = month
-                        .and_then(|(y, m)| list.iter().find(|x| x.year == y && x.month == m).cloned())
+                        .and_then(|(y, m)| {
+                            list.iter().find(|x| x.year == y && x.month == m).cloned()
+                        })
                         .or_else(|| list.first().cloned());
                     let _ = selected.try_set(pick.clone());
                     let _ = months.try_set(Some(ms.clone()));
@@ -87,8 +78,8 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
 
     // Get the engine and opening book ready while the user picks a game.
     engine::sf_warmup();
-    leptos::task::spawn_local(async {
-        let _ = review_core::book::Book::get();
+    spawn_local(async {
+        review_core::book::Book::get();
     });
 
     let user_hdr = user.clone();
@@ -97,8 +88,14 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
 
     let on_month = move |ev: leptos::ev::Event| {
         let v = event_target_value(&ev);
-        if let Some((y, m)) = v.split_once('-').and_then(|(y, m)| Some((y.parse().ok()?, m.parse().ok()?))) {
-            go(Route::Games { user: user_sel.clone(), month: Some((y, m)) });
+        if let Some((y, m)) = v
+            .split_once('-')
+            .and_then(|(y, m)| Some((y.parse().ok()?, m.parse().ok()?)))
+        {
+            go(Route::Games {
+                user: user_sel.clone(),
+                month: Some((y, m)),
+            });
         }
     };
 
@@ -138,21 +135,21 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                     <button class="btn primary" on:click=move |_| go(Route::Home)>"Search another player"</button></div>
                 }.into_any(),
                 Some(Ok(ms)) => {
-                    let sel = selected.get().map(|m| format!("{}-{}", m.year, m.month)).unwrap_or_default();
+                    let sel = selected.get().map(|m| month_key(&m)).unwrap_or_default();
                     let on_month = on_month.clone();
                     let user_list = user_list.clone();
                     view! {
                         <div class="toolbar">
                             <select class="select" on:change=on_month aria-label="Month">
                                 {ms.iter().map(|m| {
-                                    let v = format!("{}-{}", m.year, m.month);
+                                    let v = month_key(m);
                                     let is_sel = v == sel;
                                     view! { <option value=v selected=is_sel>{m.label()}</option> }
                                 }).collect_view()}
                             </select>
                             <div class="chips">
-                                {[Filter::All, Filter::Bullet, Filter::Blitz, Filter::Rapid, Filter::Daily].into_iter().map(|f| view! {
-                                    <button class="chip" class:active=move || filter.get() == f on:click=move |_| filter.set(f)>{f.label()}</button>
+                                {FILTERS.into_iter().map(|f| view! {
+                                    <button class="chip" class:active=move || filter.get() == f on:click=move |_| filter.set(f)>{f.0}</button>
                                 }).collect_view()}
                             </div>
                         </div>
@@ -182,20 +179,34 @@ fn GameList(
         games.track();
         visible.set(PAGE);
     });
-    move || match games.get() {
-        None => view! { <SkeletonList/> }.into_any(),
-        Some(Err(e)) => view! { <div class="empty"><p>{e}</p></div> }.into_any(),
-        Some(Ok(list)) => {
-            let f = filter.get();
-            let shown: Vec<GameSummary> = list.into_iter().filter(|g| f.matches(&g.game.time_class)).collect();
-            if shown.is_empty() {
-                return view! { <div class="empty"><div class="empty-ico">"♘"</div><p>"No games here. Try another month or filter."</p></div> }.into_any();
+    move || {
+        let f = filter.get();
+        let limit = visible.get();
+        // Borrow the month's games; clone only the rows actually rendered.
+        let page = games.with(|g| match g {
+            None => None,
+            Some(Err(e)) => Some(Err(e.clone())),
+            Some(Ok(list)) => {
+                let count = list.iter().filter(|g| keeps(f, g)).count();
+                let rows: Vec<GameSummary> = list
+                    .iter()
+                    .filter(|g| keeps(f, g))
+                    .take(limit)
+                    .cloned()
+                    .collect();
+                Some(Ok((count, rows)))
             }
-            let month = selected.get_untracked();
-            let count = shown.len();
-            let limit = visible.get();
-            let more = count.saturating_sub(limit);
-            view! {
+        });
+        match page {
+            None => view! { <SkeletonList/> }.into_any(),
+            Some(Err(e)) => view! { <div class="empty"><p>{e}</p></div> }.into_any(),
+            Some(Ok((count, shown))) => {
+                if shown.is_empty() {
+                    return view! { <div class="empty"><div class="empty-ico">"♘"</div><p>"No games here. Try another month or filter."</p></div> }.into_any();
+                }
+                let month = selected.get_untracked();
+                let more = count.saturating_sub(limit);
+                view! {
                 <div class="muted small count">{format!("{count} game{}", if count == 1 { "" } else { "s" })}</div>
                 <div class="list">
                     <div class="game-head" aria-hidden="true">
@@ -207,17 +218,8 @@ fn GameList(
                     <button class="btn more" on:click=move |_| visible.update(|v| *v += PAGE)>{format!("Show {} more", more.min(PAGE))}</button>
                 })}
             }.into_any()
+            }
         }
-    }
-}
-
-fn score(result: &str, other: &str) -> &'static str {
-    if result == "win" {
-        "1"
-    } else if other == "win" {
-        "0"
-    } else {
-        "½"
     }
 }
 
@@ -227,22 +229,19 @@ fn game_row(g: GameSummary, user: &str, month: Option<Month>) -> impl IntoView {
         Outcome::Loss => ("loss", "−", "Lost"),
         Outcome::Draw => ("draw", "=", "Draw"),
     };
-    let w = g.game.white.clone();
-    let b = g.game.black.clone();
-    let w_score = score(&w.result, &b.result);
-    let b_score = score(&b.result, &w.result);
+    let (w_score, b_score) = g.scores();
     let user_white = g.user_is_white;
-    let moves = review_core::pgn::move_count(&g.game.pgn);
+    let moves = g.moves;
     let tc_label = g.time_label();
     let tc_icon = crate::icons::time_icon(&g.game.time_class);
     let ending = g.ending();
-    let unsupported = {
-        let r = g.game.rules.as_str();
-        let mut c = r.chars();
-        let name = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_else(|| "Variant".into());
-        format!("{name} isn\u{2019}t supported")
-    };
-    let route = month.map(|m| Route::Review { user: user.to_string(), year: m.year, month: m.month, id: game_id(&g.game.url) });
+    let unsupported = g.unsupported_reason();
+    let route = month.map(|m| Route::Review {
+        user: user.to_string(),
+        year: m.year,
+        month: m.month,
+        id: game_id(&g.game.url),
+    });
     let reviewable = g.reviewable && route.is_some();
     let click = move |_| {
         if let Some(r) = route.clone() {
@@ -251,15 +250,24 @@ fn game_row(g: GameSummary, user: &str, month: Option<Month>) -> impl IntoView {
             }
         }
     };
-    let title = if ending.is_empty() { label.to_string() } else { format!("{label} by {ending}") };
-    let title2 = title.clone();
+    let title = if ending.is_empty() {
+        label.to_string()
+    } else {
+        format!("{label} by {ending}")
+    };
+    let row_title = title.clone();
+    let player = |p: &review_core::chesscom::Player, color: &'static str, me: bool| {
+        view! {
+            <span class="g-pl" class:me=me><span class=format!("sq {color}")></span><span class="g-name">{p.username.clone()}</span><span class="rt">{format!("({})", p.rating)}</span></span>
+        }
+    };
     view! {
-        <button class="game" class:disabled=!reviewable on:click=click disabled=!reviewable title=title2>
+        <button class="game" class:disabled=!reviewable on:click=click disabled=!reviewable title=row_title>
             <span class="g-tc"><span class="g-tc-ico" inner_html=tc_icon></span><span class="g-tc-txt">{tc_label}</span></span>
             <span class="g-players">
-                <span class="g-pl" class:me=user_white><span class="sq white"></span><span class="g-name">{w.username.clone()}</span><span class="rt">{format!("({})", w.rating)}</span></span>
-                <span class="g-pl" class:me=!user_white><span class="sq black"></span><span class="g-name">{b.username.clone()}</span><span class="rt">{format!("({})", b.rating)}</span></span>
-                {(!reviewable).then(|| view! { <span class="g-note">{unsupported.clone()}</span> })}
+                {player(&g.game.white, "white", user_white)}
+                {player(&g.game.black, "black", !user_white)}
+                {(!reviewable).then(|| view! { <span class="g-note">{unsupported}</span> })}
             </span>
             <span class="g-scores"><span>{w_score}</span><span>{b_score}</span></span>
             <span class=format!("g-res {cls}") title=title>{sign}</span>

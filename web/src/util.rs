@@ -5,34 +5,51 @@ pub fn window() -> web_sys::Window {
     web_sys::window().expect("no window")
 }
 
-fn storage() -> Option<web_sys::Storage> {
-    window().local_storage().ok().flatten()
+fn storage(session: bool) -> Option<web_sys::Storage> {
+    let w = window();
+    if session {
+        w.session_storage()
+    } else {
+        w.local_storage()
+    }
+    .ok()
+    .flatten()
 }
 
+fn get(session: bool, key: &str) -> Option<String> {
+    storage(session)?.get_item(key).ok().flatten()
+}
+
+fn set(session: bool, key: &str, val: &str) {
+    if let Some(s) = storage(session) {
+        let _ = s.set_item(key, val);
+    }
+}
+
+/// localStorage (survives restarts).
 pub fn store_get(key: &str) -> Option<String> {
-    storage()?.get_item(key).ok().flatten()
+    get(false, key)
 }
-
-pub fn session_get(key: &str) -> Option<String> {
-    window().session_storage().ok().flatten()?.get_item(key).ok().flatten()
-}
-
-pub fn session_set(key: &str, val: &str) {
-    if let Some(s) = window().session_storage().ok().flatten() {
-        let _ = s.set_item(key, val);
-    }
-}
-
 pub fn store_set(key: &str, val: &str) {
-    if let Some(s) = storage() {
-        let _ = s.set_item(key, val);
-    }
+    set(false, key, val)
+}
+/// sessionStorage (survives reloads of this tab).
+pub fn session_get(key: &str) -> Option<String> {
+    get(true, key)
+}
+pub fn session_set(key: &str, val: &str) {
+    set(true, key, val)
 }
 
 /// Recently searched usernames, newest first (max 6).
 pub fn recent_users() -> Vec<String> {
     store_get("recent_users")
-        .map(|s| s.split(',').filter(|x| !x.is_empty()).map(String::from).collect())
+        .map(|s| {
+            s.split(',')
+                .filter(|x| !x.is_empty())
+                .map(String::from)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -58,8 +75,8 @@ pub fn format_date(unix: i64) -> String {
         return String::new();
     }
     let d = js_sys::Date::new(&JsValue::from_f64(unix as f64 * 1000.0));
-    const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    format!("{} {}, {}", M[d.get_month() as usize % 12], d.get_date(), d.get_full_year())
+    let month = review_core::chesscom::MONTH_ABBR[d.get_month() as usize % 12];
+    format!("{month} {}, {}", d.get_date(), d.get_full_year())
 }
 
 /// chess.com game url -> short id usable in the hash ("live-123", "daily-456").

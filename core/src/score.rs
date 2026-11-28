@@ -1,8 +1,7 @@
-use serde::{Deserialize, Serialize};
 use shakmaty::Color;
 
 /// Engine score, always from White's point of view.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Score {
     /// Centipawns, positive = White better.
     Cp(i32),
@@ -20,7 +19,10 @@ impl Score {
                 // n > 0: side to move mates. n <= 0: side to move gets mated.
                 let stm_wins = n > 0;
                 let white_wins = stm_wins != flip;
-                Score::Mate { white_wins, moves: n.unsigned_abs() }
+                Score::Mate {
+                    white_wins,
+                    moves: n.unsigned_abs(),
+                }
             }
         }
     }
@@ -51,20 +53,6 @@ impl Score {
         }
     }
 
-    /// Value in pawns for the eval bar, clamped; mates map to +-10.
-    pub fn bar_pawns(self) -> f64 {
-        match self {
-            Score::Cp(cp) => (cp as f64 / 100.0).clamp(-10.0, 10.0),
-            Score::Mate { white_wins, .. } => {
-                if white_wins {
-                    10.0
-                } else {
-                    -10.0
-                }
-            }
-        }
-    }
-
     /// Short label like "+1.3", "-0.4", "M3", "-M2", "1-0".
     pub fn label(self) -> String {
         match self {
@@ -76,8 +64,15 @@ impl Score {
                     format!("{:+.1}", p)
                 }
             }
-            Score::Mate { white_wins, moves: 0 } => {
-                if white_wins { "1-0".into() } else { "0-1".into() }
+            Score::Mate {
+                white_wins,
+                moves: 0,
+            } => {
+                if white_wins {
+                    "1-0".into()
+                } else {
+                    "0-1".into()
+                }
             }
             Score::Mate { white_wins, moves } => {
                 if white_wins {
@@ -103,18 +98,30 @@ mod tests {
 
     #[test]
     fn flips_for_black() {
-        assert_eq!(Score::from_uci(RawScore::Cp(50), Color::Black), Score::Cp(-50));
+        assert_eq!(
+            Score::from_uci(RawScore::Cp(50), Color::Black),
+            Score::Cp(-50)
+        );
         assert_eq!(
             Score::from_uci(RawScore::Mate(2), Color::Black),
-            Score::Mate { white_wins: false, moves: 2 }
+            Score::Mate {
+                white_wins: false,
+                moves: 2
+            }
         );
         assert_eq!(
             Score::from_uci(RawScore::Mate(-3), Color::Black),
-            Score::Mate { white_wins: true, moves: 3 }
+            Score::Mate {
+                white_wins: true,
+                moves: 3
+            }
         );
         assert_eq!(
             Score::from_uci(RawScore::Mate(0), Color::White),
-            Score::Mate { white_wins: false, moves: 0 }
+            Score::Mate {
+                white_wins: false,
+                moves: 0
+            }
         );
     }
 
@@ -123,9 +130,19 @@ mod tests {
         assert!((Score::Cp(0).white_win_pct() - 50.0).abs() < 1e-9);
         assert!(Score::Cp(300).white_win_pct() > 70.0);
         assert!(Score::Cp(-300).white_win_pct() < 30.0);
-        assert_eq!(Score::Mate { white_wins: true, moves: 1 }.white_win_pct(), 100.0);
+        assert_eq!(
+            Score::Mate {
+                white_wins: true,
+                moves: 1
+            }
+            .white_win_pct(),
+            100.0
+        );
         assert!(!Score::Cp(i32::MAX).white_win_pct().is_nan());
-        assert_eq!(Score::Cp(20).win_pct_for(Color::Black), 100.0 - Score::Cp(20).white_win_pct());
+        assert_eq!(
+            Score::Cp(20).win_pct_for(Color::Black),
+            100.0 - Score::Cp(20).white_win_pct()
+        );
     }
 
     #[test]
@@ -133,7 +150,21 @@ mod tests {
         assert_eq!(Score::Cp(134).label(), "+1.3");
         assert_eq!(Score::Cp(-40).label(), "-0.4");
         assert_eq!(Score::Cp(2).label(), "0.0");
-        assert_eq!(Score::Mate { white_wins: false, moves: 2 }.label(), "-M2");
-        assert_eq!(Score::Mate { white_wins: true, moves: 0 }.label(), "1-0");
+        assert_eq!(
+            Score::Mate {
+                white_wins: false,
+                moves: 2
+            }
+            .label(),
+            "-M2"
+        );
+        assert_eq!(
+            Score::Mate {
+                white_wins: true,
+                moves: 0
+            }
+            .label(),
+            "1-0"
+        );
     }
 }

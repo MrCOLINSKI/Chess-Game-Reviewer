@@ -10,11 +10,12 @@ pub struct PosEval {
     pub score: Score,
     /// Best move in UCI notation.
     pub best: Option<String>,
-    pub pv: Vec<String>,
     /// Score of the second-best move, if multipv 2 was available.
     pub second: Option<Score>,
-    pub depth: u32,
 }
+
+/// Win-chance loss (percentage points) separating Excellent | Good | Inaccuracy | Mistake | Blunder.
+pub const LOSS_THRESHOLDS: [u32; 4] = [2, 5, 10, 20];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Class {
@@ -33,8 +34,17 @@ pub enum Class {
 
 impl Class {
     pub const ALL: [Class; 11] = [
-        Class::Brilliant, Class::Great, Class::Best, Class::Excellent, Class::Good, Class::Book,
-        Class::Forced, Class::Inaccuracy, Class::Mistake, Class::Miss, Class::Blunder,
+        Class::Brilliant,
+        Class::Great,
+        Class::Best,
+        Class::Excellent,
+        Class::Good,
+        Class::Book,
+        Class::Forced,
+        Class::Inaccuracy,
+        Class::Mistake,
+        Class::Miss,
+        Class::Blunder,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -49,22 +59,6 @@ impl Class {
             Class::Mistake => "Mistake",
             Class::Miss => "Miss",
             Class::Blunder => "Blunder",
-        }
-    }
-    /// Short glyph shown on the board badge.
-    pub fn glyph(self) -> &'static str {
-        match self {
-            Class::Brilliant => "!!",
-            Class::Great => "!",
-            Class::Best => "★",
-            Class::Excellent => "✓",
-            Class::Good => "✓",
-            Class::Book => "B",
-            Class::Forced => "→",
-            Class::Inaccuracy => "?!",
-            Class::Mistake => "?",
-            Class::Miss => "✕",
-            Class::Blunder => "??",
         }
     }
     /// CSS class suffix.
@@ -83,8 +77,38 @@ impl Class {
             Class::Blunder => "blunder",
         }
     }
-    pub fn is_error(self) -> bool {
-        matches!(self, Class::Inaccuracy | Class::Mistake | Class::Miss | Class::Blunder)
+    /// Whether the board should show an arrow to the better move.
+    pub fn shows_hint(self) -> bool {
+        !matches!(
+            self,
+            Class::Best | Class::Book | Class::Forced | Class::Brilliant | Class::Great
+        )
+    }
+
+    /// Moves worth a marker on the evaluation graph.
+    pub fn is_notable(self) -> bool {
+        matches!(
+            self,
+            Class::Brilliant | Class::Great | Class::Mistake | Class::Miss | Class::Blunder
+        )
+    }
+
+    /// One-line explanation for the legend, built from the same thresholds `review` uses.
+    pub fn describe(self) -> String {
+        let [ex, good, inacc, mist] = LOSS_THRESHOLDS;
+        match self {
+            Class::Brilliant => "A sound piece sacrifice".into(),
+            Class::Great => "The only move that holds the position".into(),
+            Class::Best => "The engine\u{2019}s top choice".into(),
+            Class::Excellent => format!("Costs under {ex}% win chance"),
+            Class::Good => format!("Costs {ex}\u{2013}{good}%"),
+            Class::Book => "Known opening theory".into(),
+            Class::Forced => "The only legal move".into(),
+            Class::Inaccuracy => format!("Costs {good}\u{2013}{inacc}%"),
+            Class::Mistake => format!("Costs {inacc}\u{2013}{mist}%"),
+            Class::Miss => "Didn\u{2019}t punish the opponent\u{2019}s error".into(),
+            Class::Blunder => format!("Costs {mist}% or more"),
+        }
     }
 }
 
@@ -94,11 +118,9 @@ pub struct MoveReview {
     pub color: Color,
     pub san: String,
     pub class: Class,
-    /// Win-percentage points lost by this move (0..100).
-    pub wp_loss: f64,
     pub accuracy: f64,
-    pub best_san: Option<String>,
-    pub best_uci: Option<String>,
+    /// From/to squares of the engine's preferred move, for the hint arrow.
+    pub best_squares: Option<(u8, u8)>,
     pub comment: String,
 }
 
@@ -119,13 +141,20 @@ pub struct Review {
 /// Eval for positions where the game is over (no engine needed).
 pub fn terminal_eval(pos: &Chess) -> Option<PosEval> {
     let score = if pos.is_checkmate() {
-        Score::Mate { white_wins: pos.turn() == Color::Black, moves: 0 }
+        Score::Mate {
+            white_wins: pos.turn() == Color::Black,
+            moves: 0,
+        }
     } else if pos.is_stalemate() || pos.is_insufficient_material() {
         Score::Cp(0)
     } else {
         return None;
     };
-    Some(PosEval { score, best: None, pv: vec![], second: None, depth: 0 })
+    Some(PosEval {
+        score,
+        best: None,
+        second: None,
+    })
 }
 
 pub fn move_accuracy(wp_loss: f64) -> f64 {
@@ -148,7 +177,9 @@ pub fn is_sacrifice(before: &Chess, mv: &Move, after: &Chess) -> bool {
     let gained = mv.capture().map(value).unwrap_or(0);
     let mut worst = 0;
     for reply in after.legal_moves() {
-        let Some(target) = reply.capture() else { continue };
+        let Some(target) = reply.capture() else {
+            continue;
+        };
         if target == Role::King || target == Role::Pawn {
             continue;
         }
@@ -159,15 +190,18 @@ pub fn is_sacrifice(before: &Chess, mv: &Move, after: &Chess) -> bool {
         };
         let occ = after.board().occupied().without(from);
         let defended = after.board().attacks_to(reply.to(), us, occ).any();
-        let net = if defended { value(target) - value(attacker) } else { value(target) };
+        let net = if defended {
+            value(target) - value(attacker)
+        } else {
+            value(target)
+        };
         worst = worst.max(net);
     }
     worst - gained >= 2
 }
 
-pub fn uci_to_san(pos: &Chess, uci: &str) -> Option<String> {
-    let m = UciMove::from_ascii(uci.as_bytes()).ok()?.to_move(pos).ok()?;
-    Some(San::from_move(pos, m).to_string())
+pub fn uci_to_move(pos: &Chess, uci: &str) -> Option<Move> {
+    UciMove::from_ascii(uci.as_bytes()).ok()?.to_move(pos).ok()
 }
 
 fn comment_for(class: Class, san: &str, best: Option<&str>) -> String {
@@ -195,8 +229,7 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
     let book = Book::get();
     let n = game.moves.len();
     let mut moves: Vec<Option<MoveReview>> = Vec::with_capacity(n);
-    let mut in_book = game.mode == CastlingMode::Standard
-        && game.positions[0] == Chess::default();
+    let mut in_book = game.mode == CastlingMode::Standard && game.positions[0] == Chess::default();
     let mut prev_class: Option<Class> = None;
 
     for i in 0..n {
@@ -217,22 +250,24 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         let wp_after = ea.score.win_pct_for(color);
         let loss = (wp_before - wp_after).max(0.0);
         let is_best = eb.best.as_deref() == Some(pm.uci.as_str());
-        let best_san = eb.best.as_deref().and_then(|u| uci_to_san(before, u));
+        let best_move = eb.best.as_deref().and_then(|u| uci_to_move(before, u));
+        let best_san = best_move.map(|m| San::from_move(before, m).to_string());
 
         let class = if in_book {
             Class::Book
         } else if before.legal_moves().len() == 1 {
             Class::Forced
         } else {
+            let [ex, good, inacc, mist] = LOSS_THRESHOLDS.map(f64::from);
             let mut c = if is_best {
                 Class::Best
-            } else if loss < 2.0 {
+            } else if loss < ex {
                 Class::Excellent
-            } else if loss < 5.0 {
+            } else if loss < good {
                 Class::Good
-            } else if loss < 10.0 {
+            } else if loss < inacc {
                 Class::Inaccuracy
-            } else if loss < 20.0 {
+            } else if loss < mist {
                 Class::Mistake
             } else {
                 Class::Blunder
@@ -246,9 +281,13 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             }
 
             // Gap between the best and second-best move for the mover.
-            let gap = eb.second.map(|s| wp_before - s.win_pct_for(color)).unwrap_or(0.0);
+            let gap = eb
+                .second
+                .map(|s| wp_before - s.win_pct_for(color))
+                .unwrap_or(0.0);
             let not_trivial = wp_before < 97.0 || gap >= 8.0;
-            if loss <= 2.0 && not_trivial && wp_after >= 50.0 && is_sacrifice(before, &pm.mv, after) {
+            if loss <= 2.0 && not_trivial && wp_after >= 50.0 && is_sacrifice(before, &pm.mv, after)
+            {
                 c = Class::Brilliant;
             } else if is_best && wp_before < 97.0 {
                 let recapture = i > 0
@@ -262,38 +301,44 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             c
         };
 
-        let accuracy = if matches!(class, Class::Book | Class::Forced) { 100.0 } else { move_accuracy(loss) };
+        let accuracy = if matches!(class, Class::Book | Class::Forced) {
+            100.0
+        } else {
+            move_accuracy(loss)
+        };
         let comment = comment_for(class, &pm.san, best_san.as_deref());
         moves.push(Some(MoveReview {
             ply: i + 1,
             color,
             san: pm.san.clone(),
             class,
-            wp_loss: loss,
             accuracy,
-            best_san,
-            best_uci: eb.best.clone(),
+            best_squares: best_move.map(|m| crate::pgn::move_squares(&m)),
             comment,
         }));
         prev_class = Some(class);
     }
 
     let stats = |c: Color| {
-        let mine: Vec<&MoveReview> = moves.iter().flatten().filter(|m| m.color == c).collect();
-        let accuracy = if mine.is_empty() {
-            None
-        } else {
-            Some(mine.iter().map(|m| m.accuracy).sum::<f64>() / mine.len() as f64)
-        };
-        let counts = Class::ALL
-            .iter()
-            .map(|cl| (*cl, mine.iter().filter(|m| m.class == *cl).count()))
-            .collect();
-        SideStats { accuracy, counts }
+        let mut counts = Class::ALL.map(|cl| (cl, 0usize));
+        let (mut sum, mut n) = (0.0, 0usize);
+        for m in moves.iter().flatten().filter(|m| m.color == c) {
+            sum += m.accuracy;
+            n += 1;
+            counts[Class::ALL.iter().position(|cl| *cl == m.class).unwrap_or(0)].1 += 1;
+        }
+        SideStats {
+            accuracy: (n > 0).then(|| sum / n as f64),
+            counts: counts.to_vec(),
+        }
     };
     let white = stats(Color::White);
     let black = stats(Color::Black);
-    Review { moves, white, black }
+    Review {
+        moves,
+        white,
+        black,
+    }
 }
 
 #[cfg(test)]
@@ -302,7 +347,11 @@ mod tests {
     use crate::pgn::parse;
 
     fn ev(cp: i32, best: &str) -> Option<PosEval> {
-        Some(PosEval { score: Score::Cp(cp), best: Some(best.into()), pv: vec![], second: None, depth: 10 })
+        Some(PosEval {
+            score: Score::Cp(cp),
+            best: Some(best.into()),
+            second: None,
+        })
     }
 
     #[test]
@@ -316,8 +365,20 @@ mod tests {
     fn book_then_blunder() {
         // 1. e4 e5 2. Qh5 Ke7?? (Ke7 loses to Qxe5#)
         let g = parse("1. e4 e5 2. Qh5 Ke7 3. Qxe5#").unwrap();
-        let mut evals = vec![ev(20, "e2e4"), ev(30, "e7e5"), ev(25, "g1f3"), ev(-20, "b8c6")];
-        evals.push(Some(PosEval { score: Score::Mate { white_wins: true, moves: 1 }, best: Some("h5e5".into()), pv: vec![], second: None, depth: 10 }));
+        let mut evals = vec![
+            ev(20, "e2e4"),
+            ev(30, "e7e5"),
+            ev(25, "g1f3"),
+            ev(-20, "b8c6"),
+        ];
+        evals.push(Some(PosEval {
+            score: Score::Mate {
+                white_wins: true,
+                moves: 1,
+            },
+            best: Some("h5e5".into()),
+            second: None,
+        }));
         evals.push(terminal_eval(&g.positions[5]));
         let r = review(&g, &evals);
         let m: Vec<_> = r.moves.iter().map(|m| m.as_ref().unwrap().class).collect();
@@ -325,7 +386,11 @@ mod tests {
         assert_eq!(m[1], Class::Book);
         assert_eq!(m[3], Class::Blunder);
         assert_eq!(m[4], Class::Best);
-        assert!(r.moves[3].as_ref().unwrap().comment.contains("Best was Nc6"));
+        assert!(r.moves[3]
+            .as_ref()
+            .unwrap()
+            .comment
+            .contains("Best was Nc6"));
         assert!(r.black.accuracy.unwrap() < r.white.accuracy.unwrap());
     }
 
@@ -335,7 +400,16 @@ mod tests {
         let g = parse("1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#").unwrap();
         let n = g.positions.len();
         let mut evals: Vec<Option<PosEval>> = vec![None; n];
-        let mate = |moves, best: &str, second| Some(PosEval { score: Score::Mate { white_wins: true, moves }, best: Some(best.into()), pv: vec![], second, depth: 20 });
+        let mate = |moves, best: &str, second| {
+            Some(PosEval {
+                score: Score::Mate {
+                    white_wins: true,
+                    moves,
+                },
+                best: Some(best.into()),
+                second,
+            })
+        };
         evals[30] = mate(2, "b3b8", Some(Score::Cp(450)));
         evals[31] = mate(1, "c6b8", None);
         let r = review(&g, &evals);
@@ -353,7 +427,13 @@ mod tests {
     #[test]
     fn terminal_positions() {
         let g = parse("1. f3 e5 2. g4 Qh4#").unwrap();
-        assert_eq!(terminal_eval(&g.positions[4]).unwrap().score, Score::Mate { white_wins: false, moves: 0 });
+        assert_eq!(
+            terminal_eval(&g.positions[4]).unwrap().score,
+            Score::Mate {
+                white_wins: false,
+                moves: 0
+            }
+        );
         assert!(terminal_eval(&g.positions[0]).is_none());
     }
 
@@ -362,18 +442,34 @@ mod tests {
         // White plays Bxf7+?! style: bishop can be taken by king, undefended.
         let g = parse("1. e4 e5 2. Bc4 Nc6 3. Bxf7+").unwrap();
         // gains a pawn, gives up the bishop: net 3 - 1 = 2
-        assert!(is_sacrifice(&g.positions[4], &g.moves[4].mv, &g.positions[5]));
+        assert!(is_sacrifice(
+            &g.positions[4],
+            &g.moves[4].mv,
+            &g.positions[5]
+        ));
         // a defended pawn trade is not
         let g = parse("1. e4 d5 2. exd5").unwrap();
-        assert!(!is_sacrifice(&g.positions[2], &g.moves[2].mv, &g.positions[3]));
+        assert!(!is_sacrifice(
+            &g.positions[2],
+            &g.moves[2].mv,
+            &g.positions[3]
+        ));
     }
 
     #[test]
     fn queen_hang_is_sacrifice() {
         let g = parse("1. e4 e5 2. Qh5 Nc6 3. Qxf7+").unwrap();
         // Queen takes f7, king recaptures, queen undefended: net 9 - 1 = 8
-        assert!(is_sacrifice(&g.positions[4], &g.moves[4].mv, &g.positions[5]));
+        assert!(is_sacrifice(
+            &g.positions[4],
+            &g.moves[4].mv,
+            &g.positions[5]
+        ));
         // Plain developing move isn't
-        assert!(!is_sacrifice(&g.positions[0], &g.moves[0].mv, &g.positions[1]));
+        assert!(!is_sacrifice(
+            &g.positions[0],
+            &g.moves[0].mv,
+            &g.positions[1]
+        ));
     }
 }

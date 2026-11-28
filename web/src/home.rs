@@ -1,4 +1,4 @@
-use crate::app::{ctx, go, Route};
+use crate::app::{go, Route};
 use crate::util;
 use leptos::prelude::*;
 use review_core::chesscom::clean_username;
@@ -14,7 +14,10 @@ pub fn Home() -> impl IntoView {
     let submit = move || {
         let u = clean_username(&name.get_untracked());
         if !u.is_empty() {
-            go(Route::Games { user: u, month: None });
+            go(Route::Games {
+                user: u,
+                month: None,
+            });
         }
     };
 
@@ -23,7 +26,6 @@ pub fn Home() -> impl IntoView {
         match review_core::pgn::parse(&text) {
             Ok(_) => {
                 util::session_set("pgn", &text);
-                ctx().pasted_pgn.set(Some(text));
                 go(Route::Pgn);
             }
             Err(e) => pgn_err.set(Some(e.to_string())),
@@ -86,26 +88,9 @@ pub fn Home() -> impl IntoView {
             <ul class="legend-list">
                 {review_core::review::Class::ALL.into_iter().map(|c| view! {
                     <li><span class="lg-ico" inner_html=crate::icons::class_icon(c)></span>
-                    <b>{c.name()}</b><span class="muted">{legend_text(c)}</span></li>
+                    <b>{c.name()}</b><span class="muted">{c.describe()}</span></li>
                 }).collect_view()}
             </ul>
         </section>
-    }
-}
-
-fn legend_text(c: review_core::review::Class) -> &'static str {
-    use review_core::review::Class::*;
-    match c {
-        Brilliant => "A sound piece sacrifice",
-        Great => "The only move that holds the position",
-        Best => "The engine\u{2019}s top choice",
-        Excellent => "Costs under 2% win chance",
-        Good => "Costs 2\u{2013}5%",
-        Book => "Known opening theory",
-        Forced => "The only legal move",
-        Inaccuracy => "Costs 5\u{2013}10%",
-        Mistake => "Costs 10\u{2013}20%",
-        Miss => "Didn\u{2019}t punish the opponent\u{2019}s error",
-        Blunder => "Costs 20% or more",
     }
 }

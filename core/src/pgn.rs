@@ -1,7 +1,7 @@
 //! PGN parsing into a replayable list of positions.
 use shakmaty::{
-    fen::Fen, san::San, san::SanPlus, uci::UciMove, CastlingMode, Chess, EnPassantMode, Move, Position,
-
+    fen::Fen, san::San, san::SanPlus, uci::UciMove, CastlingMode, Chess, EnPassantMode, Move,
+    Position,
 };
 
 #[derive(Debug, Clone)]
@@ -27,7 +27,11 @@ pub enum PgnError {
     Empty,
     UnsupportedVariant(String),
     BadFen(String),
-    IllegalMove { ply: usize, san: String, label: String },
+    IllegalMove {
+        ply: usize,
+        san: String,
+        label: String,
+    },
 }
 
 impl std::fmt::Display for PgnError {
@@ -45,20 +49,25 @@ impl std::fmt::Display for PgnError {
 
 impl Game {
     pub fn header(&self, key: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(key))
-            .map(|(_, v)| v.as_str())
+        find_header(&self.headers, key)
+    }
+
+    /// A header value that is set to something real (not empty or a "?" placeholder).
+    pub fn known_header(&self, key: &str) -> Option<&str> {
+        self.header(key)
+            .filter(|v| !v.is_empty() && !v.contains('?'))
     }
 
     pub fn fen_at(&self, ply: usize) -> String {
         Fen::from_position(&self.positions[ply], EnPassantMode::Legal).to_string()
     }
+}
 
-    /// UCI `position` command for the given ply.
-    pub fn uci_position(&self, ply: usize) -> String {
-        format!("position fen {}", self.fen_at(ply))
-    }
+fn find_header<'a>(headers: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(key))
+        .map(|(_, v)| v.as_str())
 }
 
 /// Split header section from movetext.
@@ -150,7 +159,11 @@ fn clean_token(tok: &str) -> Option<String> {
     }
     // strip leading move number: "12." "12..." "12...e5" "1.e4"
     let t = tok.trim_start_matches(|c: char| c.is_ascii_digit());
-    let t = if t.len() != tok.len() { t.trim_start_matches('.') } else { tok };
+    let t = if t.len() != tok.len() {
+        t.trim_start_matches('.')
+    } else {
+        tok
+    };
     let t = t.trim_end_matches(['!', '?']);
     if t.is_empty() {
         return None;
@@ -178,26 +191,39 @@ pub fn replay(
     let mut moves = Vec::with_capacity(tokens.len());
     for (ply, tok) in tokens.iter().enumerate() {
         let pos = positions.last().unwrap();
-        let label = format!(
-            "{}{}",
-            pos.fullmoves(),
-            if pos.turn() == shakmaty::Color::Black { "..." } else { "" }
-        );
-        let illegal = || PgnError::IllegalMove { ply, san: tok.clone(), label: label.clone() };
+        let illegal = || PgnError::IllegalMove {
+            ply,
+            san: tok.clone(),
+            label: format!(
+                "{}{}",
+                pos.fullmoves(),
+                if pos.turn() == shakmaty::Color::Black {
+                    "..."
+                } else {
+                    ""
+                }
+            ),
+        };
         let san: San = San::from_ascii(tok.as_bytes()).map_err(|_| illegal())?;
         let mv = san.to_move(pos).map_err(|_| illegal())?;
         let mut next = pos.clone();
         let sanplus = SanPlus::from_move_and_play_unchecked(&mut next, mv);
         let uci = UciMove::from_move(mv, mode);
-        let (from, to) = move_squares(&mv, mode);
-        moves.push(PlayedMove { san: sanplus.to_string(), uci: uci.to_string(), from, to, mv });
+        let (from, to) = move_squares(&mv);
+        moves.push(PlayedMove {
+            san: sanplus.to_string(),
+            uci: uci.to_string(),
+            from,
+            to,
+            mv,
+        });
         positions.push(next);
     }
     Ok((positions, moves))
 }
 
 /// Squares to highlight for a move (king's destination square for castling).
-pub fn move_squares(mv: &Move, _mode: CastlingMode) -> (u8, u8) {
+pub fn move_squares(mv: &Move) -> (u8, u8) {
     let from = mv.from().map(|s| s as u8).unwrap_or(mv.to() as u8);
     let to = match mv {
         Move::Castle { king, rook } => {
@@ -218,26 +244,28 @@ pub fn move_count(pgn: &str) -> usize {
 
 pub fn parse(pgn: &str) -> Result<Game, PgnError> {
     let (headers, body) = parse_headers(pgn);
-    let hv = |k: &str| {
-        headers
-            .iter()
-            .find(|(hk, _)| hk.eq_ignore_ascii_case(k))
-            .map(|(_, v)| v.clone())
-    };
-    let mut mode = match hv("Variant").as_deref().map(str::to_ascii_lowercase).as_deref() {
+    let hv = |k: &str| find_header(&headers, k).map(str::to_owned);
+    let mut mode = match hv("Variant")
+        .as_deref()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
         None | Some("") | Some("standard") | Some("chess") => CastlingMode::Standard,
         Some("chess960") | Some("chess 960") | Some("fischerandom") => CastlingMode::Chess960,
         Some(other) => return Err(PgnError::UnsupportedVariant(other.to_string())),
     };
     let start: Chess = match hv("FEN") {
         Some(fen) if !fen.trim().is_empty() => {
-            let parsed = Fen::from_ascii(fen.trim().as_bytes()).map_err(|_| PgnError::BadFen(fen.clone()))?;
+            let parsed = Fen::from_ascii(fen.trim().as_bytes())
+                .map_err(|_| PgnError::BadFen(fen.clone()))?;
             match parsed.clone().into_position(mode) {
                 Ok(p) => p,
                 Err(_) => {
                     // Non-standard castling rights: treat as Chess960.
                     mode = CastlingMode::Chess960;
-                    parsed.into_position(mode).map_err(|_| PgnError::BadFen(fen.clone()))?
+                    parsed
+                        .into_position(mode)
+                        .map_err(|_| PgnError::BadFen(fen.clone()))?
                 }
             }
         }
@@ -248,7 +276,12 @@ pub fn parse(pgn: &str) -> Result<Game, PgnError> {
         return Err(PgnError::Empty);
     }
     let (positions, moves) = replay(start, mode, &tokens)?;
-    Ok(Game { headers, mode, positions, moves })
+    Ok(Game {
+        headers,
+        mode,
+        positions,
+        moves,
+    })
 }
 
 #[cfg(test)]
@@ -294,7 +327,10 @@ mod tests {
         let g = parse("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O").unwrap();
         let m = &g.moves[6];
         assert_eq!(m.uci, "e1g1");
-        assert_eq!((m.from, m.to), (shakmaty::Square::E1 as u8, shakmaty::Square::G1 as u8));
+        assert_eq!(
+            (m.from, m.to),
+            (shakmaty::Square::E1 as u8, shakmaty::Square::G1 as u8)
+        );
     }
 
     #[test]
@@ -307,11 +343,23 @@ mod tests {
     #[test]
     fn errors() {
         assert_eq!(parse("[White \"x\"]\n\n*").unwrap_err(), PgnError::Empty);
-        assert!(matches!(parse("1. e4 e4").unwrap_err(), PgnError::IllegalMove { ply: 1, .. }));
-        assert!(parse("1. e4 e4").unwrap_err().to_string().ends_with("at move 1..."));
+        assert!(matches!(
+            parse("1. e4 e4").unwrap_err(),
+            PgnError::IllegalMove { ply: 1, .. }
+        ));
+        assert!(parse("1. e4 e4")
+            .unwrap_err()
+            .to_string()
+            .ends_with("at move 1..."));
         let e = parse("[FEN \"4k3/8/8/8/8/8/4P3/4K3 b - - 0 1\"]\n1... Kd7 2. Ke2").unwrap_err();
         assert!(e.to_string().ends_with("at move 2"), "{e}");
-        assert!(matches!(parse("[Variant \"Crazyhouse\"]\n1. e4").unwrap_err(), PgnError::UnsupportedVariant(_)));
-        assert!(matches!(parse("[FEN \"garbage\"]\n1. e4").unwrap_err(), PgnError::BadFen(_)));
+        assert!(matches!(
+            parse("[Variant \"Crazyhouse\"]\n1. e4").unwrap_err(),
+            PgnError::UnsupportedVariant(_)
+        ));
+        assert!(matches!(
+            parse("[FEN \"garbage\"]\n1. e4").unwrap_err(),
+            PgnError::BadFen(_)
+        ));
     }
 }

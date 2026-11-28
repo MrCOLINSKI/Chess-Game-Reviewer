@@ -27,7 +27,8 @@ impl Book {
         let mut named = HashMap::new();
         for line in DATA.lines() {
             let mut parts = line.splitn(3, '\t');
-            let (Some(eco), Some(name), Some(pgn)) = (parts.next(), parts.next(), parts.next()) else {
+            let (Some(eco), Some(name), Some(pgn)) = (parts.next(), parts.next(), parts.next())
+            else {
                 continue;
             };
             let toks = san_tokens(pgn);
@@ -39,9 +40,10 @@ impl Book {
             }
             if let Some(last) = positions.last() {
                 // Shorter (more general) names win only if nothing set yet.
-                named
-                    .entry(key(last))
-                    .or_insert_with(|| Opening { eco: eco.to_string(), name: name.to_string() });
+                named.entry(key(last)).or_insert_with(|| Opening {
+                    eco: eco.to_string(),
+                    name: name.to_string(),
+                });
             }
         }
         Book { known, named }

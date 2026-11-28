@@ -41,7 +41,12 @@ pub fn parse_info(line: &str) -> Option<InfoLine> {
             _ => {}
         }
     }
-    Some(InfoLine { depth: depth?, multipv, score: score?, pv })
+    Some(InfoLine {
+        depth: depth?,
+        multipv,
+        score: score?,
+        pv,
+    })
 }
 
 /// Parse `bestmove e2e4 [ponder ...]`. `(none)` yields Some(None).
@@ -51,7 +56,11 @@ pub fn parse_bestmove(line: &str) -> Option<Option<String>> {
         return None;
     }
     let m = it.next()?;
-    Some(if m == "(none)" { None } else { Some(m.to_owned()) })
+    Some(if m == "(none)" {
+        None
+    } else {
+        Some(m.to_owned())
+    })
 }
 
 /// Result of analysing one position: best line per multipv slot (1-based index 0 = best).
@@ -71,7 +80,10 @@ pub fn collect(output: &[String]) -> EngineResult {
             if slots.len() <= idx {
                 slots.resize(idx + 1, None);
             }
-            if slots[idx].as_ref().is_none_or(|old| info.depth >= old.depth) {
+            if slots[idx]
+                .as_ref()
+                .is_none_or(|old| info.depth >= old.depth)
+            {
                 slots[idx] = Some(info);
             }
         } else if let Some(bm) = parse_bestmove(l) {
@@ -89,7 +101,10 @@ mod tests {
 
     #[test]
     fn parses_cp() {
-        let i = parse_info("info depth 14 seldepth 20 multipv 2 score cp -34 nodes 1000 nps 5 pv e7e5 g1f3").unwrap();
+        let i = parse_info(
+            "info depth 14 seldepth 20 multipv 2 score cp -34 nodes 1000 nps 5 pv e7e5 g1f3",
+        )
+        .unwrap();
         assert_eq!(i.depth, 14);
         assert_eq!(i.multipv, 2);
         assert_eq!(i.score, RawScore::Cp(-34));
@@ -98,7 +113,12 @@ mod tests {
 
     #[test]
     fn parses_mate_and_skips_bounds() {
-        assert_eq!(parse_info("info depth 5 score mate -2 pv a1a2").unwrap().score, RawScore::Mate(-2));
+        assert_eq!(
+            parse_info("info depth 5 score mate -2 pv a1a2")
+                .unwrap()
+                .score,
+            RawScore::Mate(-2)
+        );
         assert!(parse_info("info depth 5 score cp 10 lowerbound pv a1a2").is_none());
         assert!(parse_info("info depth 5 currmove e2e4 currmovenumber 1").is_none());
         assert!(parse_info("info string NNUE loaded").is_none());
@@ -107,7 +127,10 @@ mod tests {
 
     #[test]
     fn bestmove() {
-        assert_eq!(parse_bestmove("bestmove e2e4 ponder e7e5"), Some(Some("e2e4".into())));
+        assert_eq!(
+            parse_bestmove("bestmove e2e4 ponder e7e5"),
+            Some(Some("e2e4".into()))
+        );
         assert_eq!(parse_bestmove("bestmove (none)"), Some(None));
         assert_eq!(parse_bestmove("info depth 1"), None);
     }

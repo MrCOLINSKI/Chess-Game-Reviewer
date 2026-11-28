@@ -9,6 +9,8 @@ function boot() {
   if (ready) return ready;
   const cores = navigator.hardwareConcurrency || 1;
   const mt = self.crossOriginIsolated === true && cores > 1;
+  // Leave one core for the page itself.
+  const threads = mt ? Math.max(1, Math.min(cores - 1, 8)) : 1;
   const file = mt ? "stockfish/stockfish-19-lite.js" : "stockfish/stockfish-19-lite-single.js";
   ready = new Promise((resolve, reject) => {
     try {
@@ -21,22 +23,20 @@ function boot() {
     worker.onerror = (e) => {
       clearTimeout(timer);
       const msg = "Engine crashed: " + (e.message || "unknown error");
-      reject(msg);
+      reject(msg); // `ready.catch` below resets the worker
       if (current) current(msg);
-      reset();
     };
     const onMsg = (e) => {
       if (e.data === "readyok") {
         clearTimeout(timer);
         worker.removeEventListener("message", onMsg);
-        const threads = mt ? Math.max(1, Math.min(cores - 1, 8)) : 1;
         mode = "Stockfish 19 · " + threads + " thread" + (threads > 1 ? "s" : "");
         resolve();
       }
     };
     worker.addEventListener("message", onMsg);
     worker.postMessage("uci");
-    if (mt) worker.postMessage("setoption name Threads value " + Math.max(1, Math.min(cores - 1, 8)));
+    if (mt) worker.postMessage("setoption name Threads value " + threads);
     worker.postMessage("setoption name Hash value 64");
     worker.postMessage("setoption name MultiPV value 2");
     worker.postMessage("isready");
@@ -95,9 +95,9 @@ export function sf_analyze(fen, depth, movetime, chess960) {
       }
     };
     w.addEventListener("message", onMsg);
-    worker.postMessage("setoption name UCI_Chess960 value " + (chess960 ? "true" : "false"));
-    worker.postMessage("position fen " + fen);
-    worker.postMessage("go depth " + depth + " movetime " + movetime);
+    w.postMessage("setoption name UCI_Chess960 value " + (chess960 ? "true" : "false"));
+    w.postMessage("position fen " + fen);
+    w.postMessage("go depth " + depth + " movetime " + movetime);
   }));
   const p = chain.then(run, run);
   chain = p.catch(() => {});

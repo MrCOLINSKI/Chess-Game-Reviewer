@@ -6,8 +6,16 @@ use leptos::prelude::*;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Route {
     Home,
-    Games { user: String, month: Option<(u32, u32)> },
-    Review { user: String, year: u32, month: u32, id: String },
+    Games {
+        user: String,
+        month: Option<(u32, u32)>,
+    },
+    Review {
+        user: String,
+        year: u32,
+        month: u32,
+        id: String,
+    },
     Pgn,
 }
 
@@ -15,15 +23,34 @@ impl Route {
     pub fn parse(hash: &str) -> Route {
         let h = hash.trim_start_matches('#').trim_start_matches('/');
         let parts: Vec<&str> = h.split('/').filter(|p| !p.is_empty()).collect();
-        let dec = |s: &str| js_sys::decode_uri_component(s).ok().and_then(|v| v.as_string()).unwrap_or_else(|| s.to_string());
+        let dec = |s: &str| {
+            js_sys::decode_uri_component(s)
+                .ok()
+                .and_then(|v| v.as_string())
+                .unwrap_or_else(|| s.to_string())
+        };
         match parts.as_slice() {
-            ["u", user] => Route::Games { user: dec(user), month: None },
+            ["u", user] => Route::Games {
+                user: dec(user),
+                month: None,
+            },
             ["u", user, y, m] => match (y.parse(), m.parse()) {
-                (Ok(y), Ok(m)) => Route::Games { user: dec(user), month: Some((y, m)) },
-                _ => Route::Games { user: dec(user), month: None },
+                (Ok(y), Ok(m)) => Route::Games {
+                    user: dec(user),
+                    month: Some((y, m)),
+                },
+                _ => Route::Games {
+                    user: dec(user),
+                    month: None,
+                },
             },
             ["r", user, y, m, id] => match (y.parse(), m.parse()) {
-                (Ok(year), Ok(month)) => Route::Review { user: dec(user), year, month, id: dec(id) },
+                (Ok(year), Ok(month)) => Route::Review {
+                    user: dec(user),
+                    year,
+                    month,
+                    id: dec(id),
+                },
                 _ => Route::Home,
             },
             ["pgn"] => Route::Pgn,
@@ -36,8 +63,16 @@ impl Route {
         match self {
             Route::Home => "#/".into(),
             Route::Games { user, month: None } => format!("#/u/{}", enc(user)),
-            Route::Games { user, month: Some((y, m)) } => format!("#/u/{}/{y}/{m:02}", enc(user)),
-            Route::Review { user, year, month, id } => format!("#/r/{}/{year}/{month:02}/{}", enc(user), enc(id)),
+            Route::Games {
+                user,
+                month: Some((y, m)),
+            } => format!("#/u/{}/{y}/{m:02}", enc(user)),
+            Route::Review {
+                user,
+                year,
+                month,
+                id,
+            } => format!("#/r/{}/{year}/{month:02}/{}", enc(user), enc(id)),
             Route::Pgn => "#/pgn".into(),
         }
     }
@@ -47,10 +82,26 @@ pub fn go(r: Route) {
     util::set_hash(&r.to_hash());
 }
 
+/// Engine depth choices shown in the review screen.
+pub const DEPTHS: [(u32, &str); 4] = [
+    (10, "Quick (10)"),
+    (14, "Normal (14)"),
+    (18, "Deep (18)"),
+    (22, "Max (22)"),
+];
+const DEFAULT_DEPTH: u32 = 14;
+
 #[derive(Clone, Copy)]
 pub struct Ctx {
-    pub pasted_pgn: RwSignal<Option<String>>,
     pub depth: RwSignal<u32>,
+}
+
+impl Ctx {
+    /// Change the analysis depth and remember it for next time.
+    pub fn set_depth(&self, d: u32) {
+        util::store_set("depth", &d.to_string());
+        self.depth.set(d);
+    }
 }
 
 pub fn ctx() -> Ctx {
@@ -60,8 +111,13 @@ pub fn ctx() -> Ctx {
 #[component]
 pub fn App() -> impl IntoView {
     let route = RwSignal::new(Route::parse(&util::current_hash()));
-    let depth = util::store_get("depth").and_then(|d| d.parse().ok()).filter(|d| [10u32, 14, 18, 22].contains(d)).unwrap_or(14);
-    provide_context(Ctx { pasted_pgn: RwSignal::new(None), depth: RwSignal::new(depth) });
+    let depth = util::store_get("depth")
+        .and_then(|d| d.parse().ok())
+        .filter(|d| DEPTHS.iter().any(|(x, _)| x == d))
+        .unwrap_or(DEFAULT_DEPTH);
+    provide_context(Ctx {
+        depth: RwSignal::new(depth),
+    });
 
     let handle = window_event_listener(leptos::ev::hashchange, move |_| {
         let r = Route::parse(&util::current_hash());
@@ -74,10 +130,16 @@ pub fn App() -> impl IntoView {
 
     let page = move || match route.get() {
         Route::Home => view! { <crate::home::Home/> }.into_any(),
-        Route::Games { user, month } => view! { <crate::games::Games user=user month=month/> }.into_any(),
-        Route::Review { user, year, month, id } => {
-            view! { <crate::review_view::ChessComReview user=user year=year month=month id=id/> }.into_any()
+        Route::Games { user, month } => {
+            view! { <crate::games::Games user=user month=month/> }.into_any()
         }
+        Route::Review {
+            user,
+            year,
+            month,
+            id,
+        } => view! { <crate::review_view::ChessComReview user=user year=year month=month id=id/> }
+            .into_any(),
         Route::Pgn => view! { <crate::review_view::PgnReview/> }.into_any(),
     };
 

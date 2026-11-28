@@ -7,6 +7,13 @@ pub fn archives_url(username: &str) -> String {
     format!("{API}/player/{}/games/archives", clean_username(username))
 }
 
+pub fn month_url(username: &str, year: u32, month: u32) -> String {
+    format!(
+        "{API}/player/{}/games/{year}/{month:02}",
+        clean_username(username)
+    )
+}
+
 pub fn profile_url(username: &str) -> String {
     format!("{API}/player/{}", clean_username(username))
 }
@@ -15,11 +22,18 @@ pub fn profile_url(username: &str) -> String {
 /// and pasted profile URLs. Returns "" when the input can't be a username.
 pub fn clean_username(input: &str) -> String {
     let t = input.trim();
-    let t = t.split(['?', '#']).next().unwrap_or("").trim_end_matches('/');
+    let t = t
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('/');
     let t = if t.contains('/') {
         // Only profile URLs (".../member/<name>" or ".../player/<name>") carry a username.
         let parts: Vec<&str> = t.split('/').collect();
-        match parts.iter().position(|p| p.eq_ignore_ascii_case("member") || p.eq_ignore_ascii_case("player")) {
+        match parts
+            .iter()
+            .position(|p| p.eq_ignore_ascii_case("member") || p.eq_ignore_ascii_case("player"))
+        {
             Some(i) => parts.get(i + 1).copied().unwrap_or(""),
             None => "",
         }
@@ -27,7 +41,11 @@ pub fn clean_username(input: &str) -> String {
         t
     };
     let t = t.trim_start_matches('@');
-    if t.is_empty() || !t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+    if t.is_empty()
+        || !t
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
         return String::new();
     }
     t.to_ascii_lowercase()
@@ -46,11 +64,26 @@ pub struct Month {
     pub url: String,
 }
 
+pub const MONTH_ABBR: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
 impl Month {
     pub fn label(&self) -> String {
-        const N: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        format!("{} {}", N.get(self.month as usize - 1).unwrap_or(&"?"), self.year)
+        format!(
+            "{} {}",
+            MONTH_ABBR.get(self.month as usize - 1).unwrap_or(&"?"),
+            self.year
+        )
     }
+}
+
+/// "rapid" -> "Rapid".
+pub fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 /// Newest month first.
@@ -69,7 +102,7 @@ pub fn parse_archives(json: &str) -> Result<Vec<Month>, String> {
             Some(Month { year, month, url })
         })
         .collect();
-    months.sort_by(|a, b| (b.year, b.month).cmp(&(a.year, a.month)));
+    months.sort_by_key(|m| std::cmp::Reverse((m.year, m.month)));
     Ok(months)
 }
 
@@ -120,20 +153,50 @@ pub struct GameSummary {
     pub user_is_white: bool,
     pub outcome: Outcome,
     pub reviewable: bool,
+    /// Full moves played (counted once when parsed).
+    pub moves: usize,
 }
 
 impl GameSummary {
-    pub fn opponent(&self) -> &Player {
-        if self.user_is_white { &self.game.black } else { &self.game.white }
+    /// Points scored by (white, black): "1", "0" or "½".
+    pub fn scores(&self) -> (&'static str, &'static str) {
+        let pts = |o| match o {
+            Outcome::Win => "1",
+            Outcome::Loss => "0",
+            Outcome::Draw => "½",
+        };
+        let w = outcome_for(&self.game.white, &self.game.black);
+        let b = outcome_for(&self.game.black, &self.game.white);
+        (pts(w), pts(b))
     }
-    pub fn me(&self) -> &Player {
-        if self.user_is_white { &self.game.white } else { &self.game.black }
+    /// "Rapid · 10 min · Nov 3, 2026 · checkmate" (date supplied by the caller).
+    pub fn subtitle(&self, date: &str) -> String {
+        let mut parts = Vec::new();
+        if !self.game.time_class.is_empty() {
+            parts.push(capitalize(&self.game.time_class));
+        }
+        parts.push(self.time_label());
+        parts.push(date.to_string());
+        if !self.ending().is_empty() {
+            parts.push(self.ending().to_string());
+        }
+        parts.retain(|p| !p.is_empty());
+        parts.join(" · ")
+    }
+    /// "Crazyhouse isn't supported".
+    pub fn unsupported_reason(&self) -> String {
+        let name = if self.game.rules.is_empty() {
+            "Variant".into()
+        } else {
+            capitalize(&self.game.rules)
+        };
+        format!("{name} isn\u{2019}t supported")
     }
     /// How the game ended, from the result codes.
     pub fn ending(&self) -> &'static str {
         let w = self.game.white.result.as_str();
         let b = self.game.black.result.as_str();
-        let code = if w == "win" { b } else if b == "win" { w } else { w };
+        let code = if w == "win" { b } else { w };
         match code {
             "checkmated" => "checkmate",
             "resigned" => "resignation",
@@ -159,8 +222,20 @@ impl GameSummary {
         let mut it = tc.split('+');
         let base: u64 = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
         let inc: u64 = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-        let base_str = if base >= 60 && base % 60 == 0 { format!("{}", base / 60) } else if base >= 60 { format!("{:.1}", base as f64 / 60.0) } else { format!("{base}s") };
-        if inc > 0 { format!("{base_str}|{inc}") } else if base >= 60 { format!("{base_str} min") } else { base_str }
+        let base_str = if base >= 60 && base.is_multiple_of(60) {
+            format!("{}", base / 60)
+        } else if base >= 60 {
+            format!("{:.1}", base as f64 / 60.0)
+        } else {
+            format!("{base}s")
+        };
+        if inc > 0 {
+            format!("{base_str}|{inc}")
+        } else if base >= 60 {
+            format!("{base_str} min")
+        } else {
+            base_str
+        }
     }
 }
 
@@ -184,12 +259,24 @@ pub fn parse_games(json: &str, username: &str) -> Result<Vec<GameSummary>, Strin
         .map(|g| {
             let user_is_white = g.white.username.eq_ignore_ascii_case(&user)
                 || !g.black.username.eq_ignore_ascii_case(&user);
-            let outcome = if user_is_white { outcome_for(&g.white, &g.black) } else { outcome_for(&g.black, &g.white) };
-            let reviewable = (g.rules == "chess" || g.rules == "chess960" || g.rules.is_empty()) && !g.pgn.is_empty();
-            GameSummary { game: g, user_is_white, outcome, reviewable }
+            let outcome = if user_is_white {
+                outcome_for(&g.white, &g.black)
+            } else {
+                outcome_for(&g.black, &g.white)
+            };
+            let reviewable = (g.rules == "chess" || g.rules == "chess960" || g.rules.is_empty())
+                && !g.pgn.is_empty();
+            let moves = crate::pgn::move_count(&g.pgn);
+            GameSummary {
+                game: g,
+                user_is_white,
+                outcome,
+                reviewable,
+                moves,
+            }
         })
         .collect();
-    out.sort_by(|a, b| b.game.end_time.cmp(&a.game.end_time));
+    out.sort_by_key(|g| std::cmp::Reverse(g.game.end_time));
     Ok(out)
 }
 
@@ -217,13 +304,22 @@ mod tests {
     fn username_cleanup() {
         assert_eq!(clean_username("  Hikaru "), "hikaru");
         assert_eq!(clean_username("@MagnusCarlsen"), "magnuscarlsen");
-        assert_eq!(clean_username("https://www.chess.com/member/Some_User-1/"), "some_user-1");
-        assert_eq!(clean_username("https://www.chess.com/member/testuser?tab=games"), "testuser");
+        assert_eq!(
+            clean_username("https://www.chess.com/member/Some_User-1/"),
+            "some_user-1"
+        );
+        assert_eq!(
+            clean_username("https://www.chess.com/member/testuser?tab=games"),
+            "testuser"
+        );
         assert_eq!(clean_username("https://www.chess.com/game/live/1001"), "");
         assert_eq!(clean_username("Hikaru Nakamura"), "");
         assert_eq!(clean_username("test%20user"), "");
         assert_eq!(clean_username(""), "");
-        assert_eq!(archives_url("Bob"), "https://api.chess.com/pub/player/bob/games/archives");
+        assert_eq!(
+            archives_url("Bob"),
+            "https://api.chess.com/pub/player/bob/games/archives"
+        );
     }
 
     #[test]
@@ -257,5 +353,16 @@ mod tests {
         assert!(!g[2].reviewable);
         assert_eq!(g[2].time_label(), "1 day");
         assert_eq!(g[2].ending(), "checkmate");
+        assert_eq!(g[0].scores(), ("½", "½"));
+        assert_eq!(g[1].scores(), ("1", "0"));
+        assert_eq!(
+            g[1].subtitle("Jan 1, 2026"),
+            "Rapid · 10 min · Jan 1, 2026 · resignation"
+        );
+        assert_eq!(
+            g[2].unsupported_reason(),
+            "Crazyhouse isn\u{2019}t supported"
+        );
+        assert_eq!(g[1].moves, 1);
     }
 }

@@ -9,7 +9,12 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen(module = "/engine.js")]
 extern "C" {
     #[wasm_bindgen(catch)]
-    async fn sf_analyze(fen: &str, depth: u32, movetime: u32, chess960: bool) -> Result<JsValue, JsValue>;
+    async fn sf_analyze(
+        fen: &str,
+        depth: u32,
+        movetime: u32,
+        chess960: bool,
+    ) -> Result<JsValue, JsValue>;
     pub fn sf_stop();
     pub fn sf_new_game();
     pub fn sf_mode() -> String;
@@ -24,18 +29,27 @@ pub async fn analyze(game: &Game, ply: usize, depth: u32) -> Result<PosEval, Str
     if let Some(t) = terminal_eval(pos) {
         return Ok(t);
     }
-    let out = sf_analyze(&game.fen_at(ply), depth, MOVETIME_MS, game.mode == CastlingMode::Chess960)
-        .await
-        .map_err(|e| e.as_string().unwrap_or_else(|| "Engine error".into()))?;
-    let lines: Vec<String> = js_sys::Array::from(&out).iter().filter_map(|x| x.as_string()).collect();
+    let out = sf_analyze(
+        &game.fen_at(ply),
+        depth,
+        MOVETIME_MS,
+        game.mode == CastlingMode::Chess960,
+    )
+    .await
+    .map_err(|e| e.as_string().unwrap_or_else(|| "Engine error".into()))?;
+    let lines: Vec<String> = js_sys::Array::from(&out)
+        .iter()
+        .filter_map(|x| x.as_string())
+        .collect();
     let r = collect(&lines);
-    let first = r.lines.first().ok_or_else(|| "Engine returned no evaluation".to_string())?;
+    let first = r
+        .lines
+        .first()
+        .ok_or_else(|| "Engine returned no evaluation".to_string())?;
     let turn = pos.turn();
     Ok(PosEval {
         score: Score::from_uci(first.score, turn),
-        best: r.bestmove.clone().or_else(|| first.pv.first().cloned()),
-        pv: first.pv.clone(),
+        best: r.bestmove.or_else(|| first.pv.first().cloned()),
         second: r.lines.get(1).map(|l| Score::from_uci(l.score, turn)),
-        depth: first.depth,
     })
 }

@@ -3,7 +3,6 @@ pub mod book;
 pub mod chesscom;
 pub mod review;
 
-
 pub mod pgn;
 
 pub mod score;

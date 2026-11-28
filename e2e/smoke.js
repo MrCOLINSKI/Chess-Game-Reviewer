@@ -15,7 +15,7 @@ const base = process.argv[2] || "http://127.0.0.1:8080/";
   await page.waitForSelector(".game:not(.skeleton)");
   console.log("games:", await page.locator(".game").count());
   await page.screenshot({ path: process.env.SHOT_DIR + "/games.png" });
-  await page.click(".game.win:not(.disabled) >> nth=1");
+  await page.click(".game:has-text(\"Duke_Karl\")");
   await page.waitForSelector(".board svg");
   await page.waitForSelector(".progress.done", { timeout: 120000 });
   console.log("progress:", await page.textContent(".ptext"));
