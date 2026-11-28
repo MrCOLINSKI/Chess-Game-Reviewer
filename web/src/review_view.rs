@@ -258,7 +258,26 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     });
     let white_pct = Memo::new(move |_| cur_eval.get().map(Score::white_win_pct).unwrap_or(50.0));
 
-    let opening = Book::get().opening_of(&game.positions);
+    // Opening reached at each ply (book names), plus the game's overall opening for
+    // the header, falling back to chess.com's own name when the book has none.
+    let openings = Arc::new(Book::get().openings_along(&game.positions));
+    let fmt_opening = |o: &review_core::book::Opening| format!("{} · {}", o.eco, o.name);
+    let opening_name = openings
+        .iter()
+        .rev()
+        .find_map(|o| o.as_ref().map(fmt_opening))
+        .or_else(|| {
+            game.header("ECOUrl")
+                .and_then(review_core::book::name_from_eco_url)
+        });
+    // Shown for the whole game (fixed height, no layout jumps) when it has a book opening.
+    let has_opening = openings.iter().any(Option::is_some);
+    let opening_now = move || {
+        openings[ply.get()]
+            .as_ref()
+            .map(fmt_opening)
+            .unwrap_or_else(|| "Starting position".into())
+    };
 
     let kb = window_event_listener(leptos::ev::keydown, move |ev| {
         let typing = ev
@@ -472,7 +491,6 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     };
 
     let title = format!("{} vs {}", data.white.name, data.black.name);
-    let opening_name = opening.map(|o| format!("{} · {}", o.eco, o.name));
     let ReviewData {
         subtitle,
         link,
@@ -539,6 +557,12 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 </div>
 
                 <div class="panel">
+                    {has_opening.then(|| view! {
+                        <div class="opening-now" title="Opening so far">
+                            <img src="icons/book.png" alt="" width="18" height="18"/>
+                            <span>{opening_now}</span>
+                        </div>
+                    })}
                     {comment}
                     <div class="card graph" on:click=graph_click title="Click to jump">
                         <div class="graph-inner">

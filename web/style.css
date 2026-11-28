@@ -170,6 +170,9 @@ button { font: inherit; color: inherit; }
 .rh-title h2 { margin: 0; font-size: 21px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .result-tag { font-size: 12.5px; background: var(--surface-2); padding: 1px 7px; border-radius: 5px; color: var(--muted); }
 .opening { font-size: 13px; color: var(--text); margin-top: 2px; }
+.opening-now { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); padding: 0 2px; }
+.opening-now img { flex: none; }
+.opening-now span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rh-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .progress { position: relative; height: 24px; background: var(--surface); border-radius: 4px; overflow: hidden; margin-bottom: 14px; }
 .progress .bar { position: absolute; inset: 0 auto 0 0; background: var(--accent-soft); transition: width .25s ease; }
