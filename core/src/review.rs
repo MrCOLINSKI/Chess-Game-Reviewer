@@ -57,9 +57,9 @@ impl Class {
             Class::Brilliant => "!!",
             Class::Great => "!",
             Class::Best => "★",
-            Class::Excellent => "👍",
+            Class::Excellent => "✓",
             Class::Good => "✓",
-            Class::Book => "📖",
+            Class::Book => "B",
             Class::Forced => "→",
             Class::Inaccuracy => "?!",
             Class::Mistake => "?",
@@ -245,18 +245,18 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
                 c = Class::Miss;
             }
 
-            if loss <= 2.0 && wp_before < 97.0 && wp_after >= 50.0 && is_sacrifice(before, &pm.mv, after) {
+            // Gap between the best and second-best move for the mover.
+            let gap = eb.second.map(|s| wp_before - s.win_pct_for(color)).unwrap_or(0.0);
+            let not_trivial = wp_before < 97.0 || gap >= 8.0;
+            if loss <= 2.0 && not_trivial && wp_after >= 50.0 && is_sacrifice(before, &pm.mv, after) {
                 c = Class::Brilliant;
             } else if is_best && wp_before < 97.0 {
                 let recapture = i > 0
                     && game.moves[i - 1].mv.is_capture()
                     && pm.mv.is_capture()
                     && game.moves[i - 1].mv.to() == pm.mv.to();
-                if let Some(second) = eb.second {
-                    let gap = wp_before - second.win_pct_for(color);
-                    if gap >= 15.0 && !recapture {
-                        c = Class::Great;
-                    }
+                if eb.second.is_some() && gap >= 15.0 && !recapture {
+                    c = Class::Great;
                 }
             }
             c
@@ -327,6 +327,19 @@ mod tests {
         assert_eq!(m[4], Class::Best);
         assert!(r.moves[3].as_ref().unwrap().comment.contains("Best was Nc6"));
         assert!(r.black.accuracy.unwrap() < r.white.accuracy.unwrap());
+    }
+
+    #[test]
+    fn mating_queen_sac_is_brilliant() {
+        // Opera game finish: 16. Qb8+! Nxb8 17. Rd8#
+        let g = parse("1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#").unwrap();
+        let n = g.positions.len();
+        let mut evals: Vec<Option<PosEval>> = vec![None; n];
+        let mate = |moves, best: &str, second| Some(PosEval { score: Score::Mate { white_wins: true, moves }, best: Some(best.into()), pv: vec![], second, depth: 20 });
+        evals[30] = mate(2, "b3b8", Some(Score::Cp(450)));
+        evals[31] = mate(1, "c6b8", None);
+        let r = review(&g, &evals);
+        assert_eq!(r.moves[30].as_ref().unwrap().class, Class::Brilliant);
     }
 
     #[test]

@@ -1,0 +1,40 @@
+//! Rust side of the Stockfish bridge. JS only shuttles UCI strings.
+use review_core::pgn::Game;
+use review_core::review::{terminal_eval, PosEval};
+use review_core::score::Score;
+use review_core::uci::collect;
+use shakmaty::{CastlingMode, Position};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(module = "/engine.js")]
+extern "C" {
+    #[wasm_bindgen(catch)]
+    async fn sf_analyze(fen: &str, depth: u32, movetime: u32, chess960: bool) -> Result<JsValue, JsValue>;
+    pub fn sf_stop();
+    pub fn sf_new_game();
+    pub fn sf_mode() -> String;
+}
+
+/// Hard cap per position so one sharp position can't stall the review.
+const MOVETIME_MS: u32 = 6000;
+
+pub async fn analyze(game: &Game, ply: usize, depth: u32) -> Result<PosEval, String> {
+    let pos = &game.positions[ply];
+    if let Some(t) = terminal_eval(pos) {
+        return Ok(t);
+    }
+    let out = sf_analyze(&game.fen_at(ply), depth, MOVETIME_MS, game.mode == CastlingMode::Chess960)
+        .await
+        .map_err(|e| e.as_string().unwrap_or_else(|| "Engine error".into()))?;
+    let lines: Vec<String> = js_sys::Array::from(&out).iter().filter_map(|x| x.as_string()).collect();
+    let r = collect(&lines);
+    let first = r.lines.first().ok_or_else(|| "stopped".to_string())?;
+    let turn = pos.turn();
+    Ok(PosEval {
+        score: Score::from_uci(first.score, turn),
+        best: r.bestmove.clone().or_else(|| first.pv.first().cloned()),
+        pv: first.pv.clone(),
+        second: r.lines.get(1).map(|l| Score::from_uci(l.score, turn)),
+        depth: first.depth,
+    })
+}

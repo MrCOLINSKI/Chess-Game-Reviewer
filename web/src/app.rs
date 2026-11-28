@@ -1,0 +1,99 @@
+//! Top-level app: hash routing, shared state and the page shell.
+use crate::board::SPRITE;
+use crate::util;
+use leptos::prelude::*;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Route {
+    Home,
+    Games { user: String, month: Option<(u32, u32)> },
+    Review { user: String, year: u32, month: u32, id: String },
+    Pgn,
+}
+
+impl Route {
+    pub fn parse(hash: &str) -> Route {
+        let h = hash.trim_start_matches('#').trim_start_matches('/');
+        let parts: Vec<&str> = h.split('/').filter(|p| !p.is_empty()).collect();
+        let dec = |s: &str| js_sys::decode_uri_component(s).ok().and_then(|v| v.as_string()).unwrap_or_else(|| s.to_string());
+        match parts.as_slice() {
+            ["u", user] => Route::Games { user: dec(user), month: None },
+            ["u", user, y, m] => match (y.parse(), m.parse()) {
+                (Ok(y), Ok(m)) => Route::Games { user: dec(user), month: Some((y, m)) },
+                _ => Route::Games { user: dec(user), month: None },
+            },
+            ["r", user, y, m, id] => match (y.parse(), m.parse()) {
+                (Ok(year), Ok(month)) => Route::Review { user: dec(user), year, month, id: dec(id) },
+                _ => Route::Home,
+            },
+            ["pgn"] => Route::Pgn,
+            _ => Route::Home,
+        }
+    }
+
+    pub fn to_hash(&self) -> String {
+        let enc = |s: &str| String::from(js_sys::encode_uri_component(s));
+        match self {
+            Route::Home => "#/".into(),
+            Route::Games { user, month: None } => format!("#/u/{}", enc(user)),
+            Route::Games { user, month: Some((y, m)) } => format!("#/u/{}/{y}/{m:02}", enc(user)),
+            Route::Review { user, year, month, id } => format!("#/r/{}/{year}/{month:02}/{}", enc(user), enc(id)),
+            Route::Pgn => "#/pgn".into(),
+        }
+    }
+}
+
+pub fn go(r: Route) {
+    util::set_hash(&r.to_hash());
+}
+
+#[derive(Clone, Copy)]
+pub struct Ctx {
+    pub pasted_pgn: RwSignal<Option<String>>,
+    pub depth: RwSignal<u32>,
+}
+
+pub fn ctx() -> Ctx {
+    expect_context::<Ctx>()
+}
+
+#[component]
+pub fn App() -> impl IntoView {
+    let route = RwSignal::new(Route::parse(&util::current_hash()));
+    let depth = util::store_get("depth").and_then(|d| d.parse().ok()).filter(|d| [10u32, 14, 18, 22].contains(d)).unwrap_or(14);
+    provide_context(Ctx { pasted_pgn: RwSignal::new(None), depth: RwSignal::new(depth) });
+
+    let handle = window_event_listener(leptos::ev::hashchange, move |_| {
+        let r = Route::parse(&util::current_hash());
+        if route.get_untracked() != r {
+            route.set(r);
+            util::window().scroll_to_with_x_and_y(0.0, 0.0);
+        }
+    });
+    on_cleanup(move || handle.remove());
+
+    let page = move || match route.get() {
+        Route::Home => view! { <crate::home::Home/> }.into_any(),
+        Route::Games { user, month } => view! { <crate::games::Games user=user month=month/> }.into_any(),
+        Route::Review { user, year, month, id } => {
+            view! { <crate::review_view::ChessComReview user=user year=year month=month id=id/> }.into_any()
+        }
+        Route::Pgn => view! { <crate::review_view::PgnReview/> }.into_any(),
+    };
+
+    view! {
+        <div inner_html=SPRITE style="position:absolute;width:0;height:0;overflow:hidden"></div>
+        <header class="topbar">
+            <a class="brand" href="#/">
+                <span class="brand-mark">"♞"</span>
+                <span class="brand-name">"Blunder"<span class="accent">"scope"</span></span>
+            </a>
+            <span class="topbar-tag">"Stockfish 19 game review"</span>
+        </header>
+        <main class="page">{page}</main>
+        <footer class="footer">
+            "Analysis by "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>
+            " (GPLv3) running in your browser · Games via the chess.com public API · Pieces by Cburnett (CC BY-SA 3.0) · Not affiliated with chess.com"
+        </footer>
+    }
+}

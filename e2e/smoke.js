@@ -1,0 +1,33 @@
+// Usage: node e2e/smoke.js [baseUrl]
+const { chromium } = require("playwright");
+const { mockChessCom } = require("./mock");
+const base = process.argv[2] || "http://127.0.0.1:8080/";
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
+  await mockChessCom(page);
+  await page.goto(base);
+  await page.fill(".search input", "TestUser");
+  await page.click(".search button");
+  await page.waitForSelector(".game:not(.skeleton)");
+  console.log("games:", await page.locator(".game").count());
+  await page.screenshot({ path: process.env.SHOT_DIR + "/games.png" });
+  await page.click(".game.win:not(.disabled) >> nth=1");
+  await page.waitForSelector(".board svg");
+  await page.waitForSelector(".progress.done", { timeout: 120000 });
+  console.log("progress:", await page.textContent(".ptext"));
+  console.log("isolated:", await page.evaluate(() => crossOriginIsolated));
+  await page.keyboard.press("End");
+  console.log("comment:", await page.textContent(".comment"));
+  console.log("acc:", await page.locator(".acc-num").allTextContents());
+  await page.screenshot({ path: process.env.SHOT_DIR + "/review.png" });
+  for (let i = 0; i < 9; i++) await page.keyboard.press("ArrowLeft");
+  await page.screenshot({ path: process.env.SHOT_DIR + "/review-mid.png" });
+  console.log("mid comment:", await page.textContent(".comment"));
+  console.log("classes:", (await page.locator(".mv .mico").evaluateAll((els) => els.map((e) => e.title))).join(","));
+  console.log("errors:", errors);
+  await browser.close();
+})();
