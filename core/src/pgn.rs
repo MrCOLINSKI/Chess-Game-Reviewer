@@ -1,6 +1,6 @@
 //! PGN parsing into a replayable list of positions.
 use shakmaty::{
-    fen::Fen, san::San, san::SanPlus, uci::UciMove, CastlingMode, Chess, EnPassantMode, Move,
+    fen::Fen, san::San, san::SanPlus, uci::UciMove, CastlingMode, Chess, EnPassantMode, Move, Position,
 
 };
 
@@ -27,7 +27,7 @@ pub enum PgnError {
     Empty,
     UnsupportedVariant(String),
     BadFen(String),
-    IllegalMove { ply: usize, san: String },
+    IllegalMove { ply: usize, san: String, label: String },
 }
 
 impl std::fmt::Display for PgnError {
@@ -36,8 +36,8 @@ impl std::fmt::Display for PgnError {
             PgnError::Empty => write!(f, "No moves found in PGN"),
             PgnError::UnsupportedVariant(v) => write!(f, "Variant \"{v}\" is not supported"),
             PgnError::BadFen(fen) => write!(f, "Invalid starting position: {fen}"),
-            PgnError::IllegalMove { ply, san } => {
-                write!(f, "Illegal or unreadable move \"{san}\" at move {}", ply / 2 + 1)
+            PgnError::IllegalMove { san, label, .. } => {
+                write!(f, "Illegal or unreadable move \"{san}\" at move {label}")
             }
         }
     }
@@ -178,7 +178,12 @@ pub fn replay(
     let mut moves = Vec::with_capacity(tokens.len());
     for (ply, tok) in tokens.iter().enumerate() {
         let pos = positions.last().unwrap();
-        let illegal = || PgnError::IllegalMove { ply, san: tok.clone() };
+        let label = format!(
+            "{}{}",
+            pos.fullmoves(),
+            if pos.turn() == shakmaty::Color::Black { "..." } else { "" }
+        );
+        let illegal = || PgnError::IllegalMove { ply, san: tok.clone(), label: label.clone() };
         let san: San = San::from_ascii(tok.as_bytes()).map_err(|_| illegal())?;
         let mv = san.to_move(pos).map_err(|_| illegal())?;
         let mut next = pos.clone();
@@ -191,13 +196,14 @@ pub fn replay(
     Ok((positions, moves))
 }
 
-/// Squares to highlight for a move (king's destination for castling in standard chess).
-pub fn move_squares(mv: &Move, mode: CastlingMode) -> (u8, u8) {
+/// Squares to highlight for a move (king's destination square for castling).
+pub fn move_squares(mv: &Move, _mode: CastlingMode) -> (u8, u8) {
     let from = mv.from().map(|s| s as u8).unwrap_or(mv.to() as u8);
-    let to = match (mv, mode) {
-        (Move::Castle { king, rook }, CastlingMode::Standard) => {
-            let side = if (*rook as u8) > (*king as u8) { 2i8 } else { -2 };
-            ((*king as u8) as i8 + side) as u8
+    let to = match mv {
+        Move::Castle { king, rook } => {
+            let rank = (*king as u8) / 8;
+            let file = if (*rook as u8) > (*king as u8) { 6 } else { 2 };
+            rank * 8 + file
         }
         _ => mv.to() as u8,
     };
@@ -212,7 +218,7 @@ pub fn parse(pgn: &str) -> Result<Game, PgnError> {
             .find(|(hk, _)| hk.eq_ignore_ascii_case(k))
             .map(|(_, v)| v.clone())
     };
-    let mode = match hv("Variant").as_deref().map(str::to_ascii_lowercase).as_deref() {
+    let mut mode = match hv("Variant").as_deref().map(str::to_ascii_lowercase).as_deref() {
         None | Some("") | Some("standard") | Some("chess") => CastlingMode::Standard,
         Some("chess960") | Some("chess 960") | Some("fischerandom") => CastlingMode::Chess960,
         Some(other) => return Err(PgnError::UnsupportedVariant(other.to_string())),
@@ -220,14 +226,14 @@ pub fn parse(pgn: &str) -> Result<Game, PgnError> {
     let start: Chess = match hv("FEN") {
         Some(fen) if !fen.trim().is_empty() => {
             let parsed = Fen::from_ascii(fen.trim().as_bytes()).map_err(|_| PgnError::BadFen(fen.clone()))?;
-            parsed
-                .into_position(mode)
-                .or_else(|_| {
-                    Fen::from_ascii(fen.trim().as_bytes())
-                        .map_err(|_| ())
-                        .and_then(|f| f.into_position(CastlingMode::Chess960).map_err(|_| ()))
-                })
-                .map_err(|_| PgnError::BadFen(fen.clone()))?
+            match parsed.clone().into_position(mode) {
+                Ok(p) => p,
+                Err(_) => {
+                    // Non-standard castling rights: treat as Chess960.
+                    mode = CastlingMode::Chess960;
+                    parsed.into_position(mode).map_err(|_| PgnError::BadFen(fen.clone()))?
+                }
+            }
         }
         _ => Chess::default(),
     };
@@ -242,7 +248,6 @@ pub fn parse(pgn: &str) -> Result<Game, PgnError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shakmaty::Position;
 
     const CHESSCOM: &str = r#"[Event "Live Chess"]
 [Site "Chess.com"]
@@ -291,6 +296,9 @@ mod tests {
     fn errors() {
         assert_eq!(parse("[White \"x\"]\n\n*").unwrap_err(), PgnError::Empty);
         assert!(matches!(parse("1. e4 e4").unwrap_err(), PgnError::IllegalMove { ply: 1, .. }));
+        assert!(parse("1. e4 e4").unwrap_err().to_string().ends_with("at move 1..."));
+        let e = parse("[FEN \"4k3/8/8/8/8/8/4P3/4K3 b - - 0 1\"]\n1... Kd7 2. Ke2").unwrap_err();
+        assert!(e.to_string().ends_with("at move 2"), "{e}");
         assert!(matches!(parse("[Variant \"Crazyhouse\"]\n1. e4").unwrap_err(), PgnError::UnsupportedVariant(_)));
         assert!(matches!(parse("[FEN \"garbage\"]\n1. e4").unwrap_err(), PgnError::BadFen(_)));
     }

@@ -15,4 +15,4 @@ console_error_panic_hook = "0.1"
 
 [dependencies.web-sys]
 version = "0.3"
-features = ["Window", "Document", "Location", "Storage", "Element", "HtmlElement", "ScrollIntoViewOptions", "ScrollBehavior", "ScrollLogicalPosition", "KeyboardEvent", "HtmlInputElement", "HtmlTextAreaElement", "HtmlSelectElement", "Navigator", "MouseEvent", "DomRect", "EventTarget"]
+features = ["Window", "Document", "Location", "Storage", "Element", "HtmlElement", "ScrollIntoViewOptions", "ScrollBehavior", "ScrollLogicalPosition", "KeyboardEvent", "HtmlInputElement", "HtmlTextAreaElement", "HtmlSelectElement", "Navigator", "MouseEvent", "DomRect", "EventTarget", "MediaQueryList"]

@@ -20,7 +20,10 @@ function boot() {
     const timer = setTimeout(() => reject("Engine took too long to load"), 30000);
     worker.onerror = (e) => {
       clearTimeout(timer);
-      reject("Engine failed to load: " + (e.message || "unknown error"));
+      const msg = "Engine crashed: " + (e.message || "unknown error");
+      reject(msg);
+      if (current) current(msg);
+      reset();
     };
     const onMsg = (e) => {
       if (e.data === "readyok") {
@@ -38,8 +41,16 @@ function boot() {
     worker.postMessage("setoption name MultiPV value 2");
     worker.postMessage("isready");
   });
-  ready.catch(() => { ready = null; worker = null; });
+  ready.catch(() => reset());
   return ready;
+}
+
+let current = null; // rejecter of the search in flight
+
+function reset() {
+  if (worker) { try { worker.terminate(); } catch (_) {} }
+  worker = null;
+  ready = null;
 }
 
 export function sf_mode() { return mode; }
@@ -54,21 +65,33 @@ export function sf_stop() {
   if (worker) worker.postMessage("stop");
 }
 
-// Resolves with every info/bestmove line of one search.
+// Resolves with every info/bestmove line of one search; rejects if the
+// engine dies or stops answering.
 export function sf_analyze(fen, depth, movetime, chess960) {
-  const run = () => boot().then(() => new Promise((resolve) => {
+  const run = () => boot().then(() => new Promise((resolve, reject) => {
     const lines = [];
+    const w = worker;
+    const done = (fn, v) => {
+      clearTimeout(watchdog);
+      w.removeEventListener("message", onMsg);
+      current = null;
+      fn(v);
+    };
+    const watchdog = setTimeout(() => {
+      reset();
+      done(reject, "Engine stopped responding");
+    }, movetime + 20000);
+    current = (msg) => done(reject, msg);
     const onMsg = (e) => {
       const l = typeof e.data === "string" ? e.data : "";
       if (l.startsWith("info") && l.includes(" score ")) {
         lines.push(l);
       } else if (l.startsWith("bestmove")) {
-        worker.removeEventListener("message", onMsg);
         lines.push(l);
-        resolve(lines);
+        done(resolve, lines);
       }
     };
-    worker.addEventListener("message", onMsg);
+    w.addEventListener("message", onMsg);
     worker.postMessage("setoption name UCI_Chess960 value " + (chess960 ? "true" : "false"));
     worker.postMessage("position fen " + fen);
     worker.postMessage("go depth " + depth + " movetime " + movetime);

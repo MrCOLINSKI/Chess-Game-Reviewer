@@ -22,6 +22,7 @@ pub fn Home() -> impl IntoView {
         let text = pgn.get_untracked();
         match review_core::pgn::parse(&text) {
             Ok(_) => {
+                util::session_set("pgn", &text);
                 ctx().pasted_pgn.set(Some(text));
                 go(Route::Pgn);
             }
@@ -31,9 +32,8 @@ pub fn Home() -> impl IntoView {
 
     view! {
         <section class="hero">
-            <div class="hero-glow"></div>
-            <h1>"Find out where your game "<span class="grad">"turned"</span>"."</h1>
-            <p class="sub">"Enter your chess.com username, pick a game and get a full Stockfish 19 review — accuracy, brilliant moves, blunders and the best alternatives. Free, and it all runs in your browser."</p>
+            <h1>"Review your chess.com games"</h1>
+            <p class="sub">"Pick any game you played and Stockfish 19 goes through it move by move: accuracy for both players, every blunder and missed chance, and the better move each time. It runs in your browser."</p>
             <form class="search" on:submit=move |ev| { ev.prevent_default(); submit(); }>
                 <span class="search-icon">"@"</span>
                 <input
@@ -48,6 +48,9 @@ pub fn Home() -> impl IntoView {
                 />
                 <button type="submit" class="btn primary" disabled=move || clean_username(&name.get()).is_empty()>"Find games"</button>
             </form>
+            <p class="hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && clean_username(&n).is_empty() }>
+                "Usernames only contain letters, numbers, _ and -. You can also paste your chess.com profile link."
+            </p>
             {(!recent.is_empty()).then(|| view! {
                 <div class="recent">
                     <span class="muted">"Recent:"</span>
@@ -76,10 +79,32 @@ pub fn Home() -> impl IntoView {
                 </div>
             </Show>
         </section>
-        <section class="features">
-            <div class="feature"><span class="f-ico" style="background:#26c2b0">"!!"</span><div><b>"Move-by-move labels"</b><p>"Brilliant, great, best, mistakes, misses and blunders — with the better move shown on the board."</p></div></div>
-            <div class="feature"><span class="f-ico" style="background:#5b8fd6">"%"</span><div><b>"Accuracy scores"</b><p>"See how precisely each side played, plus an evaluation graph of the whole game."</p></div></div>
-            <div class="feature"><span class="f-ico" style="background:#7fbf4d">"⚡"</span><div><b>"Fast & private"</b><p>"Rust + WebAssembly with multi-threaded Stockfish. Nothing is uploaded anywhere."</p></div></div>
+        <section class="legend">
+            <h2>"How moves are graded"</h2>
+            <p class="muted">"Each move is scored by how much it lowered your winning chances compared with the engine\u{2019}s best move."</p>
+            <ul class="legend-list">
+                {review_core::review::Class::ALL.into_iter().map(|c| view! {
+                    <li><span class="lg-ico" style=format!("background:{}", crate::board::class_color(c))>{c.glyph()}</span>
+                    <b>{c.name()}</b><span class="muted">{legend_text(c)}</span></li>
+                }).collect_view()}
+            </ul>
         </section>
+    }
+}
+
+fn legend_text(c: review_core::review::Class) -> &'static str {
+    use review_core::review::Class::*;
+    match c {
+        Brilliant => "A sound piece sacrifice",
+        Great => "The only move that holds the position",
+        Best => "The engine\u{2019}s top choice",
+        Excellent => "Costs under 2% win chance",
+        Good => "Costs 2\u{2013}5%",
+        Book => "Known opening theory",
+        Forced => "The only legal move",
+        Inaccuracy => "Costs 5\u{2013}10%",
+        Mistake => "Costs 10\u{2013}20%",
+        Miss => "Didn\u{2019}t punish the opponent\u{2019}s error",
+        Blunder => "Costs 20% or more",
     }
 }

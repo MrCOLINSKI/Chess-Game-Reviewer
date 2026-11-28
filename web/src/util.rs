@@ -13,6 +13,16 @@ pub fn store_get(key: &str) -> Option<String> {
     storage()?.get_item(key).ok().flatten()
 }
 
+pub fn session_get(key: &str) -> Option<String> {
+    window().session_storage().ok().flatten()?.get_item(key).ok().flatten()
+}
+
+pub fn session_set(key: &str, val: &str) {
+    if let Some(s) = window().session_storage().ok().flatten() {
+        let _ = s.set_item(key, val);
+    }
+}
+
 pub fn store_set(key: &str, val: &str) {
     if let Some(s) = storage() {
         let _ = s.set_item(key, val);

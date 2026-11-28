@@ -81,19 +81,47 @@ pub fn App() -> impl IntoView {
         Route::Pgn => view! { <crate::review_view::PgnReview/> }.into_any(),
     };
 
+    // Theme: saved choice, else the OS preference. Applied as data-theme on <html>.
+    let prefers_dark = util::window().match_media("(prefers-color-scheme: dark)").ok().flatten().map(|m| m.matches()).unwrap_or(false);
+    let dark = RwSignal::new(match util::store_get("theme").as_deref() {
+        Some("dark") => true,
+        Some("light") => false,
+        _ => prefers_dark,
+    });
+    Effect::new(move |_| {
+        let t = if dark.get() { "dark" } else { "light" };
+        if let Some(el) = util::window().document().and_then(|d| d.document_element()) {
+            let _ = el.set_attribute("data-theme", t);
+        }
+    });
+    let toggle_theme = move |_| {
+        dark.update(|d| *d = !*d);
+        util::store_set("theme", if dark.get_untracked() { "dark" } else { "light" });
+    };
+
     view! {
         <div inner_html=SPRITE style="position:absolute;width:0;height:0;overflow:hidden"></div>
         <header class="topbar">
             <a class="brand" href="#/">
-                <span class="brand-mark">"♞"</span>
-                <span class="brand-name">"Blunder"<span class="accent">"scope"</span></span>
+                <span class="brand-mark" aria-hidden="true">"♞"</span>
+                <span class="brand-name">"Game Analyzer"</span>
             </a>
-            <span class="topbar-tag">"Stockfish 19 game review"</span>
+            <div class="topbar-right">
+                <span class="topbar-tag">"Stockfish 19"</span>
+                <button class="theme-btn" on:click=toggle_theme
+                    aria-label=move || if dark.get() { "Switch to light theme" } else { "Switch to dark theme" }
+                    title=move || if dark.get() { "Light theme" } else { "Dark theme" }>
+                    {move || if dark.get() {
+                        view! { <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></svg> }.into_any()
+                    } else {
+                        view! { <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg> }.into_any()
+                    }}
+                </button>
+            </div>
         </header>
         <main class="page">{page}</main>
         <footer class="footer">
-            "Analysis by "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>
-            " (GPLv3) running in your browser · Games via the chess.com public API · Pieces by Cburnett (CC BY-SA 3.0) · Not affiliated with chess.com"
+            "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com public API. Pieces by Cburnett (CC BY-SA 3.0). Not affiliated with chess.com."
         </footer>
     }
 }

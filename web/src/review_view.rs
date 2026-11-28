@@ -88,7 +88,7 @@ pub fn ChessComReview(user: String, year: u32, month: u32, id: String) -> impl I
 
 #[component]
 pub fn PgnReview() -> impl IntoView {
-    let text = ctx().pasted_pgn.get_untracked();
+    let text = ctx().pasted_pgn.get_untracked().or_else(|| util::session_get("pgn"));
     let parsed = text.as_deref().map(pgn::parse);
     match parsed {
         Some(Ok(game)) => {
@@ -138,7 +138,8 @@ fn start_analysis(game: Arc<Game>, depth: u32, evals: RwSignal<Vec<Option<PosEva
                     }
                 }
                 Err(msg) => {
-                    if GENERATION.load(Ordering::SeqCst) == my_gen && msg != "stopped" {
+                    // A superseded run (user navigated / changed depth) is expected to fail quietly.
+                    if GENERATION.load(Ordering::SeqCst) == my_gen {
                         let _ = error.try_set(Some(msg));
                     }
                     return;
@@ -163,11 +164,13 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let error = RwSignal::new(None::<String>);
     let engine_label = RwSignal::new("Loading Stockfish 19…".to_string());
     let depth = ctx().depth;
+    let restart = RwSignal::new(0u32);
     let show_arrow = RwSignal::new(true);
 
     {
         let game = game.clone();
         Effect::new(move |_| {
+            restart.track();
             let d = depth.get();
             start_analysis(game.clone(), d, evals, error, engine_label);
         });
@@ -435,11 +438,16 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 <div class="bar" style:width=move || { let (d, t) = progress.get(); format!("{}%", d as f64 / t.max(1) as f64 * 100.0) }></div>
                 <span class="ptext">{move || {
                     let (d, t) = progress.get();
-                    if let Some(e) = error.get() { format!("Engine error: {e}") }
+                    if let Some(e) = error.get() { format!("{e}.") }
                     else if d == t { format!("Review complete · {}", engine_label.get()) }
                     else { format!("Analyzing {} / {} positions · {}", d, t, engine_label.get()) }
                 }}</span>
             </div>
+
+            <Show when=move || error.get().is_some()>
+                <div class="engine-err"><span>"The analysis stopped before finishing."</span>
+                <button class="btn sm" on:click=move |_| restart.update(|r| *r += 1)>"Restart analysis"</button></div>
+            </Show>
 
             <div class="review-grid">
                 <div class="board-col">

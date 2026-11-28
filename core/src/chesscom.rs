@@ -11,16 +11,26 @@ pub fn profile_url(username: &str) -> String {
     format!("{API}/player/{}", clean_username(username))
 }
 
-/// Usernames are case-insensitive; strip spaces and an accidental leading '@'
-/// or a pasted profile URL.
+/// Normalise user input to a chess.com username (lowercase). Accepts "@name"
+/// and pasted profile URLs. Returns "" when the input can't be a username.
 pub fn clean_username(input: &str) -> String {
-    let t = input.trim().trim_end_matches('/');
-    let t = t.rsplit('/').next().unwrap_or(t);
-    t.trim_start_matches('@')
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .collect::<String>()
-        .to_ascii_lowercase()
+    let t = input.trim();
+    let t = t.split(['?', '#']).next().unwrap_or("").trim_end_matches('/');
+    let t = if t.contains('/') {
+        // Only profile URLs (".../member/<name>" or ".../player/<name>") carry a username.
+        let parts: Vec<&str> = t.split('/').collect();
+        match parts.iter().position(|p| p.eq_ignore_ascii_case("member") || p.eq_ignore_ascii_case("player")) {
+            Some(i) => parts.get(i + 1).copied().unwrap_or(""),
+            None => "",
+        }
+    } else {
+        t
+    };
+    let t = t.trim_start_matches('@');
+    if t.is_empty() || !t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return String::new();
+    }
+    t.to_ascii_lowercase()
 }
 
 #[derive(Debug, Deserialize)]
@@ -208,6 +218,11 @@ mod tests {
         assert_eq!(clean_username("  Hikaru "), "hikaru");
         assert_eq!(clean_username("@MagnusCarlsen"), "magnuscarlsen");
         assert_eq!(clean_username("https://www.chess.com/member/Some_User-1/"), "some_user-1");
+        assert_eq!(clean_username("https://www.chess.com/member/testuser?tab=games"), "testuser");
+        assert_eq!(clean_username("https://www.chess.com/game/live/1001"), "");
+        assert_eq!(clean_username("Hikaru Nakamura"), "");
+        assert_eq!(clean_username("test%20user"), "");
+        assert_eq!(clean_username(""), "");
         assert_eq!(archives_url("Bob"), "https://api.chess.com/pub/player/bob/games/archives");
     }
 

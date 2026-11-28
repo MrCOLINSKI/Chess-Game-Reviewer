@@ -64,19 +64,22 @@ pub struct EngineResult {
 /// Collapse all output lines of one `go` into the deepest info per multipv.
 pub fn collect(output: &[String]) -> EngineResult {
     let mut res = EngineResult::default();
+    let mut slots: Vec<Option<InfoLine>> = Vec::new();
     for l in output {
         if let Some(info) = parse_info(l) {
             let idx = info.multipv.saturating_sub(1) as usize;
-            if res.lines.len() <= idx {
-                res.lines.resize(idx + 1, info.clone());
+            if slots.len() <= idx {
+                slots.resize(idx + 1, None);
             }
-            if info.depth >= res.lines[idx].depth {
-                res.lines[idx] = info;
+            if slots[idx].as_ref().is_none_or(|old| info.depth >= old.depth) {
+                slots[idx] = Some(info);
             }
         } else if let Some(bm) = parse_bestmove(l) {
             res.bestmove = bm;
         }
     }
+    // Keep a contiguous prefix: line 2 is meaningless without line 1.
+    res.lines = slots.into_iter().map_while(|s| s).collect();
     res
 }
 

@@ -16,7 +16,7 @@ extern "C" {
 }
 
 /// Hard cap per position so one sharp position can't stall the review.
-const MOVETIME_MS: u32 = 6000;
+const MOVETIME_MS: u32 = 15000;
 
 pub async fn analyze(game: &Game, ply: usize, depth: u32) -> Result<PosEval, String> {
     let pos = &game.positions[ply];
@@ -28,7 +28,7 @@ pub async fn analyze(game: &Game, ply: usize, depth: u32) -> Result<PosEval, Str
         .map_err(|e| e.as_string().unwrap_or_else(|| "Engine error".into()))?;
     let lines: Vec<String> = js_sys::Array::from(&out).iter().filter_map(|x| x.as_string()).collect();
     let r = collect(&lines);
-    let first = r.lines.first().ok_or_else(|| "stopped".to_string())?;
+    let first = r.lines.first().ok_or_else(|| "Engine returned no evaluation".to_string())?;
     let turn = pos.turn();
     Ok(PosEval {
         score: Score::from_uci(first.score, turn),

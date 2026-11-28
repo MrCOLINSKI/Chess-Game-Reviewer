@@ -239,7 +239,7 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             };
 
             if matches!(c, Class::Mistake | Class::Blunder)
-                && matches!(prev_class, Some(Class::Mistake | Class::Blunder | Class::Miss))
+                && matches!(prev_class, Some(Class::Mistake | Class::Blunder))
                 && wp_before >= 60.0
             {
                 c = Class::Miss;
