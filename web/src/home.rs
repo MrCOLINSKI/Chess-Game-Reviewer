@@ -228,7 +228,6 @@ fn SampleReview() -> impl IntoView {
                     last: Some((mv.from, mv.to)),
                     badge: (ply == key_ply).then_some((mv.to, class)),
                     arrow: None,
-                    check: pos.is_check(),
                     slide: !instant.get_untracked(),
                 })
             }

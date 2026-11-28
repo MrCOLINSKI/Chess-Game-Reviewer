@@ -19,8 +19,16 @@ extern "C" {
     pub fn sf_slots() -> u32;
     pub fn sf_stop();
     pub fn sf_new_game();
-    pub fn sf_mode() -> String;
     pub fn sf_warmup();
+}
+
+/// Status-line name of the engine setup; "loading" until the first result.
+pub fn label(started: bool) -> String {
+    match sf_slots() {
+        _ if !started => "Loading Stockfish 19…".into(),
+        1 => "Stockfish 19".into(),
+        n => format!("Stockfish 19 · {n} engines"),
+    }
 }
 
 /// Hard cap per position so one sharp position can't stall the review.

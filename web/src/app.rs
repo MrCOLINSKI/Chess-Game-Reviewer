@@ -150,15 +150,33 @@ pub fn App() -> impl IntoView {
         <header class="topbar">
             <a class="brand" href="#/">
                 <span class="brand-mark" aria-hidden="true">"♞"</span>
-                <span class="brand-name">"Hindsight"</span>
+                <span>"Hindsight"</span>
             </a>
-            <div class="topbar-right">
-                <span class="topbar-tag">"Stockfish 19"</span>
-            </div>
+            <span class="topbar-tag">"Stockfish 19"</span>
         </header>
         <main class="page">{page}</main>
         <footer class="footer">
             "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com public API. Pieces by Cburnett (CC BY-SA 3.0). Not affiliated with chess.com."
         </footer>
+    }
+}
+
+/// API error with a Retry button (when retrying can help) and an optional way out.
+#[component]
+pub fn ErrorBox(
+    err: crate::api::ApiError,
+    retry: RwSignal<u32>,
+    #[prop(optional)] icon: Option<&'static str>,
+    #[prop(optional)] back: Option<(&'static str, Route)>,
+) -> impl IntoView {
+    view! {
+        <div class="empty">
+            {icon.map(|i| view! { <div class="empty-ico">{i}</div> })}
+            <p>{err.msg}</p>
+            <div class="row center">
+                {err.retry.then(|| view! { <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button> })}
+                {back.map(|(label, r)| view! { <button class="btn primary" on:click=move |_| go(r.clone())>{label}</button> })}
+            </div>
+        </div>
     }
 }

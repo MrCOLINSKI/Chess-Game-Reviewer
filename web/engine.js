@@ -13,8 +13,6 @@ const SLOTS = Math.max(1, Math.min(cores - 1, maxSlots));
 const HASH = 32;
 const FILE = "stockfish/stockfish-19-lite-single.js";
 
-const LABEL = "Stockfish 19 · " + SLOTS + " engine" + (SLOTS > 1 ? "s" : "");
-let mode = "loading";
 
 function makeEngine() {
   const e = { worker: null, ready: null, chain: Promise.resolve(), current: null };
@@ -48,7 +46,6 @@ function makeEngine() {
         if (ev.data === "readyok") {
           clearTimeout(timer);
           w.removeEventListener("message", onMsg);
-          mode = LABEL;
           resolve();
         }
       };
@@ -66,8 +63,6 @@ function makeEngine() {
 }
 
 const engines = Array.from({ length: SLOTS }, makeEngine);
-
-export function sf_mode() { return mode; }
 
 /// How many searches can run at once.
 export function sf_slots() { return SLOTS; }

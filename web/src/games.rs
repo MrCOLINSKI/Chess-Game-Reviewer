@@ -1,5 +1,5 @@
 use crate::api;
-use crate::app::{go, Route};
+use crate::app::{go, ErrorBox, Route};
 use crate::engine;
 use crate::util::{self, format_date, game_id};
 use leptos::prelude::*;
@@ -127,16 +127,7 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
 
             {move || match months.get() {
                 None => view! { <SkeletonList/> }.into_any(),
-                Some(Err(e)) => view! {
-                    <div class="empty">
-                        <div class="empty-ico">"♚"</div>
-                        <p>{e.msg}</p>
-                        <div class="row center">
-                            {e.retry.then(|| view! { <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button> })}
-                            <button class="btn primary" on:click=move |_| go(Route::Home)>"Search again"</button>
-                        </div>
-                    </div>
-                }.into_any(),
+                Some(Err(e)) => view! { <ErrorBox err=e retry=retry icon="♚" back=("Search again", Route::Home)/> }.into_any(),
                 Some(Ok(ms)) if ms.is_empty() => view! {
                     <div class="empty"><div class="empty-ico">"♙"</div><p>"This player hasn’t finished any games yet."</p>
                     <button class="btn primary" on:click=move |_| go(Route::Home)>"Search another player"</button></div>
@@ -207,15 +198,14 @@ fn GameList(
         });
         match page {
             None => view! { <SkeletonList/> }.into_any(),
-            Some(Err(e)) => view! {
-                <div class="empty"><p>{e.msg}</p>
-                {e.retry.then(|| view! { <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button> })}</div>
-            }.into_any(),
+            Some(Err(e)) => view! { <ErrorBox err=e retry=retry/> }.into_any(),
             Some(Ok((count, shown))) => {
                 if shown.is_empty() {
                     return view! { <div class="empty"><div class="empty-ico">"♘"</div><p>"No games here. Try another month or filter."</p></div> }.into_any();
                 }
-                let month = selected.get_untracked();
+                let Some(month) = selected.get_untracked() else {
+                    return ().into_any();
+                };
                 let more = count.saturating_sub(limit);
                 view! {
                 <div class="muted small count">{format!("{count} game{}", if count == 1 { "" } else { "s" })}</div>
@@ -223,7 +213,7 @@ fn GameList(
                     <div class="game-head" aria-hidden="true">
                         <span>"Time"</span><span>"Players"</span><span class="c">"Result"</span><span></span><span class="c">"Moves"</span><span class="r">"Date"</span>
                     </div>
-                    {shown.into_iter().take(limit).map(|g| game_row(g, &user, month.clone())).collect_view()}
+                    {shown.into_iter().map(|g| game_row(g, &user, &month)).collect_view()}
                 </div>
                 {(more > 0).then(|| view! {
                     <button class="btn more" on:click=move |_| visible.update(|v| *v += PAGE)>{format!("Show {} more", more.min(PAGE))}</button>
@@ -234,7 +224,7 @@ fn GameList(
     }
 }
 
-fn game_row(g: GameSummary, user: &str, month: Option<Month>) -> impl IntoView {
+fn game_row(g: GameSummary, user: &str, month: &Month) -> impl IntoView {
     let (cls, sign, label) = match g.outcome {
         Outcome::Win => ("win", "+", "Won"),
         Outcome::Loss => ("loss", "−", "Lost"),
@@ -247,20 +237,15 @@ fn game_row(g: GameSummary, user: &str, month: Option<Month>) -> impl IntoView {
     let tc_icon = crate::icons::time_icon(&g.game.time_class);
     let ending = g.ending();
     let unsupported = g.unsupported_reason();
-    let route = month.map(|m| Route::Review {
+    let route = Route::Review {
         user: user.to_string(),
-        year: m.year,
-        month: m.month,
+        year: month.year,
+        month: month.month,
         id: game_id(&g.game.url),
-    });
-    let reviewable = g.reviewable && route.is_some();
-    let click = move |_| {
-        if let Some(r) = route.clone() {
-            if reviewable {
-                go(r);
-            }
-        }
     };
+    let reviewable = g.reviewable;
+    // A disabled button never fires, so unreviewable rows need no check here.
+    let click = move |_| go(route.clone());
     let title = if ending.is_empty() {
         label.to_string()
     } else {
@@ -273,7 +258,7 @@ fn game_row(g: GameSummary, user: &str, month: Option<Month>) -> impl IntoView {
         }
     };
     view! {
-        <button class="game" class:disabled=!reviewable on:click=click disabled=!reviewable title=row_title>
+        <button class="game" on:click=click disabled=!reviewable title=row_title>
             <span class="g-tc"><span class="g-tc-ico" inner_html=tc_icon></span><span class="g-tc-txt">{tc_label}</span></span>
             <span class="g-players">
                 {player(&g.game.white, "white", user_white)}

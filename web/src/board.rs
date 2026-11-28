@@ -1,6 +1,5 @@
 //! SVG rendering for the board, eval bar and eval graph (built as strings in Rust).
-pub use crate::icons::class_color;
-use crate::icons::class_icon_inner;
+use crate::icons::{class_color, class_icon_inner};
 use review_core::review::Class;
 use shakmaty::{Chess, Color, Position, Role};
 use std::fmt::Write;
@@ -14,7 +13,6 @@ pub struct BoardState<'a> {
     pub last: Option<(u8, u8)>,
     pub badge: Option<(u8, Class)>,
     pub arrow: Option<(u8, u8)>,
-    pub check: bool,
     /// Animate the last move's piece sliding in from its origin square.
     pub slide: bool,
 }
@@ -69,7 +67,7 @@ pub fn board_svg(s: &BoardState) -> String {
             &format!(r#"fill="{}" opacity="0.38""#, class_color(c)),
         );
     }
-    if s.check {
+    if s.pos.is_check() {
         let turn = s.pos.turn();
         if let Some(k) = s.pos.board().king_of(turn) {
             let (x, y) = xy(k as u8, s.flipped);

@@ -25,7 +25,7 @@ impl ApiError {
             retry: true,
         }
     }
-    fn fatal(msg: impl Into<String>) -> Self {
+    pub(crate) fn fatal(msg: impl Into<String>) -> Self {
         ApiError {
             msg: msg.into(),
             retry: false,

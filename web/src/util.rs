@@ -5,49 +5,37 @@ pub fn window() -> web_sys::Window {
     web_sys::window().expect("no window")
 }
 
-fn storage(session: bool) -> Option<web_sys::Storage> {
-    let w = window();
-    if session {
-        w.session_storage()
-    } else {
-        w.local_storage()
-    }
-    .ok()
-    .flatten()
+fn local() -> Option<web_sys::Storage> {
+    window().local_storage().ok().flatten()
 }
-
-fn get(session: bool, key: &str) -> Option<String> {
-    storage(session)?.get_item(key).ok().flatten()
-}
-
-fn set(session: bool, key: &str, val: &str) {
-    if let Some(s) = storage(session) {
-        let _ = s.set_item(key, val);
-    }
+fn session() -> Option<web_sys::Storage> {
+    window().session_storage().ok().flatten()
 }
 
 /// localStorage (survives restarts).
 pub fn store_get(key: &str) -> Option<String> {
-    get(false, key)
-}
-pub fn store_set(key: &str, val: &str) {
-    set(false, key, val)
+    local()?.get_item(key).ok().flatten()
 }
 /// localStorage write that reports failure (e.g. storage full).
 pub fn store_try_set(key: &str, val: &str) -> bool {
-    storage(false).is_some_and(|s| s.set_item(key, val).is_ok())
+    local().is_some_and(|s| s.set_item(key, val).is_ok())
+}
+pub fn store_set(key: &str, val: &str) {
+    store_try_set(key, val);
 }
 pub fn store_remove(key: &str) {
-    if let Some(s) = storage(false) {
+    if let Some(s) = local() {
         let _ = s.remove_item(key);
     }
 }
 /// sessionStorage (survives reloads of this tab).
 pub fn session_get(key: &str) -> Option<String> {
-    get(true, key)
+    session()?.get_item(key).ok().flatten()
 }
 pub fn session_set(key: &str, val: &str) {
-    set(true, key, val)
+    if let Some(s) = session() {
+        let _ = s.set_item(key, val);
+    }
 }
 
 pub fn current_hash() -> String {
@@ -56,10 +44,7 @@ pub fn current_hash() -> String {
 
 /// Change the hash without adding a history entry (for correcting the URL).
 pub fn replace_hash(h: &str) {
-    let loc = window().location();
-    let base = loc.href().unwrap_or_default();
-    let base = base.split('#').next().unwrap_or("").to_string();
-    let _ = loc.replace(&format!("{base}{h}"));
+    let _ = window().location().replace(h);
 }
 
 pub fn set_hash(h: &str) {

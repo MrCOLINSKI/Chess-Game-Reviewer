@@ -1,7 +1,8 @@
 use crate::api;
-use crate::app::{ctx, go, Route, DEPTHS};
-use crate::board::{board_svg, class_color, graph_svg, BoardState};
+use crate::app::{ctx, go, ErrorBox, Route, DEPTHS};
+use crate::board::{board_svg, graph_svg, BoardState};
 use crate::engine;
+use crate::icons::class_color;
 use crate::icons::class_icon;
 use crate::saved;
 use crate::util::{self, format_date, game_id};
@@ -57,7 +58,6 @@ pub struct ReviewData {
     pub user_color: Option<Color>,
     pub subtitle: String,
     pub link: Option<String>,
-    pub result: String,
 }
 
 async fn load_game(
@@ -72,15 +72,16 @@ async fn load_game(
         url: month_url(user, year, month),
     };
     let list = api::games(&m, user).await?;
-    let fatal = |msg: String| api::ApiError { msg, retry: false };
     let s = list
         .into_iter()
         .find(|g| game_id(&g.game.url) == id)
         .ok_or_else(|| {
-            fatal("That game couldn\u{2019}t be found in this player\u{2019}s archive.".into())
+            api::ApiError::fatal(
+                "That game couldn\u{2019}t be found in this player\u{2019}s archive.",
+            )
         })?;
     let game = pgn::parse(&s.game.pgn)
-        .map_err(|e| fatal(format!("Couldn\u{2019}t read this game: {e}")))?;
+        .map_err(|e| api::ApiError::fatal(format!("Couldn\u{2019}t read this game: {e}")))?;
     Ok(ReviewData {
         white: Player {
             name: s.game.white.username.clone(),
@@ -97,7 +98,6 @@ async fn load_game(
         }),
         subtitle: s.subtitle(&format_date(s.game.end_time)),
         link: Some(s.game.url.clone()),
-        result: game.result().to_string(),
         game: Arc::new(game),
     })
 }
@@ -127,17 +127,7 @@ pub fn ChessComReview(user: String, year: u32, month: u32, id: String) -> impl I
     move || {
         match state.get() {
         None => view! { <div class="loading-page"><div class="spinner"></div><p class="muted">"Loading game…"</p></div> }.into_any(),
-        Some(Err(e)) => {
-            let back = back.clone();
-            view! {
-                <div class="empty"><div class="empty-ico">"♛"</div><p>{e.msg}</p>
-                <div class="row center">
-                    {e.retry.then(|| view! { <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button> })}
-                    <button class="btn primary" on:click=move |_| go(back.clone())>"← Back"</button>
-                </div></div>
-            }
-            .into_any()
-        }
+        Some(Err(e)) => view! { <ErrorBox err=e retry=retry icon="♛" back=("← Back", back.clone())/> }.into_any(),
         Some(Ok(data)) => view! { <ReviewScreen data=data back=back.clone()/> }.into_any(),
     }
     }
@@ -157,8 +147,7 @@ pub fn PgnReview() -> impl IntoView {
                 user_color: None,
                 subtitle: ["Event", "Date"].iter().filter_map(|k| game.known_header(k)).collect::<Vec<_>>().join(" · "),
                 link: None,
-                result: game.result().to_string(),
-                game: Arc::new(game),
+                        game: Arc::new(game),
             };
             view! { <ReviewScreen data=data back=Route::Home/> }.into_any()
         }
@@ -188,7 +177,6 @@ struct Progress {
     /// The review came from the browser's saved reviews.
     from_cache: RwSignal<bool>,
     error: RwSignal<Option<String>>,
-    engine_label: RwSignal<String>,
 }
 
 /// Quick pass over every position, then a refining pass at `depth` that
@@ -250,13 +238,6 @@ fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) {
                         match result {
                             Ok(e) => {
                                 let _ = p.evals.try_update(|v| v[i] = Some(e));
-                                // The label only changes once, when the engines are up.
-                                if p.engine_label
-                                    .try_with_untracked(|l| l != &engine::sf_mode())
-                                    == Some(true)
-                                {
-                                    let _ = p.engine_label.try_set(engine::sf_mode());
-                                }
                                 if last {
                                     let _ = p.refined.try_update(|r| *r += 1);
                                 }
@@ -289,7 +270,6 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let flipped = RwSignal::new(data.user_color == Some(Color::Black));
     let evals = RwSignal::new(vec![None::<PosEval>; n + 1]);
     let error = RwSignal::new(None::<String>);
-    let engine_label = RwSignal::new("Loading Stockfish 19…".to_string());
     let refined = RwSignal::new(0usize);
     let from_cache = RwSignal::new(false);
     let analysis = Progress {
@@ -297,7 +277,6 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         refined,
         from_cache,
         error,
-        engine_label,
     };
     let depth = ctx().depth;
     let restart = RwSignal::new(0u32);
@@ -405,7 +384,6 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 last,
                 badge,
                 arrow,
-                check: pos.is_check(),
                 slide: false,
             })
         }
@@ -447,10 +425,10 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         move || {
             let p = ply.get();
             if p == 0 {
-                return view! { <div class="comment neutral"><span class="c-text">"Starting position. Use ← → or the buttons below, or tap a move."</span></div> }.into_any();
+                return view! { <div class="comment"><span class="c-text">"Starting position. Use ← → or the buttons below, or tap a move."</span></div> }.into_any();
             }
             match rev.with(|r| r.moves[p - 1].clone()) {
-                None => view! { <div class="comment neutral"><span class="spinner sm"></span><span class="c-text">{format!("Analyzing {}…", game.moves[p - 1].san)}</span></div> }.into_any(),
+                None => view! { <div class="comment"><span class="spinner sm"></span><span class="c-text">{format!("Analyzing {}…", game.moves[p - 1].san)}</span></div> }.into_any(),
                 Some(m) => {
                     let eval = evals.with(|v| v[p].as_ref().map(|e| e.score.label())).unwrap_or_default();
                     view! {
@@ -577,12 +555,8 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     };
 
     let title = format!("{} vs {}", data.white.name, data.black.name);
-    let ReviewData {
-        subtitle,
-        link,
-        result,
-        ..
-    } = data;
+    let ReviewData { subtitle, link, .. } = data;
+    let result = data.game.result().to_string();
 
     view! {
         <section class="review">
@@ -617,10 +591,10 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     match error.get() {
                         Some(e) => format!("{e}."),
                         None if from_cache.get() => "Review complete · saved review".to_string(),
-                        None if refined.get() == t => format!("Review complete · {}", engine_label.get()),
+                        None if refined.get() == t => format!("Review complete · {}", engine::label(true)),
                         None if d == t => format!("Refining at depth {} · {} / {t}", depth.get(), refined.get()),
-                        None if !has_quick_pass(depth.get()) => format!("Analyzing at depth {} · {d} / {t} · {}", depth.get(), engine_label.get()),
-                        None => format!("Quick look · {d} / {t} positions · {}", engine_label.get()),
+                        None if !has_quick_pass(depth.get()) => format!("Analyzing at depth {} · {d} / {t} · {}", depth.get(), engine::label(d > 0)),
+                        None => format!("Quick look · {d} / {t} positions · {}", engine::label(d > 0)),
                     }
                 }}</span>
             </div>
