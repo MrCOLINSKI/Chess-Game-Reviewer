@@ -4,6 +4,9 @@ Enter a chess.com username, pick a game, get a full engine review:
 move labels (Brilliant, Great, Best, Excellent, Good, Book, Forced, Inaccuracy, Mistake, Miss, Blunder),
 accuracy per player, eval bar + graph, best-move arrows, opening name. Paste-a-PGN works too.
 
+A quick depth-8 pass makes the review usable within seconds, then a second pass refines it at the
+chosen depth. Finished reviews are saved in the browser (localStorage, last 200), so reopening a game is instant.
+
 Everything runs in the browser — no server:
 
 - **Rust → WebAssembly** (Leptos) for the whole app: chess.com API client, PGN parsing,

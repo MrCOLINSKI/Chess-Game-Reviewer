@@ -3,6 +3,7 @@ use crate::app::{ctx, go, Route, DEPTHS};
 use crate::board::{board_svg, class_color, graph_svg, BoardState};
 use crate::engine;
 use crate::icons::class_icon;
+use crate::saved;
 use crate::util::{self, format_date, game_id};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -167,41 +168,78 @@ pub fn PgnReview() -> impl IntoView {
     }
 }
 
-fn start_analysis(
-    game: Arc<Game>,
-    depth: u32,
+/// Depth of the quick first pass: rough but fast, so the review is usable in seconds.
+const QUICK_DEPTH: u32 = 8;
+const QUICK_MOVETIME_MS: u32 = 800;
+
+/// Analysis progress shared with the view.
+#[derive(Clone, Copy)]
+struct Progress {
     evals: RwSignal<Vec<Option<PosEval>>>,
+    /// Positions analysed at the final depth so far.
+    refined: RwSignal<usize>,
+    /// The review came from the browser's saved reviews.
+    from_cache: RwSignal<bool>,
     error: RwSignal<Option<String>>,
     engine_label: RwSignal<String>,
-) {
+}
+
+/// Quick pass over every position, then a refining pass at `depth` that
+/// replaces each evaluation. Finished reviews are saved and reused.
+fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) {
     let gen = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     engine::sf_stop();
     engine::sf_new_game();
-    let _ = error.try_set(None);
     let n = game.positions.len();
-    let _ = evals.try_set(vec![None; n]);
+    let _ = p.error.try_set(None);
+
+    if let Some(saved) = saved::load(&game, depth) {
+        let _ = p.evals.try_set(saved);
+        let _ = p.refined.try_set(n);
+        let _ = p.from_cache.try_set(true);
+        return;
+    }
+    let _ = p.evals.try_set(vec![None; n]);
+    let _ = p.refined.try_set(0);
+    let _ = p.from_cache.try_set(false);
+
     spawn_local(async move {
-        for i in 0..n {
-            if !is_current(gen) {
-                return;
-            }
-            let result = engine::analyze(&game, i, depth).await;
-            // A superseded run (user navigated / changed depth) stops quietly.
-            if !is_current(gen) {
-                return;
-            }
-            match result {
-                Ok(e) => {
-                    let _ = evals.try_update(|v| v[i] = Some(e));
-                    if i <= 1 {
-                        let _ = engine_label.try_set(engine::sf_mode());
-                    }
-                }
-                Err(msg) => {
-                    let _ = error.try_set(Some(msg));
+        let quick = depth > QUICK_DEPTH + 2;
+        let passes: &[(u32, u32, bool)] = if quick {
+            &[
+                (QUICK_DEPTH, QUICK_MOVETIME_MS, false),
+                (depth, engine::MOVETIME_MS, true),
+            ]
+        } else {
+            &[(depth, engine::MOVETIME_MS, true)]
+        };
+        for &(d, movetime, last) in passes {
+            for i in 0..n {
+                if !is_current(gen) {
                     return;
                 }
+                let result = engine::analyze(&game, i, d, movetime).await;
+                // A superseded run (user navigated / changed depth) stops quietly.
+                if !is_current(gen) {
+                    return;
+                }
+                match result {
+                    Ok(e) => {
+                        let _ = p.evals.try_update(|v| v[i] = Some(e));
+                        if last {
+                            let _ = p.refined.try_update(|r| *r = i + 1);
+                        }
+                        let _ = p.engine_label.try_set(engine::sf_mode());
+                    }
+                    Err(msg) => {
+                        let _ = p.error.try_set(Some(msg));
+                        return;
+                    }
+                }
             }
+        }
+        if let Some(v) = p.evals.try_get_untracked() {
+            saved::save(&game, depth, &v);
         }
     });
 }
@@ -215,6 +253,15 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let evals = RwSignal::new(vec![None::<PosEval>; n + 1]);
     let error = RwSignal::new(None::<String>);
     let engine_label = RwSignal::new("Loading Stockfish 19…".to_string());
+    let refined = RwSignal::new(0usize);
+    let from_cache = RwSignal::new(false);
+    let analysis = Progress {
+        evals,
+        refined,
+        from_cache,
+        error,
+        engine_label,
+    };
     let depth = ctx().depth;
     let restart = RwSignal::new(0u32);
     let show_arrow = RwSignal::new(true);
@@ -228,7 +275,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         let game = game.clone();
         Effect::new(move |_| {
             restart.track();
-            start_analysis(game.clone(), depth.get(), evals, error, engine_label);
+            start_analysis(game.clone(), depth.get(), analysis);
         });
     }
     on_cleanup(|| {
@@ -518,14 +565,22 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 </div>
             </div>
 
-            <div class="progress" class:done=move || complete.get()>
-                <div class="bar" style:width=move || { let (d, t) = progress.get(); format!("{}%", d as f64 / t.max(1) as f64 * 100.0) }></div>
+            <div class="progress" class:done=move || refined.get() == progress.get().1>
+                <div class="bar" style:width=move || {
+                    // first half: quick pass, second half: refining pass
+                    let (d, t) = progress.get();
+                    let r = refined.get();
+                    let frac = if r == t { 1.0 } else { (d + r) as f64 / (2 * t.max(1)) as f64 };
+                    format!("{}%", frac * 100.0)
+                }></div>
                 <span class="ptext">{move || {
                     let (d, t) = progress.get();
                     match error.get() {
                         Some(e) => format!("{e}."),
-                        None if d == t => format!("Review complete · {}", engine_label.get()),
-                        None => format!("Analyzing {d} / {t} positions · {}", engine_label.get()),
+                        None if from_cache.get() => "Review complete · saved review".to_string(),
+                        None if refined.get() == t => format!("Review complete · {}", engine_label.get()),
+                        None if d == t => format!("Refining at depth {} · {} / {t}", depth.get(), refined.get()),
+                        None => format!("Quick look · {d} / {t} positions · {}", engine_label.get()),
                     }
                 }}</span>
             </div>

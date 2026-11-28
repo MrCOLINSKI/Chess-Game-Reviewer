@@ -22,9 +22,14 @@ extern "C" {
 }
 
 /// Hard cap per position so one sharp position can't stall the review.
-const MOVETIME_MS: u32 = 15000;
+pub const MOVETIME_MS: u32 = 15000;
 
-pub async fn analyze(game: &Game, ply: usize, depth: u32) -> Result<PosEval, String> {
+pub async fn analyze(
+    game: &Game,
+    ply: usize,
+    depth: u32,
+    movetime_ms: u32,
+) -> Result<PosEval, String> {
     let pos = &game.positions[ply];
     if let Some(t) = terminal_eval(pos) {
         return Ok(t);
@@ -32,7 +37,7 @@ pub async fn analyze(game: &Game, ply: usize, depth: u32) -> Result<PosEval, Str
     let out = sf_analyze(
         &game.fen_at(ply),
         depth,
-        MOVETIME_MS,
+        movetime_ms,
         game.mode == CastlingMode::Chess960,
     )
     .await

@@ -33,6 +33,15 @@ pub fn store_get(key: &str) -> Option<String> {
 pub fn store_set(key: &str, val: &str) {
     set(false, key, val)
 }
+/// localStorage write that reports failure (e.g. storage full).
+pub fn store_try_set(key: &str, val: &str) -> bool {
+    storage(false).is_some_and(|s| s.set_item(key, val).is_ok())
+}
+pub fn store_remove(key: &str) {
+    if let Some(s) = storage(false) {
+        let _ = s.remove_item(key);
+    }
+}
 /// sessionStorage (survives reloads of this tab).
 pub fn session_get(key: &str) -> Option<String> {
     get(true, key)

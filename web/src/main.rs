@@ -6,6 +6,7 @@ mod games;
 mod home;
 mod icons;
 mod review_view;
+mod saved;
 mod util;
 
 fn main() {
