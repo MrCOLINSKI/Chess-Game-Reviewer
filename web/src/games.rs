@@ -65,8 +65,20 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                     }
                     let _ = selected.try_set(pick.clone());
                     let _ = months.try_set(Some(ms.clone()));
-                    if let Some(p) = pick {
-                        let g = api::games(&p, &user).await;
+                    // chess.com can list the current month and then 404 it (read as no games);
+                    // unless a month was asked for, show the newest of the last 3 that has games.
+                    let tries = if requested.is_some() { 1 } else { 3 };
+                    let mut shown = None;
+                    for m in list.iter().skip_while(|m| Some(*m) != pick.as_ref()).take(tries) {
+                        let g = api::games(m, &user).await;
+                        let found = !matches!(&g, Ok(v) if v.is_empty());
+                        shown = Some((m.clone(), g));
+                        if found {
+                            break;
+                        }
+                    }
+                    if let Some((m, g)) = shown {
+                        let _ = selected.try_set(Some(m));
                         let _ = games.try_set(Some(g));
                     }
                 } else {
