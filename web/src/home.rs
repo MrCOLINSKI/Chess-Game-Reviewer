@@ -99,44 +99,92 @@ pub fn Home() -> impl IntoView {
     }
 }
 
-/// A real example on the home page: Morphy's 16. Qb8+!! from the Opera Game (Paris, 1858),
-/// drawn with the same board, icons and eval bar as the review screen.
+/// Famous games on the home page, each stopped at its key move. Rotates every
+/// few seconds (paused while hovered); the dots pick one directly.
 #[component]
 fn SampleReview() -> impl IntoView {
-    use review_core::review::Class;
-    const OPERA: &str = "1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+";
-    let board = review_core::pgn::parse(OPERA).ok().map(|g| {
+    use crate::samples::SAMPLES;
+    use shakmaty::{Color, Position};
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(8);
+
+    let idx = RwSignal::new(0usize);
+    let paused = RwSignal::new(false);
+    if let Ok(h) = set_interval_with_handle(
+        move || {
+            if !paused.get_untracked() {
+                idx.update(|i| *i = (*i + 1) % SAMPLES.len());
+            }
+        },
+        EVERY,
+    ) {
+        on_cleanup(move || h.clear());
+    }
+
+    let card = move || {
+        let s = &SAMPLES[idx.get()];
+        let Ok(g) = review_core::pgn::parse(s.moves) else {
+            return ().into_any();
+        };
         let ply = g.moves.len();
         let mv = &g.moves[ply - 1];
-        crate::board::board_svg(&crate::board::BoardState {
-            pos: &g.positions[ply],
-            flipped: false,
+        let before = &g.positions[ply - 1];
+        let after = &g.positions[ply];
+        let black_moved = before.turn() == Color::Black;
+        let board = crate::board::board_svg(&crate::board::BoardState {
+            pos: after,
+            flipped: black_moved,
             last: Some((mv.from, mv.to)),
-            badge: Some((mv.to, Class::Brilliant)),
+            badge: Some((mv.to, s.class)),
             arrow: None,
-            check: true,
-        })
-    });
-    let icon =
-        |c: Class| view! { <span class="mico" inner_html=crate::icons::class_icon(c)></span> };
-    view! {
-        <aside class="sample" aria-label="Example review">
-            <div class="sample-head">
-                <span class="sample-tag">"Example review"</span>
-                <span class="muted">"Paris, 1858"</span>
+            check: after.is_check(),
+        });
+        let (top, bottom) = if black_moved {
+            (s.white, s.black)
+        } else {
+            (s.black, s.white)
+        };
+        let (top_sq, bottom_sq) = if black_moved {
+            ("white", "black")
+        } else {
+            ("black", "white")
+        };
+        let num = before.fullmoves().get();
+        let key = view! {
+            <span class="mv current" style=format!("--c:{}", crate::icons::class_color(s.class))>
+                <span class="mico" inner_html=crate::icons::class_icon(s.class)></span>
+                <span class="san">{mv.san.clone()}</span>
+            </span>
+        };
+        let row = if black_moved {
+            view! { <div class="mrow"><span class="mno">{format!("{num}.")}</span><span class="mv">{g.moves[ply - 2].san.clone()}</span>{key}</div> }.into_any()
+        } else {
+            view! { <div class="mrow"><span class="mno">{format!("{num}.")}</span>{key}<span class="mv"></span></div> }.into_any()
+        };
+        view! {
+            <div class="sample-body">
+                <div class="sample-head">
+                    <span class="sample-tag">{s.class.name()}</span>
+                    <span class="muted sample-place">{s.place}</span>
+                </div>
+                <div class="sample-player"><span class=format!("sq {top_sq}")></span>{top}</div>
+                <div class="board" inner_html=board></div>
+                <div class="sample-player"><span class=format!("sq {bottom_sq}")></span>{bottom}</div>
+                <div class="sample-moves">{row}</div>
+                <p class="sample-note">{s.note}</p>
             </div>
-            <div class="sample-player"><span class="sq black"></span>"Duke Karl & Count Isouard"</div>
-            <div class="board" inner_html=board.unwrap_or_default()></div>
-            <div class="sample-player"><span class="sq white"></span>"Paul Morphy"</div>
-            <div class="sample-moves">
-                <div class="mrow"><span class="mno">"15."</span>
-                    <span class="mv">{icon(Class::Best)}<span class="san">"Bxd7+"</span></span>
-                    <span class="mv">{icon(Class::Forced)}<span class="san">"Nxd7"</span></span>
-                </div>
-                <div class="mrow"><span class="mno">"16."</span>
-                    <span class="mv current">{icon(Class::Brilliant)}<span class="san">"Qb8+"</span></span>
-                    <span class="mv sample-note">"Brilliant · mate in 2"</span>
-                </div>
+        }
+        .into_any()
+    };
+
+    view! {
+        <aside class="sample" aria-label="Famous moves" on:mouseenter=move |_| paused.set(true) on:mouseleave=move |_| paused.set(false)>
+            {card}
+            <div class="sample-dots" role="tablist">
+                {(0..SAMPLES.len()).map(|i| view! {
+                    <button class="dot-btn" class:active=move || idx.get() == i role="tab"
+                        aria-label=format!("{} vs {}", SAMPLES[i].white, SAMPLES[i].black)
+                        on:click=move |_| idx.set(i)></button>
+                }).collect_view()}
             </div>
         </aside>
     }

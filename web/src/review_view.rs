@@ -95,7 +95,7 @@ async fn load_game(
         }),
         subtitle: s.subtitle(&format_date(s.game.end_time)),
         link: Some(s.game.url.clone()),
-        result: game.header("Result").unwrap_or("*").to_string(),
+        result: game.result().to_string(),
         game: Arc::new(game),
     })
 }
@@ -155,7 +155,7 @@ pub fn PgnReview() -> impl IntoView {
                 user_color: None,
                 subtitle: ["Event", "Date"].iter().filter_map(|k| game.known_header(k)).collect::<Vec<_>>().join(" · "),
                 link: None,
-                result: game.header("Result").unwrap_or("*").to_string(),
+                result: game.result().to_string(),
                 game: Arc::new(game),
             };
             view! { <ReviewScreen data=data back=Route::Home/> }.into_any()
@@ -171,6 +171,11 @@ pub fn PgnReview() -> impl IntoView {
 /// Depth of the quick first pass: rough but fast, so the review is usable in seconds.
 const QUICK_DEPTH: u32 = 8;
 const QUICK_MOVETIME_MS: u32 = 800;
+
+/// Shallow searches are fast enough on their own; only deeper ones get a quick first pass.
+fn has_quick_pass(depth: u32) -> bool {
+    depth > QUICK_DEPTH + 2
+}
 
 /// Analysis progress shared with the view.
 #[derive(Clone, Copy)]
@@ -204,7 +209,7 @@ fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) {
     let _ = p.from_cache.try_set(false);
 
     spawn_local(async move {
-        let quick = depth > QUICK_DEPTH + 2;
+        let quick = has_quick_pass(depth);
         let passes: &[(u32, u32, bool)] = if quick {
             &[
                 (QUICK_DEPTH, QUICK_MOVETIME_MS, false),
@@ -331,7 +336,8 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
             .is_some_and(|t| matches!(t.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
-        if typing {
+        // Leave typing and browser shortcuts (Ctrl+F, Alt+←, …) alone.
+        if typing || ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
             return;
         }
         match ev.key().as_str() {
@@ -580,6 +586,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                         None if from_cache.get() => "Review complete · saved review".to_string(),
                         None if refined.get() == t => format!("Review complete · {}", engine_label.get()),
                         None if d == t => format!("Refining at depth {} · {} / {t}", depth.get(), refined.get()),
+                        None if !has_quick_pass(depth.get()) => format!("Analyzing at depth {} · {d} / {t} · {}", depth.get(), engine_label.get()),
                         None => format!("Quick look · {d} / {t} positions · {}", engine_label.get()),
                     }
                 }}</span>

@@ -20,6 +20,8 @@ pub struct Game {
     /// positions[0] = start, positions[i] = after i plies.
     pub positions: Vec<Chess>,
     pub moves: Vec<PlayedMove>,
+    /// Result written at the end of the movetext ("1-0", "0-1", "1/2-1/2", "*"), if any.
+    pub termination: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +50,14 @@ impl std::fmt::Display for PgnError {
 }
 
 impl Game {
+    /// Game result: the Result header, else the movetext's termination marker, else "*".
+    pub fn result(&self) -> &str {
+        self.known_header("Result")
+            .filter(|r| *r != "*")
+            .or(self.termination.as_deref())
+            .unwrap_or("*")
+    }
+
     pub fn header(&self, key: &str) -> Option<&str> {
         find_header(&self.headers, key)
     }
@@ -289,11 +299,18 @@ pub fn parse(pgn: &str) -> Result<Game, PgnError> {
         return Err(PgnError::Empty);
     }
     let (positions, moves) = replay(start, mode, &tokens)?;
+    // The last result marker in the movetext ("... Qxf7# 1-0" or glued "Qxf7#1-0").
+    let termination = body
+        .split_whitespace()
+        .rev()
+        .find_map(|t| RESULTS.iter().find(|r| t.ends_with(*r)))
+        .map(|r| r.replace('½', "1/2"));
     Ok(Game {
         headers,
         mode,
         positions,
         moves,
+        termination,
     })
 }
 
@@ -340,6 +357,22 @@ mod tests {
             san_tokens("12\u{2026}e5 13. Nf3 Qxf7#1-0"),
             vec!["e5", "Nf3", "Qxf7#"]
         );
+    }
+
+    #[test]
+    fn result_from_movetext() {
+        assert_eq!(
+            parse("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0")
+                .unwrap()
+                .result(),
+            "1-0"
+        );
+        assert_eq!(parse("1. f3 e5 2. g4 Qh4#0-1").unwrap().result(), "0-1");
+        assert_eq!(
+            parse("[Result \"1/2-1/2\"]\n1. e4 e5 *").unwrap().result(),
+            "1/2-1/2"
+        );
+        assert_eq!(parse("1. e4 e5").unwrap().result(), "*");
     }
 
     #[test]

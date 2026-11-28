@@ -100,7 +100,9 @@ impl Ctx {
     /// Change the analysis depth and remember it for next time.
     pub fn set_depth(&self, d: u32) {
         util::store_set("depth", &d.to_string());
-        self.depth.set(d);
+        if self.depth.get_untracked() != d {
+            self.depth.set(d);
+        }
     }
 }
 
