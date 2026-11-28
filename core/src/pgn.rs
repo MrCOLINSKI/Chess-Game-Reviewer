@@ -52,10 +52,10 @@ impl Game {
         find_header(&self.headers, key)
     }
 
-    /// A header value that is set to something real (not empty or a "?" placeholder).
+    /// A header value that is set to something real (not empty, "?" or "????.??.??").
     pub fn known_header(&self, key: &str) -> Option<&str> {
         self.header(key)
-            .filter(|v| !v.is_empty() && !v.contains('?'))
+            .filter(|v| !v.chars().all(|c| matches!(c, '?' | '.' | ' ')))
     }
 
     pub fn fen_at(&self, ply: usize) -> String {
@@ -71,12 +71,19 @@ fn find_header<'a>(headers: &'a [(String, String)], key: &str) -> Option<&'a str
 }
 
 /// Split header section from movetext.
+/// Split the first game's headers from its movetext. A header line after the
+/// moves starts the next game, so only the first game of a multi-game paste is kept.
 fn parse_headers(pgn: &str) -> (Vec<(String, String)>, String) {
+    let pgn = pgn.strip_prefix('\u{feff}').unwrap_or(pgn);
     let mut headers = Vec::new();
     let mut body = String::new();
     for line in pgn.lines() {
         let t = line.trim();
-        if t.starts_with('[') && t.ends_with(']') && body.trim().is_empty() {
+        let is_header = t.starts_with('[') && t.ends_with(']');
+        if is_header && !body.trim().is_empty() {
+            break;
+        }
+        if is_header {
             let inner = &t[1..t.len() - 1];
             if let Some(sp) = inner.find(char::is_whitespace) {
                 let key = inner[..sp].to_string();
@@ -150,20 +157,26 @@ pub fn san_tokens(movetext: &str) -> Vec<String> {
     out
 }
 
+const RESULTS: [&str; 5] = ["1-0", "0-1", "1/2-1/2", "*", "½-½"];
+
 fn clean_token(tok: &str) -> Option<String> {
-    if tok.starts_with('$') {
+    if tok.starts_with('$') || RESULTS.contains(&tok) || tok.eq_ignore_ascii_case("e.p.") {
         return None;
     }
-    if matches!(tok, "1-0" | "0-1" | "1/2-1/2" | "*" | "½-½") {
-        return None;
-    }
-    // strip leading move number: "12." "12..." "12...e5" "1.e4"
-    let t = tok.trim_start_matches(|c: char| c.is_ascii_digit());
-    let t = if t.len() != tok.len() {
-        t.trim_start_matches('.')
+    // Leading move number: "12." "12..." "12...e5" "1.e4" "12…e5". Only digits
+    // followed by a dot count, so "0-0" castling is left alone.
+    let t = tok.replace('\u{2026}', "...");
+    let digits = t.len() - t.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let t = if digits > 0 && t[digits..].starts_with('.') {
+        t[digits..].trim_start_matches('.')
     } else {
-        tok
+        &t
     };
+    // A result glued to the last move: "Qxf7#1-0".
+    let t = RESULTS
+        .iter()
+        .find_map(|r| t.strip_suffix(r).filter(|m| !m.is_empty()))
+        .unwrap_or(t);
     let t = t.trim_end_matches(['!', '?']);
     if t.is_empty() {
         return None;
@@ -307,6 +320,34 @@ mod tests {
         assert_eq!(g.moves[0].uci, "e2e4");
         assert_eq!(g.moves[13].san, "Nf3#");
         assert!(g.positions[14].is_checkmate());
+    }
+
+    #[test]
+    fn tolerant_input() {
+        // byte-order mark, zero castling, glued result, e.p., ellipsis
+        let g = parse("\u{feff}[White \"a\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. 0-0 Nf6 5. d4 exd4 6. e5 d5 7. exd6 e.p. Qxd6 8. Re1+ Be6 9. Ng5 0-0-0 10. Nxe6 fxe6 11. Rxe6 Qd7 12. Bf4#1-0");
+        let e = g.err();
+        assert!(
+            e.is_none()
+                || !matches!(e, Some(PgnError::IllegalMove { ref san, .. }) if san.contains('0') || san.contains('[')),
+            "{e:?}"
+        );
+        let g = parse("\u{feff}[White \"a\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. 0-0 Be7 5. d4 exd4 6. e5 d5 7. exd6 e.p. Qxd6 8. Qe2 0-0 1-0").unwrap();
+        assert_eq!(g.header("White"), Some("a"));
+        assert_eq!(g.moves[6].san, "O-O");
+        assert_eq!(g.moves.len(), 16);
+        assert_eq!(
+            san_tokens("12\u{2026}e5 13. Nf3 Qxf7#1-0"),
+            vec!["e5", "Nf3", "Qxf7#"]
+        );
+    }
+
+    #[test]
+    fn first_of_many_games() {
+        let g = parse("[White \"a\"]\n\n1. e4 e5 1-0\n\n[White \"b\"]\n\n1. d4 d5 0-1").unwrap();
+        assert_eq!(g.header("White"), Some("a"));
+        assert_eq!(g.moves[0].uci, "e2e4");
+        assert_eq!(g.moves.len(), 2);
     }
 
     #[test]

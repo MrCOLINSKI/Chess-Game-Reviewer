@@ -276,6 +276,8 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             if matches!(c, Class::Mistake | Class::Blunder)
                 && matches!(prev_class, Some(Class::Mistake | Class::Blunder))
                 && wp_before >= 60.0
+                // Only if the move didn't throw the game away; that stays a Mistake/Blunder.
+                && wp_after >= 45.0
             {
                 c = Class::Miss;
             }

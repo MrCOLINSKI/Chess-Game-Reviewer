@@ -20,11 +20,13 @@ function boot() {
       return;
     }
     const timer = setTimeout(() => reject("Engine took too long to load"), 30000);
+    const me = worker;
     worker.onerror = (e) => {
       clearTimeout(timer);
       const msg = "Engine crashed: " + (e.message || "unknown error");
-      reject(msg); // `ready.catch` below resets the worker
+      reject(msg); // no-op once booted, so reset here too
       if (current) current(msg);
+      if (worker === me) reset();
     };
     const onMsg = (e) => {
       if (e.data === "readyok") {
