@@ -374,6 +374,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 badge,
                 arrow,
                 check: pos.is_check(),
+                slide: false,
             })
         }
     };

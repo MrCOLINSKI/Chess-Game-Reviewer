@@ -15,6 +15,8 @@ pub struct BoardState<'a> {
     pub badge: Option<(u8, Class)>,
     pub arrow: Option<(u8, u8)>,
     pub check: bool,
+    /// Animate the last move's piece sliding in from its origin square.
+    pub slide: bool,
 }
 
 fn xy(sq: u8, flipped: bool) -> (f64, f64) {
@@ -107,11 +109,21 @@ pub fn board_svg(s: &BoardState) -> String {
     }
     for (sq, piece) in s.pos.board().iter() {
         let (x, y) = xy(sq as u8, s.flipped);
-        let _ = write!(
-            o,
-            r##"<use href="#{}" transform="translate({x},{y})"/>"##,
-            piece_id(piece.color, piece.role)
-        );
+        let id = piece_id(piece.color, piece.role);
+        match s.last.filter(|&(_, to)| s.slide && to == sq as u8) {
+            Some((from, _)) => {
+                let (fx, fy) = xy(from, s.flipped);
+                let _ = write!(
+                    o,
+                    r##"<g class="slide" style="--dx:{}px;--dy:{}px"><use href="#{id}" transform="translate({x},{y})"/></g>"##,
+                    fx - x,
+                    fy - y
+                );
+            }
+            None => {
+                let _ = write!(o, r##"<use href="#{id}" transform="translate({x},{y})"/>"##);
+            }
+        }
     }
     if let Some((f, t)) = s.arrow {
         let (x1, y1) = xy(f, s.flipped);

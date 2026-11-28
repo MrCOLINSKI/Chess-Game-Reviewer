@@ -99,46 +99,100 @@ pub fn Home() -> impl IntoView {
     }
 }
 
-/// Famous games on the home page, each stopped at its key move. Rotates on its
-/// own every few seconds; the dots jump to one (and restart the timer).
+/// Famous games on the home page. Each one plays its last few moves on the
+/// board, stops on the key move with its grade, holds, then the next game
+/// starts. The mouse wheel, a swipe or the dots switch games directly.
 #[component]
 fn SampleReview() -> impl IntoView {
     use crate::samples::SAMPLES;
     use shakmaty::{Color, Position};
-    const EVERY: std::time::Duration = std::time::Duration::from_secs(6);
+    use std::sync::Arc;
 
+    /// Moves played out before the key move.
+    const LEAD_IN: usize = 6;
+    /// One tick per move; the key move is then held for HOLD ticks.
+    const TICK_MS: u32 = 1000;
+    const HOLD: u32 = 6;
+
+    let n = SAMPLES.len();
     let idx = RwSignal::new(0usize);
-    // Bumped when a dot is clicked so the next switch waits a full interval.
-    let last_pick = RwSignal::new(0f64);
+    // Ply currently shown, counted back from the key move (0 = key move).
+    let back = RwSignal::new(LEAD_IN);
+    let held = RwSignal::new(0u32);
+    // Direction of the last switch, so the next game slides in from that side.
+    let dir = RwSignal::new(1i8);
+
+    let show = move |i: usize| {
+        let (cur, next) = (idx.get_untracked(), i % n);
+        dir.set(if next >= cur { 1 } else { -1 });
+        idx.set(next);
+        back.set(LEAD_IN);
+        held.set(0);
+    };
+    let step_game = move |d: isize| {
+        show((idx.get_untracked() as isize + d).rem_euclid(n as isize) as usize);
+        // wrap-around keeps the direction of travel
+        dir.set(if d < 0 { -1 } else { 1 });
+    };
+
     if let Ok(h) = set_interval_with_handle(
         move || {
-            if js_sys::Date::now() - last_pick.get_untracked() >= EVERY.as_millis() as f64 - 50.0 {
-                idx.update(|i| *i = (*i + 1) % SAMPLES.len());
+            if back.get_untracked() > 0 {
+                back.update(|b| *b -= 1);
+            } else if held.get_untracked() < HOLD {
+                held.update(|h| *h += 1);
+            } else {
+                step_game(1);
             }
         },
-        EVERY,
+        std::time::Duration::from_millis(TICK_MS.into()),
     ) {
         on_cleanup(move || h.clear());
     }
+
+    // Mouse wheel: one game per notch, throttled so a trackpad flick isn't ten games.
+    let last_wheel = RwSignal::new(0f64);
+    let on_wheel = move |ev: leptos::ev::WheelEvent| {
+        let d = if ev.delta_y().abs() >= ev.delta_x().abs() {
+            ev.delta_y()
+        } else {
+            ev.delta_x()
+        };
+        if d.abs() < 4.0 {
+            return;
+        }
+        ev.prevent_default();
+        let now = js_sys::Date::now();
+        if now - last_wheel.get_untracked() > 450.0 {
+            last_wheel.set(now);
+            step_game(if d > 0.0 { 1 } else { -1 });
+        }
+    };
+    // Horizontal swipe on touch screens (vertical swipes still scroll the page).
+    let touch_start = RwSignal::new(None::<(i32, i32)>);
+    let on_touch_start = move |ev: leptos::ev::TouchEvent| {
+        touch_start.set(ev.touches().get(0).map(|t| (t.client_x(), t.client_y())));
+    };
+    let on_touch_end = move |ev: leptos::ev::TouchEvent| {
+        if let (Some((x0, y0)), Some(t)) =
+            (touch_start.get_untracked(), ev.changed_touches().get(0))
+        {
+            let (dx, dy) = (t.client_x() - x0, t.client_y() - y0);
+            if dx.abs() > 40 && dx.abs() > dy.abs() * 2 {
+                step_game(if dx < 0 { 1 } else { -1 });
+            }
+        }
+        touch_start.set(None);
+    };
 
     let card = move || {
         let s = &SAMPLES[idx.get()];
         let Ok(g) = review_core::pgn::parse(s.moves) else {
             return ().into_any();
         };
-        let ply = g.moves.len();
-        let mv = &g.moves[ply - 1];
-        let before = &g.positions[ply - 1];
-        let after = &g.positions[ply];
-        let black_moved = before.turn() == Color::Black;
-        let board = crate::board::board_svg(&crate::board::BoardState {
-            pos: after,
-            flipped: black_moved,
-            last: Some((mv.from, mv.to)),
-            badge: Some((mv.to, s.class)),
-            arrow: None,
-            check: after.is_check(),
-        });
+        let g = Arc::new(g);
+        let key_ply = g.moves.len();
+        let black_moved = g.positions[key_ply - 1].turn() == Color::Black;
         let (top, bottom) = if black_moved {
             (s.white, s.black)
         } else {
@@ -149,42 +203,72 @@ fn SampleReview() -> impl IntoView {
         } else {
             ("black", "white")
         };
-        let num = before.fullmoves().get();
-        let key = view! {
-            <span class="mv current" style=format!("--c:{}", crate::icons::class_color(s.class))>
-                <span class="mico" inner_html=crate::icons::class_icon(s.class)></span>
-                <span class="san">{mv.san.clone()}</span>
-            </span>
+        let class = s.class;
+        let shown = move || key_ply.saturating_sub(back.get()).max(1);
+
+        let board = {
+            let g = g.clone();
+            move || {
+                let ply = shown();
+                let mv = &g.moves[ply - 1];
+                let pos = &g.positions[ply];
+                crate::board::board_svg(&crate::board::BoardState {
+                    pos,
+                    flipped: black_moved,
+                    last: Some((mv.from, mv.to)),
+                    badge: (ply == key_ply).then_some((mv.to, class)),
+                    arrow: None,
+                    check: pos.is_check(),
+                    slide: true,
+                })
+            }
         };
-        let row = if black_moved {
-            view! { <div class="mrow"><span class="mno">{format!("{num}.")}</span><span class="mv">{g.moves[ply - 2].san.clone()}</span>{key}</div> }.into_any()
-        } else {
-            view! { <div class="mrow"><span class="mno">{format!("{num}.")}</span>{key}<span class="mv"></span></div> }.into_any()
+        let row = {
+            let g = g.clone();
+            move || {
+                let ply = shown();
+                let is_key = ply == key_ply;
+                let before = &g.positions[ply - 1];
+                let num = before.fullmoves().get();
+                let san = g.moves[ply - 1].san.clone();
+                let cell = view! {
+                    <span class="mv" class:current=is_key style=format!("--c:{}", crate::icons::class_color(class))>
+                        {is_key.then(|| view! { <span class="mico" inner_html=crate::icons::class_icon(class)></span> })}
+                        <span class="san">{san}</span>
+                    </span>
+                };
+                if before.turn() == Color::Black {
+                    let prev = g.moves[ply - 2].san.clone();
+                    view! { <div class="mrow"><span class="mno">{format!("{num}.")}</span><span class="mv"><span class="san">{prev}</span></span>{cell}</div> }.into_any()
+                } else {
+                    view! { <div class="mrow"><span class="mno">{format!("{num}.")}</span>{cell}<span class="mv"></span></div> }.into_any()
+                }
+            }
         };
         view! {
-            <div class="sample-body">
+            <div class="sample-body" class:from-left=move || dir.get_untracked() < 0>
                 <div class="sample-head">
-                    <span class="sample-tag">{s.class.name()}</span>
+                    <span class="sample-tag">{class.name()}</span>
                     <span class="muted sample-place">{s.place}</span>
                 </div>
                 <div class="sample-player"><span class=format!("sq {top_sq}")></span>{top}</div>
                 <div class="board" inner_html=board></div>
                 <div class="sample-player"><span class=format!("sq {bottom_sq}")></span>{bottom}</div>
                 <div class="sample-moves">{row}</div>
-                <p class="sample-note">{s.note}</p>
+                <p class="sample-note" class:shown=move || back.get() == 0>{s.note}</p>
             </div>
         }
         .into_any()
     };
 
     view! {
-        <aside class="sample" aria-label="Famous moves">
+        <aside class="sample" aria-label="Famous moves" on:wheel=on_wheel on:touchstart=on_touch_start on:touchend=on_touch_end>
             {card}
             <div class="sample-dots" role="tablist">
-                {(0..SAMPLES.len()).map(|i| view! {
+                {(0..n).map(|i| view! {
                     <button class="dot-btn" class:active=move || idx.get() == i role="tab"
                         aria-label=format!("{} vs {}", SAMPLES[i].white, SAMPLES[i].black)
-                        on:click=move |_| { idx.set(i); last_pick.set(js_sys::Date::now()); }></button>
+                        on:click=move |_| show(i)></button>
                 }).collect_view()}
             </div>
         </aside>
