@@ -15,5 +15,5 @@ jobs:
       - uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          accountId: 6757a185f1d99101a47108f231ec7c05
           command: pages deploy web/dist --project-name=hindsight --branch=main
