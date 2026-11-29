@@ -232,6 +232,7 @@ fn SampleReview() -> impl IntoView {
                     selected: None,
                     targets: &[],
                     verdict: None,
+                    lifted: None,
                 })
             }
         };

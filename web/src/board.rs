@@ -1,5 +1,6 @@
 //! SVG rendering for the board, eval bar and eval graph (built as strings in Rust).
 use crate::icons::{class_color, class_icon_inner};
+use leptos::prelude::*;
 use review_core::review::Class;
 use shakmaty::{Chess, Color, Position, Role};
 use std::fmt::Write;
@@ -20,6 +21,8 @@ pub struct BoardState<'a> {
     pub targets: &'a [u8],
     /// Puzzle feedback: a tick (true) or cross (false) badge on a square.
     pub verdict: Option<(u8, bool)>,
+    /// Piece being dragged: drawn faded on its square.
+    pub lifted: Option<u8>,
 }
 
 fn xy(sq: u8, flipped: bool) -> (f64, f64) {
@@ -57,23 +60,130 @@ pub fn targets(pos: &Chess, from: u8) -> Vec<u8> {
         .collect()
 }
 
-/// The square under a click on a board element.
-pub fn square_at(ev: &web_sys::MouseEvent, flipped: bool) -> Option<u8> {
-    use wasm_bindgen::JsCast;
-    let el: web_sys::Element = ev.current_target()?.dyn_into().ok()?;
+/// The square under a point on a board element.
+fn square_from(el: &web_sys::Element, x: f64, y: f64, flipped: bool) -> Option<u8> {
     let rect = el.get_bounding_client_rect();
     if rect.width() <= 0.0 {
         return None;
     }
-    let cell = |v: i32, start: f64, size: f64| {
-        (((v as f64 - start) / size * 8.0).floor() as i32).clamp(0, 7) as u8
+    let cell = |v: f64, start: f64, size: f64| {
+        ((((v - start) / size) * 8.0).floor() as i32).clamp(0, 7) as u8
     };
     let (fx, fy) = (
-        cell(ev.client_x(), rect.left(), rect.width()),
-        cell(ev.client_y(), rect.top(), rect.height()),
+        cell(x, rect.left(), rect.width()),
+        cell(y, rect.top(), rect.height()),
     );
     let (file, rank) = if flipped { (7 - fx, fy) } else { (fx, 7 - fy) };
     Some(rank * 8 + file)
+}
+
+/// Sprite id of the piece on `sq` ("wN"), if any.
+pub fn piece_id_at(pos: &Chess, sq: u8) -> Option<String> {
+    pos.board()
+        .piece_at(shakmaty::Square::new(sq as u32))
+        .map(|p| piece_id(p.color, p.role))
+}
+
+/// A board you can play on by tapping (piece, then square) or dragging.
+/// `on_square` gets tap semantics: it selects, deselects or moves using `selected`.
+#[component]
+pub fn PlayBoard(
+    #[prop(into)] html: Signal<String>,
+    #[prop(into)] flipped: Signal<bool>,
+    selected: RwSignal<Option<u8>>,
+    /// The square whose piece is being dragged (drawn faded in place).
+    lifted: RwSignal<Option<u8>>,
+    #[prop(into)] piece_at: Callback<u8, Option<String>>,
+    #[prop(into)] on_square: Callback<u8>,
+) -> impl IntoView {
+    use leptos::ev::PointerEvent;
+    use wasm_bindgen::JsCast;
+    // (square picked up, start x, start y, deselect on release if not dragged)
+    let press = StoredValue::new(None::<(u8, f64, f64, bool)>);
+    let ghost = RwSignal::new(None::<(String, f64, f64, f64)>);
+    let board_el = |ev: &PointerEvent| {
+        ev.current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+    };
+
+    let down = move |ev: PointerEvent| {
+        if !ev.is_primary() || ev.button() > 0 {
+            return;
+        }
+        let Some(el) = board_el(&ev) else { return };
+        let (x, y) = (ev.client_x() as f64, ev.client_y() as f64);
+        let Some(sq) = square_from(&el, x, y, flipped.get_untracked()) else {
+            return;
+        };
+        ev.prevent_default();
+        let _ = el.set_pointer_capture(ev.pointer_id());
+        let was_selected = selected.get_untracked() == Some(sq);
+        if !was_selected {
+            on_square.run(sq);
+        }
+        press.set_value((selected.get_untracked() == Some(sq)).then_some((sq, x, y, was_selected)));
+    };
+    let moved = move |ev: PointerEvent| {
+        let Some((from, sx, sy, _)) = press.get_value() else {
+            return;
+        };
+        let (x, y) = (ev.client_x() as f64, ev.client_y() as f64);
+        if lifted.get_untracked().is_none() && (x - sx).hypot(y - sy) < 6.0 {
+            return;
+        }
+        let Some(el) = board_el(&ev) else { return };
+        let rect = el.get_bounding_client_rect();
+        let size = rect.width() / 8.0;
+        if lifted.get_untracked().is_none() {
+            lifted.set(Some(from));
+        }
+        if let Some(id) = piece_at.run(from) {
+            ghost.set(Some((
+                id,
+                x - rect.left() - size / 2.0,
+                y - rect.top() - size / 2.0,
+                size,
+            )));
+        }
+    };
+    let up = move |ev: PointerEvent| {
+        let Some((from, _, _, deselect)) = press.get_value() else {
+            return;
+        };
+        press.set_value(None);
+        let dragged = lifted.get_untracked().is_some();
+        lifted.set(None);
+        ghost.set(None);
+        let to = board_el(&ev).and_then(|el| {
+            square_from(
+                &el,
+                ev.client_x() as f64,
+                ev.client_y() as f64,
+                flipped.get_untracked(),
+            )
+        });
+        match to {
+            Some(to) if dragged && to != from => on_square.run(to),
+            _ if !dragged && deselect => on_square.run(from),
+            _ => {}
+        }
+    };
+    let cancel = move |_: PointerEvent| {
+        press.set_value(None);
+        lifted.set(None);
+        ghost.set(None);
+    };
+
+    view! {
+        <div class="play-board">
+            <div class="board pz-board" inner_html=move || html.get()
+                on:pointerdown=down on:pointermove=moved on:pointerup=up on:pointercancel=cancel></div>
+            {move || ghost.get().map(|(id, x, y, size)| view! {
+                <svg class="drag-ghost" viewBox="0 0 40 40" style=format!("left:{x}px;top:{y}px;width:{size}px;height:{size}px")
+                    inner_html=format!(r##"<use href="#{id}"/>"##)></svg>
+            })}
+        </div>
+    }
 }
 
 pub fn board_svg(s: &BoardState) -> String {
@@ -160,6 +270,12 @@ pub fn board_svg(s: &BoardState) -> String {
                     r##"<g class="slide" style="--dx:{}px;--dy:{}px"><use href="#{id}" transform="translate({x},{y})"/></g>"##,
                     fx - x,
                     fy - y
+                );
+            }
+            None if s.lifted == Some(sq as u8) => {
+                let _ = write!(
+                    o,
+                    r##"<use href="#{id}" transform="translate({x},{y})" opacity="0.3"/>"##
                 );
             }
             None => {

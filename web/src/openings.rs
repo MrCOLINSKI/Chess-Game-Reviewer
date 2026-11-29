@@ -1,7 +1,7 @@
 //! Openings trainer: browse every named line of the book (Lichess `chess-openings`, CC0),
 //! step through it, or practise it against the board.
 use crate::app::{go, Route};
-use crate::board::{board_svg, square_at, targets, BoardState};
+use crate::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
 use crate::review_view::{ICON_FIRST, ICON_FLIP, ICON_LAST, ICON_NEXT, ICON_PREV};
 use crate::sound;
 use leptos::prelude::*;
@@ -198,6 +198,7 @@ fn thumb(l: &Line) -> String {
         selected: None,
         targets: &[],
         verdict: None,
+        lifted: None,
     })
 }
 
@@ -414,6 +415,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let side = RwSignal::new(start_side);
     let flipped = RwSignal::new(start_side == Color::Black);
     let selected = RwSignal::new(None::<u8>);
+    let lifted = RwSignal::new(None::<u8>);
     // Last ply drawn: a piece slides only on the first draw after a one-move step.
     let drawn = StoredValue::new(usize::MAX);
     let note = RwSignal::new(None::<String>);
@@ -668,6 +670,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                 selected: sel,
                 targets: &tg,
                 verdict: None,
+                lifted: lifted.get(),
             })
         })
     };
@@ -804,9 +807,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             </div>
             <div class="pz-layout">
                 <div class="board-col">
-                    <div class="board pz-board" inner_html=board_html on:click=move |ev| {
-                        if let Some(sq) = square_at(&ev, flipped.get_untracked()) { on_square(sq) }
-                    }></div>
+                    <PlayBoard html=Signal::derive(board_html) flipped=flipped selected=selected lifted=lifted piece_at=move |sq: u8| positions.with_untracked(|ps| piece_id_at(&ps[ply.get_untracked()], sq)) on_square=on_square/>
                     <div class="controls op-controls">
                         <button class="btn icon" aria-label="Start" disabled=locked on:click=move |_| goto(0) inner_html=ICON_FIRST></button>
                         <button class="btn icon" aria-label="Previous move" disabled=locked on:click=move |_| step(-1) inner_html=ICON_PREV></button>

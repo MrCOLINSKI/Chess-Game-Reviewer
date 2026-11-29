@@ -1,5 +1,5 @@
 //! Tactics trainer over the bundled Lichess puzzles (CC0): tap a piece, tap where it goes.
-use crate::board::{board_svg, square_at, targets, BoardState};
+use crate::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
 use crate::sound;
 use crate::util;
 use leptos::prelude::*;
@@ -109,6 +109,7 @@ pub fn Puzzles() -> impl IntoView {
     let run = RwSignal::new(None::<Run>);
     let status = RwSignal::new(Status::Waiting);
     let selected = RwSignal::new(None::<u8>);
+    let lifted = RwSignal::new(None::<u8>);
     // Tick (true) or cross (false) on a square after the solver's move.
     let verdict = RwSignal::new(None::<(u8, bool)>);
     // Hint stage: 0 none, 1 piece shown, 2 move shown.
@@ -395,18 +396,22 @@ pub fn Puzzles() -> impl IntoView {
                 selected: sel,
                 targets: &tg,
                 verdict: verdict.get(),
+                lifted: lifted.get(),
             })
         })
     };
 
-    let on_board_click = move |ev: leptos::ev::MouseEvent| {
-        let black = run.with_untracked(|r| r.as_ref().is_some_and(|r| r.solver == Color::Black));
-        if let Some(sq) = square_at(&ev, black) {
-            if hint.get_untracked() > 0 && selected.get_untracked() == Some(sq) {
-                return;
-            }
-            on_square(sq);
+    let tap = move |sq: u8| {
+        // While a hint shows the piece, tapping it again shouldn't drop it.
+        if hint.get_untracked() > 0 && selected.get_untracked() == Some(sq) {
+            return;
         }
+        on_square(sq);
+    };
+    let black =
+        Signal::derive(move || run.with(|r| r.as_ref().is_some_and(|r| r.solver == Color::Black)));
+    let piece_at = move |sq: u8| {
+        run.with_untracked(|r| r.as_ref().and_then(|r| piece_id_at(r.current().0, sq)))
     };
 
     let side = move || run.with(|r| r.as_ref().map(|r| r.solver).unwrap_or(Color::White));
@@ -541,7 +546,7 @@ pub fn Puzzles() -> impl IntoView {
                     <div class="pz-layout">
                         <div class="pz-main">
                             {bubble}
-                            <div class="board pz-board" inner_html=board on:click=on_board_click></div>
+                            <PlayBoard html=Signal::derive(board) flipped=black selected=selected lifted=lifted piece_at=piece_at on_square=tap/>
                         </div>
                         <div class="panel pz-panel">
                             <div class="pz-status">

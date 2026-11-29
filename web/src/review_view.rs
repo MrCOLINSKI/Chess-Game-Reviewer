@@ -400,6 +400,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 selected: None,
                 targets: &[],
                 verdict: None,
+                lifted: None,
             })
         }
     };
