@@ -9,6 +9,7 @@ mod puzzles;
 mod review_view;
 mod samples;
 mod saved;
+mod sound;
 mod util;
 
 fn main() {

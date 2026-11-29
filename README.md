@@ -5,8 +5,11 @@ move labels (Brilliant, Great, Best, Excellent, Good, Book, Forced, Inaccuracy, 
 accuracy per player, eval bar + graph, best-move arrows, opening name. Paste-a-PGN works too.
 
 **Puzzles** (`#/puzzles`): ~8,700 tactics from the [Lichess puzzle database](https://database.lichess.org/#puzzles)
-(CC0), ~460 per 100 rating points from 700 to 2500, filterable by difficulty and theme, with hints,
-solutions, and a solved count and streak kept in the browser. `tools/pick_puzzles.py` regenerates the set.
+(CC0), ~460 per 100 rating points from 700 to 2500, served in random order, with hints, solutions,
+and a solved count and streak kept in the browser. `tools/pick_puzzles.py` regenerates the set.
+
+**Sound:** move, capture, castle, check, promotion, wrong-move and solved sounds are synthesized with
+Web Audio (`web/sound.js`, no audio files); the speaker button in the top bar mutes them.
 
 A quick depth-8 pass makes the review usable within seconds, then a second pass refines it at the
 chosen depth. Finished reviews are saved in the browser (localStorage, last 200), so reopening a game is instant.

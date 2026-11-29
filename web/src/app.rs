@@ -85,6 +85,9 @@ pub fn go(r: Route) {
     util::set_hash(&r.to_hash());
 }
 
+const ICON_SOUND: &str = r#"<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>"#;
+const ICON_MUTED: &str = r#"<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="m16 9 6 6M22 9l-6 6"/></svg>"#;
+
 /// Engine depth choices shown in the review screen.
 pub const DEPTHS: [(u32, &str); 4] = [
     (10, "Quick (10)"),
@@ -133,6 +136,16 @@ pub fn App() -> impl IntoView {
     });
     on_cleanup(move || handle.remove());
 
+    let muted = RwSignal::new(crate::sound::muted());
+    let toggle_sound = move |_| {
+        let m = !muted.get_untracked();
+        crate::sound::set_muted(m);
+        muted.set(m);
+        if !m {
+            crate::sound::play("move");
+        }
+    };
+
     let page = move || match route.get() {
         Route::Home => view! { <crate::home::Home/> }.into_any(),
         Route::Games { user, month } => {
@@ -159,6 +172,10 @@ pub fn App() -> impl IntoView {
             <nav class="topbar-nav">
                 <a href="#/" class:active=move || route.get() != Route::Puzzles>"Review"</a>
                 <a href="#/puzzles" class:active=move || route.get() == Route::Puzzles>"Puzzles"</a>
+                <button class="sound-btn" on:click=toggle_sound
+                    aria-label=move || if muted.get() { "Turn sound on" } else { "Turn sound off" }
+                    title=move || if muted.get() { "Sound off" } else { "Sound on" }
+                    inner_html=move || if muted.get() { ICON_MUTED } else { ICON_SOUND }></button>
             </nav>
         </header>
         <main class="page">{page}</main>

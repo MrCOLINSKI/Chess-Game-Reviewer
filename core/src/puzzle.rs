@@ -64,10 +64,6 @@ impl Puzzle {
     pub fn solver(&self) -> Option<Color> {
         Some(!self.initial()?.turn())
     }
-
-    pub fn has_theme(&self, t: &str) -> bool {
-        self.themes.iter().any(|x| x == t)
-    }
 }
 
 /// Whether `played` solves step `ply` (an index into `moves`, always a solver move)
@@ -111,7 +107,7 @@ mod tests {
     fn plays_the_line() {
         let p = &parse_all(SAMPLE)[0];
         assert_eq!(p.rating, 633);
-        assert!(p.has_theme("mateIn2"));
+        assert!(p.themes.iter().any(|t| t == "mateIn2"));
         assert_eq!(p.solver(), Some(Color::Black));
         let line = p.line().unwrap();
         assert_eq!(line.len(), 4);

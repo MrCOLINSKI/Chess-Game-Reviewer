@@ -1,5 +1,6 @@
 //! Tactics trainer over the bundled Lichess puzzles (CC0): tap a piece, tap where it goes.
 use crate::board::{board_svg, BoardState};
+use crate::sound;
 use crate::util;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -11,24 +12,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use wasm_bindgen::JsCast;
 
-/// Rating bands: label, lowest rating, first rating of the next band.
-const LEVELS: [(&str, u16, u16); 4] = [
-    ("Easy", 0, 1200),
-    ("Medium", 1200, 1700),
-    ("Hard", 1700, 2200),
-    ("Expert", 2200, u16::MAX),
-];
-/// Theme filter: label and Lichess theme tag ("" = any).
-const THEMES: [(&str, &str); 8] = [
-    ("Any theme", ""),
-    ("Checkmate", "mate"),
-    ("Fork", "fork"),
-    ("Pin", "pin"),
-    ("Sacrifice", "sacrifice"),
-    ("Discovered attack", "discoveredAttack"),
-    ("Endgame", "endgame"),
-    ("Opening", "opening"),
-];
 /// Pause before the opponent's reply, so the solver sees their own move land.
 const REPLY_MS: u64 = 450;
 
@@ -94,6 +77,13 @@ impl Run {
             (None, s) => (&self.line[s - 1].0, Some(&self.line[s - 1].1)),
         }
     }
+    /// Play the next move of the line, with its sound.
+    fn step_forward(&mut self) {
+        if let Some((_, m)) = self.line.get(self.step) {
+            sound::play_move(self.current().0, m);
+            self.step += 1;
+        }
+    }
     fn done(&self) -> bool {
         self.alt.is_some() || self.step == self.line.len()
     }
@@ -108,8 +98,6 @@ fn stat(key: &str) -> u32 {
 #[component]
 pub fn Puzzles() -> impl IntoView {
     let all = RwSignal::new(None::<Result<Arc<Vec<Puzzle>>, String>>);
-    let level = RwSignal::new(stat("puz_level").min(LEVELS.len() as u32 - 1) as usize);
-    let theme = RwSignal::new(0usize);
     let run = RwSignal::new(None::<Run>);
     let status = RwSignal::new(Status::YourMove);
     let selected = RwSignal::new(None::<u8>);
@@ -145,7 +133,7 @@ pub fn Puzzles() -> impl IntoView {
     let advance = move || {
         run.update(|r| {
             if let Some(r) = r {
-                r.step += 1;
+                r.step_forward();
             }
         });
         fresh.set(true);
@@ -155,18 +143,17 @@ pub fn Puzzles() -> impl IntoView {
         let Some(Ok(list)) = all.get_untracked() else {
             return;
         };
-        let (_, lo, hi) = LEVELS[level.get_untracked()];
-        let tag = THEMES[theme.get_untracked()].1;
-        let last = run.with_untracked(|r| r.as_ref().map(|r| r.puzzle.id.clone()));
-        let pool: Vec<&Puzzle> = list
-            .iter()
-            .filter(|p| (lo..hi).contains(&p.rating) && (tag.is_empty() || p.has_theme(tag)))
-            .filter(|p| Some(&p.id) != last.as_ref())
-            .collect();
-        if pool.is_empty() {
+        if list.is_empty() {
             return;
         }
-        let pick = pool[(js_sys::Math::random() * pool.len() as f64) as usize % pool.len()];
+        // Any puzzle at all, never the same one twice in a row.
+        let last = run.with_untracked(|r| r.as_ref().map(|r| r.puzzle.id.clone()));
+        let pick = loop {
+            let p = &list[(js_sys::Math::random() * list.len() as f64) as usize % list.len()];
+            if list.len() == 1 || Some(&p.id) != last.as_ref() {
+                break p;
+            }
+        };
         token.update(|t| *t += 1);
         run.set(Run::new(pick));
         status.set(Status::Replying);
@@ -185,14 +172,13 @@ pub fn Puzzles() -> impl IntoView {
 
     Effect::new(move |_| {
         if matches!(all.get(), Some(Ok(_))) {
-            level.track();
-            theme.track();
             next();
         }
     });
 
     let finish = move |ok: bool| {
         status.set(Status::Solved);
+        set_timeout(|| sound::play("solved"), Duration::from_millis(180));
         if ok {
             solved.update(|s| *s += 1);
             streak.update(|s| *s += 1);
@@ -217,10 +203,12 @@ pub fn Puzzles() -> impl IntoView {
                 util::store_set("puz_streak", "0");
             }
             status.set(Status::Wrong);
+            sound::play("wrong");
             return;
         }
         if r.line[r.step].1 != m {
             // A different mate: accepted, and it ends the puzzle.
+            sound::play_move(pos, &m);
             let after_pos = pos.clone().play(m).ok();
             run.update(|r| {
                 if let (Some(r), Some(p)) = (r, after_pos) {
@@ -302,7 +290,7 @@ pub fn Puzzles() -> impl IntoView {
                     let more = run
                         .try_update(|r| {
                             r.as_mut().map(|r| {
-                                r.step += 1;
+                                r.step_forward();
                                 !r.done()
                             })
                         })
@@ -422,21 +410,6 @@ pub fn Puzzles() -> impl IntoView {
             <div class="pz-head">
                 <h1>"Puzzles"</h1>
                 <div class="muted small">{move || format!("Solved {} · Streak {}", solved.get(), streak.get())}</div>
-            </div>
-            <div class="toolbar">
-                <div class="chips">
-                    {LEVELS.iter().enumerate().map(|(i, (label, _, _))| view! {
-                        <button class="chip" class:active=move || level.get() == i on:click=move |_| {
-                            util::store_set("puz_level", &i.to_string());
-                            level.set(i);
-                        }>{*label}</button>
-                    }).collect_view()}
-                </div>
-                <select class="select" aria-label="Theme" on:change=move |ev| {
-                    theme.set(event_target_value(&ev).parse().unwrap_or(0));
-                }>
-                    {THEMES.iter().enumerate().map(|(i, (label, _))| view! { <option value=i.to_string()>{*label}</option> }).collect_view()}
-                </select>
             </div>
             {move || match all.get() {
                 None => view! { <div class="loading-page"><div class="spinner"></div><p class="muted">"Loading puzzles…"</p></div> }.into_any(),

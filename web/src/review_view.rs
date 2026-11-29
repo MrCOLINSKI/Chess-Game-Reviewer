@@ -284,6 +284,17 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let show_arrow = RwSignal::new(true);
 
     // Navigation shared by buttons, keyboard and clicks.
+    // Sound for the move now on the board (not on first render).
+    {
+        let game = game.clone();
+        Effect::new(move |prev: Option<usize>| {
+            let p = ply.get();
+            if prev.is_some_and(|q| q != p) && p > 0 {
+                crate::sound::play_move(&game.positions[p - 1], &game.moves[p - 1].mv);
+            }
+            p
+        });
+    }
     let goto = move |p: usize| ply.set(p.min(n));
     let step = move |d: isize| ply.update(|p| *p = p.saturating_add_signed(d).min(n));
     let flip = move || flipped.update(|f| *f = !*f);
