@@ -1,5 +1,5 @@
 //! Tactics trainer over the bundled Lichess puzzles (CC0): tap a piece, tap where it goes.
-use crate::board::{board_svg, BoardState};
+use crate::board::{board_svg, square_at, targets, BoardState};
 use crate::sound;
 use crate::util;
 use leptos::prelude::*;
@@ -10,7 +10,6 @@ use shakmaty::{Chess, Color, Move, Position};
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
-use wasm_bindgen::JsCast;
 
 /// Pause before the opponent's reply, so the solver sees their own move land.
 const REPLY_MS: u64 = 450;
@@ -192,7 +191,7 @@ pub fn Puzzles() -> impl IntoView {
     let try_move = move |from: u8, to: u8| {
         let Some(r) = run.get_untracked() else { return };
         let (pos, _) = r.current();
-        let Some(m) = move_between(&r.puzzle, r.step, pos, from, to) else {
+        let Some(m) = move_between(pos, from, to, r.line.get(r.step).map(|x| &x.1)) else {
             return;
         };
         selected.set(None);
@@ -312,16 +311,7 @@ pub fn Puzzles() -> impl IntoView {
             let Some(r) = r else { return String::new() };
             let (pos, last) = r.current();
             let sel = selected.get();
-            let targets: Vec<u8> = sel
-                .map(|from| {
-                    pos.legal_moves()
-                        .iter()
-                        .map(move_squares)
-                        .filter(|&(f, _)| f == from)
-                        .map(|(_, t)| t)
-                        .collect()
-                })
-                .unwrap_or_default();
+            let targets = sel.map(|f| targets(pos, f)).unwrap_or_default();
             board_svg(&BoardState {
                 pos,
                 flipped: r.solver == Color::Black,
@@ -336,26 +326,10 @@ pub fn Puzzles() -> impl IntoView {
     };
 
     let on_board_click = move |ev: leptos::ev::MouseEvent| {
-        let Some(el) = ev
-            .current_target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-        else {
-            return;
-        };
-        let rect = el.get_bounding_client_rect();
-        if rect.width() <= 0.0 {
-            return;
-        }
-        let cell = |v: f64, start: f64, size: f64| {
-            (((v - start) / size * 8.0).floor() as i32).clamp(0, 7) as u8
-        };
-        let (fx, fy) = (
-            cell(ev.client_x() as f64, rect.left(), rect.width()),
-            cell(ev.client_y() as f64, rect.top(), rect.height()),
-        );
         let black = run.with_untracked(|r| r.as_ref().is_some_and(|r| r.solver == Color::Black));
-        let (file, rank) = if black { (7 - fx, fy) } else { (fx, 7 - fy) };
-        on_square(rank * 8 + file);
+        if let Some(sq) = square_at(&ev, black) {
+            on_square(sq);
+        }
     };
 
     let message = move || {

@@ -45,6 +45,35 @@ fn piece_id(color: Color, role: Role) -> String {
     )
 }
 
+/// Squares the piece on `from` can move to.
+pub fn targets(pos: &Chess, from: u8) -> Vec<u8> {
+    pos.legal_moves()
+        .iter()
+        .map(review_core::pgn::move_squares)
+        .filter(|&(f, _)| f == from)
+        .map(|(_, t)| t)
+        .collect()
+}
+
+/// The square under a click on a board element.
+pub fn square_at(ev: &web_sys::MouseEvent, flipped: bool) -> Option<u8> {
+    use wasm_bindgen::JsCast;
+    let el: web_sys::Element = ev.current_target()?.dyn_into().ok()?;
+    let rect = el.get_bounding_client_rect();
+    if rect.width() <= 0.0 {
+        return None;
+    }
+    let cell = |v: i32, start: f64, size: f64| {
+        (((v as f64 - start) / size * 8.0).floor() as i32).clamp(0, 7) as u8
+    };
+    let (fx, fy) = (
+        cell(ev.client_x(), rect.left(), rect.width()),
+        cell(ev.client_y(), rect.top(), rect.height()),
+    );
+    let (file, rank) = if flipped { (7 - fx, fy) } else { (fx, 7 - fy) };
+    Some(rank * 8 + file)
+}
+
 pub fn board_svg(s: &BoardState) -> String {
     let mut o = String::with_capacity(8000);
     o.push_str(r#"<svg viewBox="0 0 320 320" xmlns="http://www.w3.org/2000/svg" class="board-svg" role="img" aria-label="Chess board">"#);

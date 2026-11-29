@@ -18,6 +18,8 @@ pub enum Route {
     },
     Pgn,
     Puzzles,
+    Openings,
+    Opening(usize),
 }
 
 impl Route {
@@ -56,6 +58,8 @@ impl Route {
             },
             ["pgn"] => Route::Pgn,
             ["puzzles"] => Route::Puzzles,
+            ["openings"] => Route::Openings,
+            ["openings", i] => i.parse().map(Route::Opening).unwrap_or(Route::Openings),
             _ => Route::Home,
         }
     }
@@ -77,6 +81,8 @@ impl Route {
             } => format!("#/r/{}/{year}/{month:02}/{}", enc(user), enc(id)),
             Route::Pgn => "#/pgn".into(),
             Route::Puzzles => "#/puzzles".into(),
+            Route::Openings => "#/openings".into(),
+            Route::Opening(i) => format!("#/openings/{i}"),
         }
     }
 }
@@ -160,6 +166,8 @@ pub fn App() -> impl IntoView {
             .into_any(),
         Route::Pgn => view! { <crate::review_view::PgnReview/> }.into_any(),
         Route::Puzzles => view! { <crate::puzzles::Puzzles/> }.into_any(),
+        Route::Openings => view! { <crate::openings::Openings/> }.into_any(),
+        Route::Opening(i) => view! { <crate::openings::Opening index=i/> }.into_any(),
     };
 
     view! {
@@ -167,11 +175,12 @@ pub fn App() -> impl IntoView {
         <header class="topbar">
             <a class="brand" href="#/">
                 <span class="brand-mark" aria-hidden="true">"♞"</span>
-                <span>"Hindsight"</span>
+                <span class="brand-name">"Hindsight"</span>
             </a>
             <nav class="topbar-nav">
-                <a href="#/" class:active=move || route.get() != Route::Puzzles>"Review"</a>
+                <a href="#/" class:active=move || !matches!(route.get(), Route::Puzzles | Route::Openings | Route::Opening(_))>"Review"</a>
                 <a href="#/puzzles" class:active=move || route.get() == Route::Puzzles>"Puzzles"</a>
+                <a href="#/openings" class:active=move || matches!(route.get(), Route::Openings | Route::Opening(_))>"Openings"</a>
                 <button class="sound-btn" on:click=toggle_sound
                     aria-label=move || if muted.get() { "Turn sound on" } else { "Turn sound off" }
                     title=move || if muted.get() { "Sound off" } else { "Sound on" }
@@ -180,7 +189,7 @@ pub fn App() -> impl IntoView {
         </header>
         <main class="page">{page}</main>
         <footer class="footer">
-            "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com public API. Puzzles from the Lichess puzzle database (CC0). Pieces by Cburnett (CC BY-SA 3.0). Not affiliated with chess.com."
+            "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com public API. Puzzles and openings from Lichess open data (CC0). Pieces by Cburnett (CC BY-SA 3.0). Not affiliated with chess.com."
         </footer>
     }
 }

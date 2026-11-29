@@ -77,10 +77,9 @@ pub fn accepts(p: &Puzzle, ply: usize, pos: &Chess, played: &Move) -> bool {
             .is_ok_and(|after| after.is_checkmate())
 }
 
-/// The legal move from `from` to `to`; a promotion takes the piece the
-/// solution uses, else a queen.
-pub fn move_between(p: &Puzzle, ply: usize, pos: &Chess, from: u8, to: u8) -> Option<Move> {
-    let expected = p.moves.get(ply).and_then(|u| uci_to_move(pos, u));
+/// The legal move from `from` to `to`; a promotion takes the piece `expected`
+/// uses when it matches, else a queen.
+pub fn move_between(pos: &Chess, from: u8, to: u8, expected: Option<&Move>) -> Option<Move> {
     let cands: Vec<Move> = pos
         .legal_moves()
         .into_iter()
@@ -88,13 +87,14 @@ pub fn move_between(p: &Puzzle, ply: usize, pos: &Chess, from: u8, to: u8) -> Op
         .collect();
     expected
         .filter(|e| cands.contains(e))
+        .copied()
         .or_else(|| {
             cands
                 .iter()
                 .find(|m| m.promotion() == Some(shakmaty::Role::Queen))
-                .cloned()
+                .copied()
         })
-        .or_else(|| cands.first().cloned())
+        .or_else(|| cands.first().copied())
 }
 
 #[cfg(test)]
@@ -114,9 +114,9 @@ mod tests {
         assert!(line[3].0.is_checkmate());
         // ply 1 is the solver's first move, from the position after the opponent's e1e7
         let pos = &line[0].0;
-        let m = move_between(p, 1, pos, 58, 2).unwrap(); // c8 -> c1
+        let m = move_between(pos, 58, 2, None).unwrap(); // c8 -> c1
         assert!(accepts(p, 1, pos, &m));
-        let wrong = move_between(p, 1, pos, 55, 63).unwrap(); // Kh8: legal, not the mate
+        let wrong = move_between(pos, 55, 63, None).unwrap(); // Kh8: legal, not the mate
         assert!(!accepts(p, 1, pos, &wrong));
     }
 

@@ -1,6 +1,6 @@
 //! Opening book built from the lichess `chess-openings` dataset (CC0).
 use crate::pgn::{replay, san_tokens};
-use shakmaty::{zobrist::Zobrist64, CastlingMode, Chess, EnPassantMode, Position};
+use shakmaty::{zobrist::Zobrist64, CastlingMode, Chess, Color, EnPassantMode, Position};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -84,6 +84,61 @@ impl Book {
     }
 }
 
+/// One named line of the book, for the openings trainer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    pub eco: String,
+    pub name: String,
+    /// SAN moves from the start position.
+    pub moves: Vec<String>,
+}
+
+impl Line {
+    /// "Sicilian Defense" for "Sicilian Defense: Najdorf Variation".
+    pub fn family(&self) -> &str {
+        self.name.split(':').next().unwrap_or(&self.name).trim()
+    }
+    /// The part after the family, if any.
+    pub fn variation(&self) -> Option<&str> {
+        self.name.split_once(':').map(|(_, v)| v.trim())
+    }
+    pub fn is_gambit(&self) -> bool {
+        self.name.contains("Gambit")
+    }
+    /// The side the line is named for: defences and countergambits are Black's.
+    pub fn side(&self) -> Color {
+        let n = &self.name;
+        if n.contains("Defense") || n.contains("Defence") || n.contains("Countergambit") {
+            Color::Black
+        } else {
+            Color::White
+        }
+    }
+    /// Start position plus the position after each move, and the moves.
+    pub fn play(&self) -> (Vec<Chess>, Vec<shakmaty::Move>) {
+        replay(Chess::default(), CastlingMode::Standard, &self.moves)
+            .map(|(p, m)| (p, m.into_iter().map(|m| m.mv).collect()))
+            .unwrap_or_else(|_| (vec![Chess::default()], Vec::new()))
+    }
+}
+
+/// Every line of the book, in ECO order (the index is stable for a given dataset).
+pub fn lines() -> &'static [Line] {
+    static LINES: OnceLock<Vec<Line>> = OnceLock::new();
+    LINES.get_or_init(|| {
+        DATA.lines()
+            .filter_map(|l| {
+                let mut p = l.splitn(3, '\t');
+                Some(Line {
+                    eco: p.next()?.into(),
+                    name: p.next()?.into(),
+                    moves: san_tokens(p.next()?),
+                })
+            })
+            .collect()
+    })
+}
+
 /// Opening name from a chess.com `ECOUrl` header, e.g.
 /// ".../openings/Philidor-Defense-3...Bg4" -> "Philidor Defense".
 pub fn name_from_eco_url(url: &str) -> Option<String> {
@@ -98,6 +153,24 @@ pub fn name_from_eco_url(url: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_line_plays() {
+        let all = super::lines();
+        assert!(all.len() > 3000);
+        for l in all {
+            assert_eq!(l.play().1.len(), l.moves.len(), "{}", l.name);
+        }
+        let najdorf = all
+            .iter()
+            .find(|l| l.name == "Sicilian Defense: Najdorf Variation")
+            .unwrap();
+        assert_eq!(najdorf.family(), "Sicilian Defense");
+        assert_eq!(najdorf.side(), shakmaty::Color::Black);
+        assert!(all
+            .iter()
+            .any(|l| l.is_gambit() && l.side() == shakmaty::Color::White));
+    }
+
     use super::*;
     use crate::pgn::parse;
 
