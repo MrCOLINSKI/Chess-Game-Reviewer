@@ -1,10 +1,5 @@
-# Netlify builds the Rust/WASM app with Trunk and serves web/dist.
+# Netlify builds the Rust/WASM app with Trunk (see build.sh) and serves web/dist.
 # web/_headers (copied into dist) sets cache lifetimes.
 [build]
   publish = "web/dist"
-  command = """
-    curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --target wasm32-unknown-unknown && \
-    . "$HOME/.cargo/env" && \
-    curl -sSL https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C "$HOME/.cargo/bin" && \
-    cd web && trunk build --release
-  """
+  command = "bash build.sh"

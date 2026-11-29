@@ -33,14 +33,14 @@ cd web && trunk build          # output: web/dist
 
 Dev server: `cd web && trunk serve`, or `python3 e2e/serve.py 8080` to serve a release build.
 
-## Deploy to Netlify
+## Deploy
 
-**From GitHub (recommended):** Netlify → *Add new site* → *Import an existing project* → GitHub →
-pick this repo and branch → *Deploy*. Build settings come from `netlify.toml` (installs Rust,
-downloads Trunk, runs `trunk build`); the first build takes a few minutes.
+`build.sh` installs Rust and Trunk, then builds into `web/dist`. The first build takes a few minutes.
 
-**Manual:** build locally, then drag `web/dist` onto Netlify's deploy page
-(or `netlify deploy --prod --dir web/dist`).
+**Cloudflare Pages:** *Connect to Git* → this repo, branch `main`, framework preset *None*,
+build command `bash build.sh`, build output directory `web/dist`.
+
+**Netlify:** import the repo; `netlify.toml` already points at `build.sh`.
 
 `web/_headers` (copied into `dist`) sets long cache lifetimes for the engine and assets.
 
