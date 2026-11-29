@@ -8,9 +8,11 @@ accuracy per player, eval bar + graph, best-move arrows, opening name. Paste-a-P
 (CC0), ~460 per 100 rating points from 700 to 2500, served in random order, with hints, solutions,
 and a solved count and streak kept in the browser. `tools/pick_puzzles.py` regenerates the set.
 
-**Openings** (`#/openings`): all 3,865 named lines of the Lichess `chess-openings` set (CC0), including
+**Openings** (`#/openings`): "Start here" classics and famous gambits with short notes and board previews,
+then all 3,865 named lines of the Lichess `chess-openings` set (CC0), including
 1,284 gambits, grouped into 149 families. Search by name, ECO code or moves; step through any line, see
-the line it grows out of and the lines it continues into, practise it as either side against the book, then play on from the
+the line it grows out of and the lines it continues into, practise it as either side against the book (a clean run marks it learned; progress shows per
+family), drill random lines, then play on from the
 end of the line against Stockfish limited to ~1350–2500 Elo (`UCI_LimitStrength`).
 
 **Sound:** move, capture, castle, check, promotion, wrong-move and solved sounds are synthesized with

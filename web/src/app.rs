@@ -19,7 +19,8 @@ pub enum Route {
     Pgn,
     Puzzles,
     Openings,
-    Opening(usize),
+    /// A book line; `true` starts practising it right away.
+    Opening(usize, bool),
 }
 
 impl Route {
@@ -59,7 +60,14 @@ impl Route {
             ["pgn"] => Route::Pgn,
             ["puzzles"] => Route::Puzzles,
             ["openings"] => Route::Openings,
-            ["openings", i] => i.parse().map(Route::Opening).unwrap_or(Route::Openings),
+            ["openings", i] => i
+                .parse()
+                .map(|i| Route::Opening(i, false))
+                .unwrap_or(Route::Openings),
+            ["openings", i, "practice"] => i
+                .parse()
+                .map(|i| Route::Opening(i, true))
+                .unwrap_or(Route::Openings),
             _ => Route::Home,
         }
     }
@@ -82,7 +90,8 @@ impl Route {
             Route::Pgn => "#/pgn".into(),
             Route::Puzzles => "#/puzzles".into(),
             Route::Openings => "#/openings".into(),
-            Route::Opening(i) => format!("#/openings/{i}"),
+            Route::Opening(i, false) => format!("#/openings/{i}"),
+            Route::Opening(i, true) => format!("#/openings/{i}/practice"),
         }
     }
 }
@@ -167,7 +176,7 @@ pub fn App() -> impl IntoView {
         Route::Pgn => view! { <crate::review_view::PgnReview/> }.into_any(),
         Route::Puzzles => view! { <crate::puzzles::Puzzles/> }.into_any(),
         Route::Openings => view! { <crate::openings::Openings/> }.into_any(),
-        Route::Opening(i) => view! { <crate::openings::Opening index=i/> }.into_any(),
+        Route::Opening(i, p) => view! { <crate::openings::Opening index=i practice=p/> }.into_any(),
     };
 
     view! {
@@ -178,9 +187,9 @@ pub fn App() -> impl IntoView {
                 <span class="brand-name">"Hindsight"</span>
             </a>
             <nav class="topbar-nav">
-                <a href="#/" class:active=move || !matches!(route.get(), Route::Puzzles | Route::Openings | Route::Opening(_))>"Review"</a>
+                <a href="#/" class:active=move || !matches!(route.get(), Route::Puzzles | Route::Openings | Route::Opening(..))>"Review"</a>
                 <a href="#/puzzles" class:active=move || route.get() == Route::Puzzles>"Puzzles"</a>
-                <a href="#/openings" class:active=move || matches!(route.get(), Route::Openings | Route::Opening(_))>"Openings"</a>
+                <a href="#/openings" class:active=move || matches!(route.get(), Route::Openings | Route::Opening(..))>"Openings"</a>
                 <button class="sound-btn" on:click=toggle_sound
                     aria-label=move || if muted.get() { "Turn sound on" } else { "Turn sound off" }
                     title=move || if muted.get() { "Sound off" } else { "Sound on" }

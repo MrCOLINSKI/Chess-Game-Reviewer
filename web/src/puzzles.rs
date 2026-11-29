@@ -100,8 +100,8 @@ pub fn Puzzles() -> impl IntoView {
     let run = RwSignal::new(None::<Run>);
     let status = RwSignal::new(Status::YourMove);
     let selected = RwSignal::new(None::<u8>);
-    // Slide only the render right after a move, not when a piece is picked up.
-    let fresh = RwSignal::new(false);
+    // Last (puzzle, moves on board) drawn: a piece slides only on the first draw after a move.
+    let drawn = StoredValue::new((String::new(), usize::MAX));
     let failed = RwSignal::new(false);
     let solved = RwSignal::new(stat("puz_solved"));
     let streak = RwSignal::new(stat("puz_streak"));
@@ -135,7 +135,6 @@ pub fn Puzzles() -> impl IntoView {
                 r.step_forward();
             }
         });
-        fresh.set(true);
     };
 
     let next = move || {
@@ -158,7 +157,6 @@ pub fn Puzzles() -> impl IntoView {
         status.set(Status::Replying);
         selected.set(None);
         failed.set(false);
-        fresh.set(false);
         // Show the position, then the opponent's move that sets up the puzzle.
         after(
             600,
@@ -214,7 +212,6 @@ pub fn Puzzles() -> impl IntoView {
                     r.alt = Some((p, m));
                 }
             });
-            fresh.set(true);
             finish(!failed.get_untracked());
             return;
         }
@@ -254,7 +251,6 @@ pub fn Puzzles() -> impl IntoView {
             }
             None => {}
         }
-        fresh.set(false);
     };
 
     let hint = move || {
@@ -265,7 +261,6 @@ pub fn Puzzles() -> impl IntoView {
         failed.set(true);
         selected.set(Some(move_squares(&r.line[r.step].1).0));
         status.set(Status::YourMove);
-        fresh.set(false);
     };
 
     let reveal = move || {
@@ -279,7 +274,7 @@ pub fn Puzzles() -> impl IntoView {
         status.set(Status::Revealed);
         streak.set(0);
         util::store_set("puz_streak", "0");
-        fn play_rest(run: RwSignal<Option<Run>>, fresh: RwSignal<bool>, token: RwSignal<u32>) {
+        fn play_rest(run: RwSignal<Option<Run>>, token: RwSignal<u32>) {
             let t = token.get_untracked();
             set_timeout(
                 move || {
@@ -295,21 +290,24 @@ pub fn Puzzles() -> impl IntoView {
                         })
                         .flatten()
                         .unwrap_or(false);
-                    fresh.set(true);
                     if more {
-                        play_rest(run, fresh, token);
+                        play_rest(run, token);
                     }
                 },
                 Duration::from_millis(550),
             );
         }
-        play_rest(run, fresh, token);
+        play_rest(run, token);
     };
 
     let board = move || {
         run.with(|r| {
             let Some(r) = r else { return String::new() };
             let (pos, last) = r.current();
+            // Moves on the board, counting a different mate as one more.
+            let key = (r.puzzle.id.clone(), r.step + usize::from(r.alt.is_some()));
+            let slide = drawn.with_value(|(id, n)| *id == key.0 && n.wrapping_add(1) == key.1);
+            drawn.set_value(key);
             let sel = selected.get();
             let targets = sel.map(|f| targets(pos, f)).unwrap_or_default();
             board_svg(&BoardState {
@@ -318,7 +316,7 @@ pub fn Puzzles() -> impl IntoView {
                 last: last.map(move_squares),
                 badge: None,
                 arrow: None,
-                slide: fresh.get(),
+                slide,
                 selected: sel,
                 targets: &targets,
             })

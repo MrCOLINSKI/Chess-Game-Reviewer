@@ -105,10 +105,31 @@ impl Line {
     pub fn is_gambit(&self) -> bool {
         self.name.contains("Gambit")
     }
-    /// The side the line is named for: defences and countergambits are Black's.
+    /// The side the line is named for, judged from the most specific part of the name:
+    /// defences and counterattacks are Black's; an attack or gambit belongs to whoever
+    /// played the line's last move; otherwise the family decides.
     pub fn side(&self) -> Color {
-        let n = &self.name;
-        if n.contains("Defense") || n.contains("Defence") || n.contains("Countergambit") {
+        let black_word = |s: &str| {
+            [
+                "Defense",
+                "Defence",
+                "Countergambit",
+                "Counterattack",
+                "Counter-Gambit",
+            ]
+            .iter()
+            .any(|w| s.contains(w))
+        };
+        let last = self.name.rsplit([':', ',']).next().unwrap_or(&self.name);
+        if black_word(last) {
+            Color::Black
+        } else if last.contains("Attack") || last.contains("Gambit") {
+            if self.moves.len() % 2 == 1 {
+                Color::White
+            } else {
+                Color::Black
+            }
+        } else if black_word(self.family()) {
             Color::Black
         } else {
             Color::White

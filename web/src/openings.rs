@@ -16,6 +16,145 @@ use wasm_bindgen::JsCast;
 const PAGE: usize = 60;
 /// Pause before the trainer plays the other side's move.
 const REPLY_MS: u64 = 450;
+/// Pause between moves when the line plays itself.
+const AUTOPLAY_MS: u64 = 900;
+
+/// Hand-picked starting points: book name and what the line is about.
+const CLASSICS: [(&str, &str); 12] = [
+    (
+        "Italian Game",
+        "Develop fast and aim the bishop at f7. The classic first opening.",
+    ),
+    (
+        "Ruy Lopez",
+        "Pressure the knight that guards e5. Centuries of top-level theory.",
+    ),
+    (
+        "Sicilian Defense",
+        "Black\u{2019}s sharpest answer to 1. e4: unbalanced, and played to win.",
+    ),
+    (
+        "French Defense",
+        "A solid pawn chain; Black hits back at White\u{2019}s centre with ...c5.",
+    ),
+    (
+        "Caro-Kann Defense",
+        "Like the French, but the light-squared bishop gets out. Rock solid.",
+    ),
+    (
+        "Queen's Gambit",
+        "Offer the c-pawn to win the centre. Black can\u{2019}t really keep it.",
+    ),
+    (
+        "Queen's Pawn Game: London System",
+        "The same setup almost every game: d4, Bf4, e3, c3. Easy to learn.",
+    ),
+    (
+        "King's Indian Defense",
+        "Let White build a big centre, then strike back on the kingside.",
+    ),
+    (
+        "Scandinavian Defense",
+        "Challenge e4 at once; Black\u{2019}s queen comes out early.",
+    ),
+    (
+        "English Opening",
+        "Start with the c-pawn and fight for d5 from the side.",
+    ),
+    (
+        "Slav Defense",
+        "Black props up d5 with ...c6 and keeps the light-squared bishop free.",
+    ),
+    (
+        "Scotch Game",
+        "Open the centre at once with 3. d4: clear, active piece play.",
+    ),
+];
+const GAMBITS: [(&str, &str); 12] = [
+    (
+        "King's Gambit",
+        "Give a pawn on move two to tear open the f-file. Romantic chess.",
+    ),
+    (
+        "Italian Game: Evans Gambit",
+        "A pawn for time and a big centre. Kasparov used it to beat Anand in 1995.",
+    ),
+    (
+        "Italian Game: Two Knights Defense, Fried Liver Attack",
+        "Sacrifice the knight on f7 and drag Black\u{2019}s king into the open.",
+    ),
+    (
+        "Italian Game: Two Knights Defense, Traxler Counterattack",
+        "Black ignores the threat to f7 and goes straight for f2.",
+    ),
+    (
+        "Sicilian Defense: Smith-Morra Gambit",
+        "A pawn against the Sicilian for fast development and open lines.",
+    ),
+    (
+        "Danish Gambit",
+        "Up to two pawns for two bishops raking the board.",
+    ),
+    (
+        "Blackmar-Diemer Gambit",
+        "White gives the e-pawn against 1...d5 for an attack.",
+    ),
+    (
+        "Benko Gambit",
+        "Black gives a queenside pawn for lasting pressure on the a- and b-files.",
+    ),
+    (
+        "Queen's Gambit Declined: Albin Countergambit",
+        "Black answers the Queen\u{2019}s Gambit with ...e5 and a pawn wedge on d4.",
+    ),
+    (
+        "Englund Gambit",
+        "A cheeky reply to 1. d4 with traps for the unwary.",
+    ),
+    (
+        "Latvian Gambit",
+        "Black\u{2019}s wildest answer to 2. Nf3: risky and full of traps.",
+    ),
+    (
+        "Elephant Gambit",
+        "Black hits back in the centre with ...d5 on move two.",
+    ),
+];
+
+fn find(name: &str) -> Option<usize> {
+    lines().iter().position(|l| l.name == name)
+}
+
+/// Short description for a featured line.
+fn blurb(name: &str) -> Option<&'static str> {
+    CLASSICS
+        .iter()
+        .chain(GAMBITS.iter())
+        .find(|(n, _)| *n == name)
+        .map(|(_, b)| *b)
+}
+
+/// Lines practised start to finish without a mistake (indices into `lines()`).
+fn learned() -> std::collections::HashSet<usize> {
+    crate::util::store_get("op_learned")
+        .map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect())
+        .unwrap_or_default()
+}
+
+fn mark_learned(i: usize) {
+    let mut all: Vec<usize> = learned().into_iter().collect();
+    if !all.contains(&i) {
+        all.push(i);
+        all.sort_unstable();
+        crate::util::store_set(
+            "op_learned",
+            &all.iter()
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>()
+                .join(","),
+        );
+    }
+}
 
 /// "1. e4 c5 2. Nf3" from SAN moves.
 fn numbered(moves: &[String]) -> String {
@@ -33,7 +172,7 @@ fn numbered(moves: &[String]) -> String {
         .join(" ")
 }
 
-/// Index of every line, grouped by family in book order.
+/// Index of every line, grouped by family, biggest families first.
 fn families() -> Vec<(&'static str, Vec<usize>)> {
     let mut out: Vec<(&'static str, Vec<usize>)> = Vec::new();
     for (i, l) in lines().iter().enumerate() {
@@ -46,13 +185,29 @@ fn families() -> Vec<(&'static str, Vec<usize>)> {
     out
 }
 
-fn line_row(i: usize) -> impl IntoView {
+/// Small static board showing where a line ends.
+fn thumb(l: &Line) -> String {
+    let (ps, ms) = l.play();
+    board_svg(&BoardState {
+        pos: ps.last().unwrap_or(&ps[0]),
+        flipped: l.side() == Color::Black,
+        last: ms.last().map(move_squares),
+        badge: None,
+        arrow: None,
+        slide: false,
+        selected: None,
+        targets: &[],
+    })
+}
+
+fn line_row(i: usize, done: bool) -> impl IntoView {
     let l = &lines()[i];
     let preview =
         numbered(&l.moves[..l.moves.len().min(10)]) + if l.moves.len() > 10 { " …" } else { "" };
     view! {
-        <button class="op-row" on:click=move |_| go(Route::Opening(i))>
+        <button class="op-row" on:click=move |_| go(Route::Opening(i, false))>
             <span class="op-name">
+                {done.then(|| view! { <span class="op-check" title="Learned">"✓"</span> })}
                 <b>{l.family().to_string()}</b>
                 {l.variation().map(|v| format!(": {v}"))}
             </span>
@@ -60,6 +215,29 @@ fn line_row(i: usize) -> impl IntoView {
             <span class="op-eco">{l.eco.clone()}</span>
         </button>
     }
+}
+
+fn featured(
+    list: &'static [(&'static str, &'static str)],
+    done: &std::collections::HashSet<usize>,
+) -> impl IntoView {
+    list.iter()
+        .filter_map(|(name, text)| {
+            let i = find(name)?;
+            let l = &lines()[i];
+            let is_done = done.contains(&i);
+            Some(view! {
+                <button class="op-feat" on:click=move |_| go(Route::Opening(i, false))>
+                    <div class="op-thumb" inner_html=thumb(l)></div>
+                    <div class="op-feat-text">
+                        <span class="op-card-name">{is_done.then(|| view! { <span class="op-check">"✓"</span> })}{l.variation().unwrap_or(l.family()).to_string()}</span>
+                        <span class="op-moves">{numbered(&l.moves)}</span>
+                        <span class="op-blurb">{*text}</span>
+                    </div>
+                </button>
+            })
+        })
+        .collect_view()
 }
 
 #[component]
@@ -70,7 +248,9 @@ pub fn Openings() -> impl IntoView {
     let visible = RwSignal::new(PAGE);
     let fams = families();
     let total = lines().len();
-    let gambit_count = lines().iter().filter(|l| l.is_gambit()).count();
+    let done = learned();
+    let done_count = done.len();
+    let done = StoredValue::new(done);
     Effect::new(move |_| {
         query.track();
         gambits.track();
@@ -78,29 +258,53 @@ pub fn Openings() -> impl IntoView {
         visible.set(PAGE);
     });
 
+    // Practise a random line: from the open family, the gambits, or everything.
+    let drill = move || {
+        let fam = family.get_untracked();
+        let g = gambits.get_untracked();
+        let pool: Vec<usize> = lines()
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| fam.is_none_or(|f| l.family() == f) && (!g || l.is_gambit()))
+            .filter(|(_, l)| l.moves.len() >= 4)
+            .map(|(i, _)| i)
+            .collect();
+        if !pool.is_empty() {
+            let i = pool[(js_sys::Math::random() * pool.len() as f64) as usize % pool.len()];
+            crate::util::session_set("op_side", "");
+            go(Route::Opening(i, true));
+        }
+    };
+
     let body = move || {
         let q = query.get().trim().to_lowercase();
         let g = gambits.get();
         if q.is_empty() && !g && family.get().is_none() {
-            // Family cards.
-            return view! {
+            return done.with_value(|d| view! {
+                <h3 class="op-section">"Start here"</h3>
+                <div class="op-feats">{featured(&CLASSICS, d)}</div>
+                <h3 class="op-section">"Famous gambits"</h3>
+                <div class="op-feats">{featured(&GAMBITS, d)}</div>
+                <h3 class="op-section">"Every opening"</h3>
                 <div class="op-grid">
                     {fams.iter().map(|(f, idx)| {
                         let f = *f;
                         // The family's main line: its shortest.
                         let main = idx.iter().map(|&i| &lines()[i]).min_by_key(|l| l.moves.len()).unwrap();
                         let n = idx.len();
+                        let got = idx.iter().filter(|i| d.contains(i)).count();
                         view! {
                             <button class="op-card" on:click=move |_| family.set(Some(f))>
                                 <span class="op-card-name">{f}</span>
                                 <span class="op-moves">{numbered(&main.moves[..main.moves.len().min(6)])}</span>
-                                <span class="muted small">{format!("{n} line{}", if n == 1 { "" } else { "s" })}</span>
+                                <span class="muted small">{if got > 0 { format!("{got} of {n} learned") } else { format!("{n} line{}", if n == 1 { "" } else { "s" }) }}</span>
+                                <span class="op-bar"><span style=format!("width:{}%", got * 100 / n.max(1))></span></span>
                             </button>
                         }
                     }).collect_view()}
                 </div>
             }
-            .into_any();
+            .into_any());
         }
         let fam = family.get();
         let mut hits: Vec<usize> = lines()
@@ -125,7 +329,7 @@ pub fn Openings() -> impl IntoView {
             {if hits.is_empty() {
                 view! { <div class="empty"><p>"No openings match. Try another name, an ECO code like B90, or moves like “1. e4 c5”."</p></div> }.into_any()
             } else {
-                view! { <div class="list">{hits.iter().take(limit).map(|&i| line_row(i)).collect_view()}</div> }.into_any()
+                done.with_value(|d| view! { <div class="list">{hits.iter().take(limit).map(|&i| line_row(i, d.contains(&i))).collect_view()}</div> }.into_any())
             }}
             {(more > 0).then(|| view! {
                 <button class="btn more" on:click=move |_| visible.update(|v| *v += PAGE)>{format!("Show {} more", more.min(PAGE))}</button>
@@ -138,7 +342,7 @@ pub fn Openings() -> impl IntoView {
         <section class="openings">
             <div class="pz-head">
                 <h1>"Openings"</h1>
-                <div class="muted small">{format!("{total} lines · {gambit_count} gambits")}</div>
+                <div class="muted small">{format!("{done_count} of {total} lines learned")}</div>
             </div>
             <div class="search">
                 <span class="search-icon" aria-hidden="true">"⌕"</span>
@@ -150,9 +354,12 @@ pub fn Openings() -> impl IntoView {
                     <button class="chip" class:active=move || !gambits.get() on:click=move |_| gambits.set(false)>"All openings"</button>
                     <button class="chip" class:active=move || gambits.get() on:click=move |_| gambits.set(true)>"Gambits"</button>
                 </div>
-                {move || family.get().map(|f| view! {
-                    <button class="btn ghost" on:click=move |_| family.set(None)>{format!("← All families · {f}")}</button>
-                })}
+                <div class="row">
+                    {move || family.get().map(|f| view! {
+                        <button class="btn ghost" on:click=move |_| family.set(None)>{format!("← {f}")}</button>
+                    })}
+                    <button class="btn primary" on:click=move |_| drill()>"Practise a random line"</button>
+                </div>
             </div>
             {body}
         </section>
@@ -179,7 +386,7 @@ fn turn_at(ply: usize) -> Color {
 }
 
 #[component]
-pub fn Opening(index: usize) -> impl IntoView {
+pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let Some(line) = lines().get(index) else {
         return view! {
             <div class="empty"><p>"That opening doesn\u{2019}t exist."</p>
@@ -196,10 +403,18 @@ pub fn Opening(index: usize) -> impl IntoView {
     let len = move || moves.with(Vec::len);
     let ply = RwSignal::new(n);
     let mode = RwSignal::new(Mode::Watch);
-    let side = RwSignal::new(line.side());
-    let flipped = RwSignal::new(line.side() == Color::Black);
+    // "Next line" keeps the colour being practised; otherwise the line's own side.
+    let carried = practice
+        .then(|| crate::util::session_get("op_side"))
+        .flatten()
+        .filter(|c| !c.is_empty())
+        .map(|c| if c == "b" { Color::Black } else { Color::White });
+    let start_side = carried.unwrap_or(line.side());
+    let side = RwSignal::new(start_side);
+    let flipped = RwSignal::new(start_side == Color::Black);
     let selected = RwSignal::new(None::<u8>);
-    let fresh = RwSignal::new(false);
+    // Last ply drawn: a piece slides only on the first draw after a one-move step.
+    let drawn = StoredValue::new(usize::MAX);
     let note = RwSignal::new(None::<String>);
     let elo = RwSignal::new(
         crate::util::store_get("bot_elo")
@@ -208,6 +423,9 @@ pub fn Opening(index: usize) -> impl IntoView {
             .unwrap_or(1600u32),
     );
     let token = RwSignal::new(0u32);
+    let mistakes = RwSignal::new(0u32);
+    let is_learned = RwSignal::new(learned().contains(&index));
+    let autoplay = RwSignal::new(false);
 
     // Sound for the move that just landed when stepping forward or back.
     Effect::new(move |prev: Option<usize>| {
@@ -222,7 +440,6 @@ pub fn Opening(index: usize) -> impl IntoView {
 
     let goto = move |p: usize| {
         let p = p.min(len());
-        fresh.set(p == ply.get_untracked() + 1);
         ply.set(p);
     };
     let step = move |d: isize| goto(ply.get_untracked().saturating_add_signed(d));
@@ -235,23 +452,36 @@ pub fn Opening(index: usize) -> impl IntoView {
         sans.update(|v| v.truncate(n));
         selected.set(None);
         note.set(None);
-        fresh.set(false);
+        autoplay.set(false);
     };
 
     // Practice: play the other side's moves until it's the player's turn.
     let auto = move || {
+        #[allow(clippy::too_many_arguments)]
         fn reply(
             ply: RwSignal<usize>,
-            fresh: RwSignal<bool>,
             side: RwSignal<Color>,
             token: RwSignal<u32>,
             note: RwSignal<Option<String>>,
             n: usize,
+            mistakes: RwSignal<u32>,
+            is_learned: RwSignal<bool>,
+            index: usize,
         ) {
             let t = token.get_untracked();
             let p = ply.get_untracked();
             if p >= n {
-                note.set(Some("You know this line!".into()));
+                let m = mistakes.get_untracked();
+                if m == 0 {
+                    mark_learned(index);
+                    is_learned.set(true);
+                    note.set(Some("You know this line! Marked as learned.".into()));
+                } else {
+                    note.set(Some(format!(
+                        "Line done with {m} mistake{}. Do it once without mistakes to mark it learned.",
+                        if m == 1 { "" } else { "s" }
+                    )));
+                }
                 set_timeout(|| sound::play("solved"), Duration::from_millis(180));
                 return;
             }
@@ -261,19 +491,19 @@ pub fn Opening(index: usize) -> impl IntoView {
             set_timeout(
                 move || {
                     if token.try_get_untracked() == Some(t) {
-                        fresh.set(true);
                         ply.set(p + 1);
-                        reply(ply, fresh, side, token, note, n);
+                        reply(ply, side, token, note, n, mistakes, is_learned, index);
                     }
                 },
                 Duration::from_millis(REPLY_MS),
             );
         }
-        reply(ply, fresh, side, token, note, n);
+        reply(ply, side, token, note, n, mistakes, is_learned, index);
     };
 
     let start_practice = move || {
         reset_line();
+        mistakes.set(0);
         mode.set(Mode::Practice);
         flipped.set(side.get_untracked() == Color::Black);
         ply.set(0);
@@ -295,7 +525,6 @@ pub fn Opening(index: usize) -> impl IntoView {
         positions.update(|v| v.push(next));
         moves.update(|v| v.push(m));
         sans.update(|v| v.push(san));
-        fresh.set(true);
         ply.set(len());
     };
 
@@ -398,10 +627,10 @@ pub fn Opening(index: usize) -> impl IntoView {
                     }
                 } else if Some(mv) == expected {
                     note.set(None);
-                    fresh.set(true);
                     ply.set(p + 1);
                     auto();
                 } else {
+                    mistakes.update(|m| *m += 1);
                     note.set(Some("Not the book move. Try again.".into()));
                     sound::play("wrong");
                 }
@@ -420,6 +649,8 @@ pub fn Opening(index: usize) -> impl IntoView {
 
     let board_html = move || {
         let p = ply.get();
+        let slide = drawn.get_value().wrapping_add(1) == p;
+        drawn.set_value(p);
         positions.with(|ps| {
             let pos: &Chess = &ps[p];
             let sel = selected.get();
@@ -429,8 +660,10 @@ pub fn Opening(index: usize) -> impl IntoView {
                 flipped: flipped.get(),
                 last: (p > 0).then(|| moves.with(|ms| move_squares(&ms[p - 1]))),
                 badge: None,
-                arrow: None,
-                slide: fresh.get(),
+                // Watching: show where the next book move goes.
+                arrow: (mode.get() == Mode::Watch && p < len())
+                    .then(|| moves.with(|ms| move_squares(&ms[p]))),
+                slide,
                 selected: sel,
                 targets: &tg,
             })
@@ -483,13 +716,53 @@ pub fn Opening(index: usize) -> impl IntoView {
     };
 
     // Longer lines that continue this one (next steps in the tree).
-    let next_lines: Vec<usize> = lines()
+    let mut next_lines: Vec<usize> = lines()
         .iter()
         .enumerate()
         .filter(|(_, l)| l.moves.len() > n && l.moves.starts_with(&line.moves))
         .map(|(i, _)| i)
-        .take(12)
         .collect();
+    // Direct continuations first.
+    next_lines.sort_by_key(|&i| lines()[i].moves.len());
+    next_lines.truncate(12);
+    let next_practice = next_lines.first().copied();
+
+    // Watch mode: play the line by itself, one move at a time.
+    let play_through = move || {
+        if autoplay.get_untracked() {
+            autoplay.set(false);
+            return;
+        }
+        if ply.get_untracked() >= len() {
+            goto(0);
+        }
+        autoplay.set(true);
+        fn tick(autoplay: RwSignal<bool>, ply: RwSignal<usize>, end: usize) {
+            set_timeout(
+                move || {
+                    if autoplay.try_get_untracked() != Some(true) {
+                        return;
+                    }
+                    let p = ply.get_untracked() + 1;
+                    if p > end {
+                        autoplay.set(false);
+                        return;
+                    }
+                    ply.set(p);
+                    if p == end {
+                        autoplay.set(false);
+                    } else {
+                        tick(autoplay, ply, end);
+                    }
+                },
+                Duration::from_millis(AUTOPLAY_MS),
+            );
+        }
+        tick(autoplay, ply, len());
+    };
+    if practice {
+        start_practice();
+    }
     // The line this one grows out of.
     let parent = lines()
         .iter()
@@ -506,6 +779,7 @@ pub fn Opening(index: usize) -> impl IntoView {
         }
     };
     let Line { eco, name, .. } = line.clone();
+    let desc = blurb(&name);
     let elo_picker = move || {
         view! {
             <select class="select" aria-label="Stockfish strength" on:change=move |ev| {
@@ -521,8 +795,9 @@ pub fn Opening(index: usize) -> impl IntoView {
             <div class="review-head">
                 <button class="btn ghost" on:click=move |_| go(Route::Openings)>"← Openings"</button>
                 <div class="review-title">
-                    <h2>{name}</h2>
+                    <h2>{move || is_learned.get().then(|| view! { <span class="op-check" title="Learned">"✓"</span> })}{name}</h2>
                     <div class="muted small">{format!("{eco} · {n} moves · {}", numbered(&line.moves))}</div>
+                    {desc.map(|b| view! { <p class="op-desc">{b}</p> })}
                 </div>
             </div>
             <div class="pz-layout">
@@ -546,7 +821,12 @@ pub fn Opening(index: usize) -> impl IntoView {
                             (_, Some(m)) => m,
                             (Mode::Watch, None) => "Step through the moves, practise the line, or play on from it against Stockfish.".to_string(),
                             (Mode::Practice, None) => {
-                                if turn_at(ply.get()) == side.get() { format!("Your move as {}. Play the book move.", side_label()) } else { "…".to_string() }
+                                let p = ply.get();
+                                let mine = (p..n).filter(|&i| turn_at(i) == side.get()).count();
+                                let total = (0..n).filter(|&i| turn_at(i) == side.get()).count();
+                                if turn_at(p) == side.get() {
+                                    format!("Move {} of {total}: play the book move as {}.", total - mine + 1, side_label())
+                                } else { "…".to_string() }
                             }
                             (Mode::Play, None) => {
                                 if ply.get() != len() { "Viewing an earlier move. Go to the latest move to play.".to_string() }
@@ -558,8 +838,19 @@ pub fn Opening(index: usize) -> impl IntoView {
                     <div class="row pz-actions">
                         {move || match mode.get() {
                             Mode::Watch => view! {
+                                <button class="btn" on:click=move |_| play_through()>{move || if autoplay.get() { "Pause" } else { "▶ Play through" }}</button>
                                 <button class="btn primary" on:click=move |_| start_practice()>{move || format!("Practise as {}", side_label())}</button>
                                 <button class="btn" on:click=move |_| side.update(|s| *s = !*s)>"Switch side"</button>
+                            }.into_any(),
+                            Mode::Practice if ply.get() >= n => view! {
+                                <button class="btn" on:click=move |_| start_practice()>"Again"</button>
+                                {match next_practice {
+                                    Some(j) => view! { <button class="btn primary" on:click=move |_| {
+                                        crate::util::session_set("op_side", if side.get_untracked() == Color::Black { "b" } else { "w" });
+                                        go(Route::Opening(j, true))
+                                    }>"Next line →"</button> }.into_any(),
+                                    None => view! { <button class="btn" on:click=move |_| watch()>"Done"</button> }.into_any(),
+                                }}
                             }.into_any(),
                             Mode::Practice => view! {
                                 <button class="btn" on:click=move |_| hint()>"Hint"</button>
@@ -578,10 +869,10 @@ pub fn Opening(index: usize) -> impl IntoView {
                     </div>
                     <div class="card movelist">{move_list}</div>
                     {parent.map(|i| view! {
-                        <div class="op-related"><div class="muted small">"Grows out of"</div><div class="list">{line_row(i)}</div></div>
+                        <div class="op-related"><div class="muted small">"Grows out of"</div><div class="list">{line_row(i, learned().contains(&i))}</div></div>
                     })}
                     {(!next_lines.is_empty()).then(|| view! {
-                        <div class="op-related"><div class="muted small">"Continues into"</div><div class="list">{next_lines.iter().map(|&i| line_row(i)).collect_view()}</div></div>
+                        <div class="op-related"><div class="muted small">"Continues into"</div><div class="list">{next_lines.iter().map(|&i| line_row(i, learned().contains(&i))).collect_view()}</div></div>
                     })}
                 </div>
             </div>
