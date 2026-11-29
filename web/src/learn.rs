@@ -313,8 +313,7 @@ enum Phase {
     Play,
 }
 
-/// Stockfish strengths for playing on (UCI_Elo; 1320 is its floor).
-const ELOS: [u32; 5] = [1350, 1600, 1900, 2200, 2500];
+use crate::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
 
 /// Everything the auto-reply loop needs (all Copy).
 #[derive(Clone, Copy)]
@@ -420,7 +419,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         crate::util::store_get("bot_elo")
             .and_then(|e| e.parse().ok())
             .filter(|e| ELOS.contains(e))
-            .unwrap_or(1600u32),
+            .unwrap_or(DEFAULT_LEVEL),
     );
     let x = Ctx {
         ch,
@@ -667,13 +666,13 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 return (msg, "Restart to play the position again, or go back to the line.".into(), if won { "good" } else { "bad" });
             }
             if thinking.get() {
-                return ("Stockfish is thinking\u{2026}".into(), format!("Playing at about {} Elo.", elo.get()), "");
+                return ("Stockfish is thinking\u{2026}".into(), format!("Level: {}.", level_label(elo.get())), "");
             }
             let k = game_moves.with(|m| m.len());
             let text = if k == 0 {
-                format!("The book ends here. Play any move against Stockfish (about {} Elo) and see if you can use the position.", elo.get())
+                format!("The book ends here. Play any move against Stockfish ({}) and see if you can use the position. Change the level below.", level_label(elo.get()))
             } else {
-                format!("{} moves past the book. Playing at about {} Elo.", k, elo.get())
+                format!("{} moves past the book. Level: {}.", k, level_label(elo.get()))
             };
             return ("Your move".into(), text, "learn");
         }
@@ -747,11 +746,17 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico">"📖"</span>"Show me"</button>
         }.into_any(),
         Phase::Play => view! {
-            <button class="pz-tool" on:click=move |_| {
-                let i = ELOS.iter().position(|&e| e == elo.get_untracked()).unwrap_or(0);
-                elo.set(ELOS[(i + 1) % ELOS.len()]);
-                crate::util::store_set("bot_elo", &elo.get_untracked().to_string());
-            }><span class="pz-tool-ico crs-elo">{move || format!("~{}", elo.get())}</span>"Strength"</button>
+            <label class="pz-tool crs-level">
+                <span class="pz-tool-ico">"\u{2699}"</span>
+                <select aria-label="Stockfish strength" on:change=move |ev| {
+                    if let Ok(e) = event_target_value(&ev).parse() {
+                        elo.set(e);
+                        crate::util::store_set("bot_elo", &e.to_string());
+                    }
+                }>
+                    {ELOS.iter().map(|&e| view! { <option value=e.to_string() selected=move || elo.get() == e>{level_label(e)}</option> }).collect_view()}
+                </select>
+            </label>
             <button class="pz-tool" on:click=move |_| start_play()><span class="pz-tool-ico">"↺"</span>"Restart"</button>
             <button class="pz-tool" on:click=move |_| leave_play()><span class="pz-tool-ico">"←"</span>"Back to line"</button>
         }.into_any(),

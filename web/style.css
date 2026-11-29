@@ -609,3 +609,13 @@ button { font: inherit; color: inherit; }
   .op-grid .op-card { padding: 10px 12px; gap: 4px; }
   .op-grid .op-moves { display: none; }
 }
+.crs-level { position: relative; }
+.crs-level select { appearance: none; -webkit-appearance: none; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--text); text-align: center; text-align-last: center; cursor: pointer; padding: 0 4px; max-width: 100%; }
+/* Opening move list: named moves, then the master-game main line, then engine moves */
+.mv.cont .san { color: color-mix(in srgb, var(--accent) 80%, var(--text)); }
+.mv.enginemv .san { color: var(--muted); font-style: italic; }
+.op-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0 2px; }
+.op-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lg { width: 10px; height: 10px; border-radius: 2px; background: var(--text); }
+.lg.cont { background: var(--accent); }
+.lg.enginemv { background: var(--muted); }

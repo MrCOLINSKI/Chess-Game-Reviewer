@@ -394,6 +394,16 @@ pub fn Openings() -> impl IntoView {
     }
 }
 
+/// "then 12 more moves of main line" for the header.
+fn depth_label(named: usize, extra: usize) -> String {
+    let full = named + extra;
+    if extra == 0 {
+        format!("{} moves", full.div_ceil(2))
+    } else {
+        format!("{} moves with the main line", full.div_ceil(2))
+    }
+}
+
 /// Families listed before "Show all".
 const FAMS_SHOWN: usize = 24;
 
@@ -405,8 +415,7 @@ enum Mode {
     Play,
 }
 
-/// Stockfish strengths offered (UCI_Elo; 1320 is its floor).
-const ELOS: [u32; 5] = [1350, 1600, 1900, 2200, 2500];
+use crate::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
 
 fn turn_at(ply: usize) -> Color {
     if ply.is_multiple_of(2) {
@@ -429,8 +438,12 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let (ps, ms) = line.play();
     let positions = RwSignal::new(ps);
     let moves: RwSignal<Vec<Move>> = RwSignal::new(ms);
-    let sans = RwSignal::new(line.moves.clone());
-    let n = line.moves.len();
+    let full = line.full_moves();
+    let sans = RwSignal::new(full.clone());
+    // Practice and watching cover the named moves plus the main-line continuation.
+    let n = full.len();
+    let named = line.moves.len();
+    let from_engine = named + line.book.len();
     let line_gambit = line.is_gambit();
     let len = move || moves.with(Vec::len);
     // Arriving from "Other moves here" starts at the move that was picked.
@@ -458,7 +471,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
         crate::util::store_get("bot_elo")
             .and_then(|v| v.parse().ok())
             .filter(|e| ELOS.contains(e))
-            .unwrap_or(1600u32),
+            .unwrap_or(DEFAULT_LEVEL),
     );
     let token = RwSignal::new(0u32);
     let mistakes = RwSignal::new(0u32);
@@ -743,7 +756,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                     let cell = |i: usize| {
                         sans.get(i).cloned().map(|s| {
                             view! {
-                                <button class="mv" class:current=move || ply.get() == i + 1 class:offbook={i >= n}
+                                <button class="mv" class:current=move || ply.get() == i + 1 class:offbook={i >= n} class:cont={i >= named && i < from_engine} class:enginemv={i >= from_engine && i < n}
                                     disabled=locked
                                     on:click=move |_| goto(i + 1)><span class="san">{s}</span></button>
                             }
@@ -759,7 +772,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let mut next_lines: Vec<usize> = lines()
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.moves.len() > n && l.moves.starts_with(&line.moves))
+        .filter(|(_, l)| l.moves.len() > named && l.moves.starts_with(&line.moves))
         .map(|(i, _)| i)
         .collect();
     // Direct continuations first.
@@ -807,7 +820,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let parent = lines()
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.moves.len() < n && line.moves.starts_with(&l.moves))
+        .filter(|(_, l)| l.moves.len() < named && line.moves.starts_with(&l.moves))
         .max_by_key(|(_, l)| l.moves.len())
         .map(|(i, _)| i);
 
@@ -856,7 +869,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             <select class="select" aria-label="Stockfish strength" on:change=move |ev| {
                 if let Ok(e) = event_target_value(&ev).parse() { elo.set(e) }
             }>
-                {ELOS.iter().map(|&e| view! { <option value=e.to_string() selected=move || elo.get() == e>{format!("~{e} Elo")}</option> }).collect_view()}
+                {ELOS.iter().map(|&e| view! { <option value=e.to_string() selected=move || elo.get() == e>{level_label(e)}</option> }).collect_view()}
             </select>
         }
     };
@@ -867,7 +880,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                 <button class="btn ghost" on:click=move |_| go(Route::Openings)>"← Openings"</button>
                 <div class="review-title">
                     <h2>{move || is_learned.get().then(|| view! { <span class="op-check" title="Learned">"✓"</span> })}{name}</h2>
-                    <div class="muted small">{format!("{eco} · {n} moves · {}", numbered(&line.moves))}</div>
+                    <div class="muted small">{format!("{eco} · {} · {}", numbered(&line.moves), depth_label(named, n - named))}</div>
                     {desc.map(|b| view! { <p class="op-desc">{b}</p> })}
                 </div>
             </div>
@@ -939,6 +952,13 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                             on:click=move |_| start_play()>{move || if mode.get() == Mode::Play { "New game".to_string() } else { format!("Play on vs Stockfish as {}", side_label()) }}</button>
                     </div>
                     <div class="card movelist">{move_list}</div>
+                    {(n > named).then(|| view! {
+                        <div class="op-legend muted small">
+                            <span><i class="lg named"></i>"Named line"</span>
+                            {(from_engine > named).then(|| view! { <span><i class="lg cont"></i>"Main line from master games"</span> })}
+                            {(n > from_engine).then(|| view! { <span><i class="lg enginemv"></i>"Stockfish"</span> })}
+                        </div>
+                    })}
                     {move || (mode.get() == Mode::Watch).then(|| {
                         let p = ply.get();
                         let here: Vec<String> = sans.with(|s| s[..p.min(s.len())].to_vec());

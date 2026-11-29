@@ -26,7 +26,7 @@ impl Book {
         let mut known = HashSet::new();
         let mut named = HashMap::new();
         for line in DATA.lines() {
-            let mut parts = line.splitn(3, '\t');
+            let mut parts = line.split('\t');
             let (Some(eco), Some(name), Some(pgn)) = (parts.next(), parts.next(), parts.next())
             else {
                 continue;
@@ -91,6 +91,11 @@ pub struct Line {
     pub name: String,
     /// SAN moves from the start position.
     pub moves: Vec<String>,
+    /// How the line usually goes on after its named moves, from master-game opening books
+    /// (each move checked with Stockfish).
+    pub book: Vec<String>,
+    /// Stockfish's moves after that, filling short lines out to ten moves.
+    pub engine: Vec<String>,
 }
 
 impl Line {
@@ -135,9 +140,13 @@ impl Line {
             Color::White
         }
     }
-    /// Start position plus the position after each move, and the moves.
+    /// The named moves, then the book continuation, then the engine's.
+    pub fn full_moves(&self) -> Vec<String> {
+        [&self.moves[..], &self.book, &self.engine].concat()
+    }
+    /// Start position plus the position after each move of `full_moves`, and the moves.
     pub fn play(&self) -> (Vec<Chess>, Vec<shakmaty::Move>) {
-        replay(Chess::default(), CastlingMode::Standard, &self.moves)
+        replay(Chess::default(), CastlingMode::Standard, &self.full_moves())
             .map(|(p, m)| (p, m.into_iter().map(|m| m.mv).collect()))
             .unwrap_or_else(|_| (vec![Chess::default()], Vec::new()))
     }
@@ -149,11 +158,13 @@ pub fn lines() -> &'static [Line] {
     LINES.get_or_init(|| {
         DATA.lines()
             .filter_map(|l| {
-                let mut p = l.splitn(3, '\t');
+                let mut p = l.split('\t');
                 Some(Line {
                     eco: p.next()?.into(),
                     name: p.next()?.into(),
                     moves: san_tokens(p.next()?),
+                    book: san_tokens(p.next().unwrap_or("")),
+                    engine: san_tokens(p.next().unwrap_or("")),
                 })
             })
             .collect()
@@ -179,7 +190,7 @@ mod tests {
         let all = super::lines();
         assert!(all.len() > 3000);
         for l in all {
-            assert_eq!(l.play().1.len(), l.moves.len(), "{}", l.name);
+            assert_eq!(l.play().1.len(), l.full_moves().len(), "{}", l.name);
         }
         let najdorf = all
             .iter()

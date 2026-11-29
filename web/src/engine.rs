@@ -24,16 +24,43 @@ extern "C" {
     pub fn sf_warmup();
 }
 
+/// Bot strengths offered, weakest first. Below 1320 a shallow search with a weighted
+/// random pick (`WEAK_LEVELS`); 1350-2500 Stockfish's own `UCI_Elo`; the top is full strength.
+pub const LEVELS: [u32; 11] = [400, 600, 800, 1000, 1200, 1350, 1600, 1900, 2200, 2500, FULL];
+pub const FULL: u32 = 3200;
+pub const DEFAULT_LEVEL: u32 = 1000;
+
+pub fn level_label(elo: u32) -> String {
+    match elo {
+        FULL => "Full strength".into(),
+        400 => "~400 · beginner".into(),
+        600 | 800 => format!("~{elo} · casual"),
+        1000 | 1200 => format!("~{elo} · club"),
+        _ => format!("~{elo} Elo"),
+    }
+}
+
+fn lines_of(out: JsValue) -> Vec<String> {
+    js_sys::Array::from(&out).iter().filter_map(|x| x.as_string()).collect()
+}
+
 /// Stockfish's move (UCI) at about `elo` strength.
 pub async fn play(fen: &str, elo: u32) -> Result<String, String> {
-    let out = sf_play(fen, elo, 400)
-        .await
-        .map_err(|e| e.as_string().unwrap_or_else(|| "Engine error".into()))?;
-    let lines: Vec<String> = js_sys::Array::from(&out)
-        .iter()
-        .filter_map(|x| x.as_string())
-        .collect();
-    collect(&lines)
+    let err = |e: JsValue| e.as_string().unwrap_or_else(|| "Engine error".into());
+    if let Some(w) = review_core::uci::WEAK_LEVELS.iter().find(|w| w.elo == elo) {
+        let out = sf_analyze(fen, w.depth, 400, w.multipv, false, 0).await.map_err(err)?;
+        let r = collect(&lines_of(out));
+        return review_core::uci::weighted_pick(&r.lines, w.temp, js_sys::Math::random())
+            .or(r.bestmove)
+            .ok_or_else(|| "Engine returned no move".into());
+    }
+    let out = if elo >= FULL {
+        sf_analyze(fen, 40, 1000, 1, false, 0).await
+    } else {
+        sf_play(fen, elo, 400).await
+    }
+    .map_err(err)?;
+    collect(&lines_of(out))
         .bestmove
         .ok_or_else(|| "Engine returned no move".into())
 }

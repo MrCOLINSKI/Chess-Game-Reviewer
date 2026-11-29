@@ -101,6 +101,55 @@ pub fn collect(output: &[String]) -> EngineResult {
     res
 }
 
+/// A bot strength below Stockfish's own `UCI_Elo` floor (1320): a shallow multi-line
+/// search, then a weighted random pick that favours good moves less the weaker it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeakLevel {
+    pub elo: u32,
+    pub depth: u32,
+    pub multipv: u32,
+    /// Softmax temperature in centipawns: a move `temp` worse than the best is e times less likely.
+    pub temp: f64,
+}
+
+pub const WEAK_LEVELS: [WeakLevel; 5] = [
+    WeakLevel { elo: 400, depth: 1, multipv: 24, temp: 500.0 },
+    WeakLevel { elo: 600, depth: 1, multipv: 14, temp: 260.0 },
+    WeakLevel { elo: 800, depth: 2, multipv: 10, temp: 150.0 },
+    WeakLevel { elo: 1000, depth: 3, multipv: 8, temp: 85.0 },
+    WeakLevel { elo: 1200, depth: 5, multipv: 6, temp: 45.0 },
+];
+
+/// Picks a move from multi-line output; `r` is uniform in [0, 1).
+pub fn weighted_pick(lines: &[InfoLine], temp: f64, r: f64) -> Option<String> {
+    let value = |l: &InfoLine| -> f64 {
+        match l.score {
+            RawScore::Cp(cp) => cp as f64,
+            // Mates dominate: winning ones are near-certain picks, getting mated is avoided.
+            RawScore::Mate(n) if n > 0 => 20_000.0 - n as f64,
+            RawScore::Mate(n) => -20_000.0 - n as f64,
+        }
+    };
+    let cands: Vec<(&str, f64)> = lines
+        .iter()
+        .filter_map(|l| Some((l.pv.first()?.as_str(), value(l))))
+        .collect();
+    let best = cands.iter().map(|c| c.1).fold(f64::MIN, f64::max);
+    let weights: Vec<f64> = cands
+        .iter()
+        .map(|c| ((c.1 - best) / temp.max(1.0)).exp())
+        .collect();
+    let total: f64 = weights.iter().sum();
+    let mut x = r * total;
+    for (c, w) in cands.iter().zip(&weights) {
+        if x < *w {
+            return Some(c.0.to_string());
+        }
+        x -= w;
+    }
+    cands.last().map(|c| c.0.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +212,18 @@ mod tests {
         let r = collect(&full);
         assert_eq!(r.lines.len(), 2);
         assert_eq!(r.lines[1].pv[0], "d2d4");
+    }
+
+    #[test]
+    fn weak_pick_prefers_good_moves() {
+        let line = |mv: &str, cp: i32| InfoLine { depth: 1, multipv: 1, score: RawScore::Cp(cp), pv: vec![mv.into()] };
+        let lines = vec![line("e2e4", 30), line("a2a3", -20), line("d1h5", -900)];
+        let count = |temp: f64, mv: &str| (0..1000).filter(|i| weighted_pick(&lines, temp, *i as f64 / 1000.0).as_deref() == Some(mv)).count();
+        assert!(count(45.0, "e2e4") > 700);
+        assert!(count(45.0, "d1h5") == 0);
+        assert!(count(500.0, "d1h5") > 50, "the weakest level still hangs pieces sometimes");
+        let mate = vec![line("a2a3", 0), InfoLine { depth: 1, multipv: 2, score: RawScore::Mate(1), pv: vec!["d1h5".into()] }];
+        assert_eq!(weighted_pick(&mate, 500.0, 0.5).as_deref(), Some("d1h5"));
+        assert_eq!(weighted_pick(&[], 100.0, 0.5), None);
     }
 }
