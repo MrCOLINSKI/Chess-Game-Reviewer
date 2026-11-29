@@ -197,6 +197,7 @@ fn thumb(l: &Line) -> String {
         slide: false,
         selected: None,
         targets: &[],
+        verdict: None,
     })
 }
 
@@ -666,6 +667,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                 slide,
                 selected: sel,
                 targets: &tg,
+                verdict: None,
             })
         })
     };

@@ -18,6 +18,8 @@ pub struct BoardState<'a> {
     /// Picked-up piece and where it can go (puzzles).
     pub selected: Option<u8>,
     pub targets: &'a [u8],
+    /// Puzzle feedback: a tick (true) or cross (false) badge on a square.
+    pub verdict: Option<(u8, bool)>,
 }
 
 fn xy(sq: u8, flipped: bool) -> (f64, f64) {
@@ -194,6 +196,19 @@ pub fn board_svg(s: &BoardState) -> String {
             o,
             r#"<g transform="translate({bx},{by}) scale(0.78)">{}</g>"#,
             class_icon_inner(c)
+        );
+    }
+    if let Some((sq, ok)) = s.verdict {
+        let (x, y) = xy(sq, s.flipped);
+        let (cx, cy) = ((x + 33.0).min(311.0), (y + 7.0).max(9.0));
+        let (fill, mark) = if ok {
+            ("#4f9a45", "M-4.2,0.2 L-1.2,3.2 L4.4,-2.8")
+        } else {
+            ("#c9413b", "M-3.4,-3.4 L3.4,3.4 M3.4,-3.4 L-3.4,3.4")
+        };
+        let _ = write!(
+            o,
+            r##"<g transform="translate({cx},{cy})" class="verdict"><circle r="8.5" fill="{fill}" stroke="#fff" stroke-width="1.5"/><path d="{mark}" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>"##
         );
     }
     o.push_str("</svg>");

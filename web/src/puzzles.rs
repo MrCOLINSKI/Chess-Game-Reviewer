@@ -319,6 +319,7 @@ pub fn Puzzles() -> impl IntoView {
                 slide,
                 selected: sel,
                 targets: &targets,
+                verdict: None,
             })
         })
     };

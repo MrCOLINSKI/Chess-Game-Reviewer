@@ -231,6 +231,7 @@ fn SampleReview() -> impl IntoView {
                     slide: !instant.get_untracked(),
                     selected: None,
                     targets: &[],
+                    verdict: None,
                 })
             }
         };
