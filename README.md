@@ -14,7 +14,7 @@ cross (Retry / Solution / Next), correct moves get a tick, with a timer, streak 
 King's Indian, King's Gambit, opening traps), 29 lines of 13–24 moves from `core/data/courses.txt`, each move
 with a hand-written explanation (lines checked with Stockfish). Learn a line guided by arrows, then play it from
 memory (hints and mistakes count); clean runs come back for review after 1, 3, 7, 16 and 35 days
-(`core/src/course.rs`, progress in localStorage). Below that, an explorer with famous gambits and all 3,865 named lines of the Lichess `chess-openings` set (CC0), including
+(`core/src/course.rs`, progress in localStorage). A combo counter and day streak track drills, a clean run gets confetti, and any line can be played on against Stockfish from where the book ends. Below that, an explorer with famous gambits and all 3,865 named lines of the Lichess `chess-openings` set (CC0), including
 1,284 gambits, grouped into 149 families. Search by name, ECO code or moves; step through any line with a plain-English note on every move
 (develops, pins, attacks, eyes f7, offers the gambit pawn, sacrifices…, from `core/src/teach.rs`), see
 which named opening you're in at each move, and branch into the book's other moves from any position; practise it as either side against the book (a clean run marks it learned; progress shows per

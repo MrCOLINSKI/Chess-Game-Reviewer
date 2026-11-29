@@ -17,4 +17,4 @@ console_error_panic_hook = "0.1"
 
 [dependencies.web-sys]
 version = "0.3"
-features = ["Window", "Location", "Storage", "Element", "HtmlElement", "KeyboardEvent", "MouseEvent", "DomRect", "EventTarget", "TouchEvent", "TouchList", "Touch", "WheelEvent", "PointerEvent"]
+features = ["Window", "Location", "Storage", "Element", "HtmlElement", "KeyboardEvent", "MouseEvent", "DomRect", "EventTarget", "TouchEvent", "TouchList", "Touch", "WheelEvent", "PointerEvent", "History", "ScrollRestoration"]

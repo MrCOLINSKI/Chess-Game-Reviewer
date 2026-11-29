@@ -168,14 +168,44 @@ pub fn App() -> impl IntoView {
         depth: RwSignal::new(depth),
     });
 
+    // Scroll position lives in each history entry: Back returns to where you were,
+    // a new page starts at the top.
+    if let Ok(h) = util::window().history() {
+        let _ = h.set_scroll_restoration(web_sys::ScrollRestoration::Manual);
+    }
+    let save_timer = StoredValue::new(None::<leptos::leptos_dom::helpers::TimeoutHandle>);
+    let scroll = window_event_listener(leptos::ev::scroll, move |_| {
+        if let Some(t) = save_timer.get_value() {
+            t.clear();
+        }
+        save_timer.set_value(
+            set_timeout_with_handle(util::save_scroll, std::time::Duration::from_millis(150)).ok(),
+        );
+    });
+    // A click may navigate: store the position first (the debounced save may not have run).
+    // Capture phase, so it runs before the click's own handler changes the hash.
+    let click = wasm_bindgen::closure::Closure::<dyn Fn()>::new(util::save_scroll);
+    let _ = util::window().add_event_listener_with_callback_and_bool(
+        "click",
+        wasm_bindgen::JsCast::unchecked_ref(click.as_ref()),
+        true,
+    );
+    click.forget();
     let handle = window_event_listener(leptos::ev::hashchange, move |_| {
         let r = Route::parse(&util::current_hash());
         if route.get_untracked() != r {
+            if let Some(t) = save_timer.get_value() {
+                t.clear();
+            }
+            let y = util::saved_scroll();
             route.set(r);
-            util::window().scroll_to_with_x_and_y(0.0, 0.0);
+            util::restore_scroll(y.unwrap_or(0.0));
         }
     });
-    on_cleanup(move || handle.remove());
+    on_cleanup(move || {
+        handle.remove();
+        scroll.remove();
+    });
 
     let muted = RwSignal::new(crate::sound::muted());
     let toggle_sound = move |_| {

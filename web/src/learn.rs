@@ -7,7 +7,8 @@ use leptos::prelude::*;
 use review_core::course::{courses, format_memory, parse_memory, Chapter, Course, Memory, MAX_LEVEL};
 use review_core::pgn::move_squares;
 use review_core::puzzle::move_between;
-use shakmaty::Color;
+use shakmaty::fen::Fen;
+use shakmaty::{Chess, Color, EnPassantMode, Move, Position};
 use std::time::Duration;
 
 const KEY: &str = "crs_mem";
@@ -51,6 +52,30 @@ pub fn due() -> Vec<(usize, usize)> {
         .filter(|(_, _, k)| mem.iter().any(|(mk, m)| mk == k && m.is_due(t)))
         .map(|(ci, i, _)| (ci, i))
         .collect()
+}
+
+/// Days in a row with at least one line played from memory: (last day, count).
+fn streak_raw() -> (u32, u32) {
+    crate::util::store_get("crs_streak")
+        .and_then(|s| {
+            let (d, n) = s.split_once(':')?;
+            Some((d.parse().ok()?, n.parse().ok()?))
+        })
+        .unwrap_or((0, 0))
+}
+
+/// The current streak; 0 once a day has been missed.
+pub fn streak() -> u32 {
+    let (d, n) = streak_raw();
+    if d + 1 >= today() { n } else { 0 }
+}
+
+fn bump_streak() -> u32 {
+    let t = today();
+    let (d, n) = streak_raw();
+    let n = if d == t { n } else if d + 1 == t { n + 1 } else { 1 };
+    crate::util::store_set("crs_streak", &format!("{t}:{n}"));
+    n
 }
 
 pub fn course_index(slug: &str) -> Option<usize> {
@@ -150,8 +175,17 @@ pub fn courses_section() -> impl IntoView {
             }
         })
         .collect_view();
+    let st = streak();
+    // Lines played cleanly from memory at least once.
+    let mastered = all_memory().iter().filter(|(_, m)| m.level >= 1).count();
     view! {
         <div class="crs-top">
+            {(st > 0 || mastered > 0).then(|| view! {
+                <div class="crs-stats">
+                    <span class="crs-stat" class:off={st == 0}><span class="crs-flame">"🔥"</span><b>{st}</b>" day streak"</span>
+                    <span class="crs-stat"><b>{mastered}</b>{if mastered == 1 { " line learned" } else { " lines learned" }}</span>
+                </div>
+            })}
             {last.map(|(ci, i)| {
                 let c = &courses()[ci];
                 let ch = &c.chapters[i];
@@ -275,7 +309,12 @@ enum Phase {
     Drill,
     /// Finished; `Lesson::result` says how a drill went.
     Done,
+    /// Playing on from the end of the line against Stockfish.
+    Play,
 }
+
+/// Stockfish strengths for playing on (UCI_Elo; 1320 is its floor).
+const ELOS: [u32; 5] = [1350, 1600, 1900, 2200, 2500];
 
 /// Everything the auto-reply loop needs (all Copy).
 #[derive(Clone, Copy)]
@@ -290,6 +329,8 @@ struct Ctx {
     token: RwSignal<u32>,
     mistakes: RwSignal<u32>,
     result: RwSignal<Option<Memory>>,
+    /// Day streak after this drill, when it moved.
+    streak: RwSignal<u32>,
 }
 
 /// Plays the other side's moves until it's the learner's turn; finishes at the end.
@@ -332,8 +373,9 @@ fn finish(x: Ctx) {
                 .after_drill(x.mistakes.get_untracked(), today());
             save(&key, m);
             x.result.set(Some(m));
+            x.streak.set(bump_streak());
         }
-        Phase::Done => return,
+        Phase::Done | Phase::Play => return,
     }
     x.finished.set(ph);
     x.phase.set(Phase::Done);
@@ -359,14 +401,27 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
     let finished = RwSignal::new(Phase::Learn);
     let mistakes = RwSignal::new(0u32);
     let wrong_here = RwSignal::new(0u32);
+    let combo = RwSignal::new(0u32);
     let hint = RwSignal::new(false);
     let verdict = RwSignal::new(None::<(u8, bool)>);
     let selected = RwSignal::new(None::<u8>);
     let lifted = RwSignal::new(None::<u8>);
     let token = RwSignal::new(0u32);
     let result = RwSignal::new(None::<Memory>);
+    let streak_now = RwSignal::new(0u32);
     let flipped = RwSignal::new(side == Color::Black);
     let drawn = StoredValue::new(usize::MAX);
+    // Playing on against Stockfish: positions from the end of the line, and the moves between.
+    let game = RwSignal::new(Vec::<Chess>::new());
+    let game_moves = RwSignal::new(Vec::<Move>::new());
+    let thinking = RwSignal::new(false);
+    let over = RwSignal::new(None::<(String, bool)>);
+    let elo = RwSignal::new(
+        crate::util::store_get("bot_elo")
+            .and_then(|e| e.parse().ok())
+            .filter(|e| ELOS.contains(e))
+            .unwrap_or(1600u32),
+    );
     let x = Ctx {
         ch,
         course,
@@ -377,6 +432,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         token,
         mistakes,
         result,
+        streak: streak_now,
     };
 
     let start = move |p: Phase| {
@@ -384,6 +440,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         phase.set(p);
         mistakes.set(0);
         wrong_here.set(0);
+        combo.set(0);
         hint.set(false);
         verdict.set(None);
         selected.set(None);
@@ -404,11 +461,109 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
 
     let my_turn = move || {
         let p = ply.get();
-        phase.get() != Phase::Done && p < n && ch.turn(p) == side
+        matches!(phase.get(), Phase::Learn | Phase::Drill) && p < n && ch.turn(p) == side
+    };
+
+    // --- Playing on against Stockfish ---
+    let game_pos = move || game.with_untracked(|g| g.last().cloned()).unwrap_or_else(|| ch.positions[n].clone());
+    let check_over = move |pos: &Chess| -> bool {
+        let msg = if pos.is_checkmate() {
+            if pos.turn() == side {
+                ("Checkmate. Stockfish wins.", false)
+            } else {
+                ("Checkmate. You win!", true)
+            }
+        } else if pos.is_stalemate() {
+            ("Stalemate. It\u{2019}s a draw.", false)
+        } else if pos.is_insufficient_material() {
+            ("Draw: not enough material.", false)
+        } else {
+            return false;
+        };
+        over.set(Some((msg.0.to_string(), msg.1)));
+        if msg.1 {
+            set_timeout(|| sound::play("solved"), Duration::from_millis(180));
+        }
+        true
+    };
+    let push = move |mv: Move| {
+        let pos = game_pos();
+        let Ok(next) = pos.clone().play(mv) else { return };
+        sound::play_move(&pos, &mv);
+        game.update(|g| g.push(next));
+        game_moves.update(|m| m.push(mv));
+    };
+    let engine_turn = move || {
+        let t = token.get_untracked();
+        let pos = game_pos();
+        let fen = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
+        let strength = elo.get_untracked();
+        thinking.set(true);
+        leptos::task::spawn_local(async move {
+            let res = crate::engine::play(&fen, strength).await;
+            if token.try_get_untracked() != Some(t) {
+                return;
+            }
+            thinking.set(false);
+            match res.ok().and_then(|u| review_core::review::uci_to_move(&pos, &u)) {
+                Some(m) => {
+                    push(m);
+                    check_over(&game_pos());
+                }
+                None => over.set(Some(("Stockfish couldn\u{2019}t move. Restart to try again.".into(), false))),
+            }
+        });
+    };
+    let start_play = move || {
+        token.update(|t| *t += 1);
+        crate::util::store_set("bot_elo", &elo.get_untracked().to_string());
+        ply.set(n);
+        game.set(vec![ch.positions[n].clone()]);
+        game_moves.set(Vec::new());
+        selected.set(None);
+        verdict.set(None);
+        over.set(None);
+        thinking.set(false);
+        drawn.set_value(n);
+        phase.set(Phase::Play);
+        if !check_over(&ch.positions[n]) && turn_of(&ch.positions[n]) != side {
+            engine_turn();
+        }
+    };
+    let leave_play = move || {
+        token.update(|t| *t += 1);
+        thinking.set(false);
+        selected.set(None);
+        phase.set(Phase::Done);
     };
 
     let on_square = move |sq: u8| {
         let ph = phase.get_untracked();
+        if ph == Phase::Play {
+            let pos = game_pos();
+            if thinking.get_untracked() || over.get_untracked().is_some() || turn_of(&pos) != side {
+                return;
+            }
+            let own = shakmaty::Position::board(&pos)
+                .piece_at(shakmaty::Square::new(sq as u32))
+                .is_some_and(|pc| pc.color == side);
+            match selected.get_untracked() {
+                Some(f) if f == sq => selected.set(None),
+                Some(_) if own => selected.set(Some(sq)),
+                Some(from) => {
+                    if let Some(mv) = move_between(&pos, from, sq, None) {
+                        selected.set(None);
+                        push(mv);
+                        if !check_over(&game_pos()) {
+                            engine_turn();
+                        }
+                    }
+                }
+                None if own => selected.set(Some(sq)),
+                None => {}
+            }
+            return;
+        }
         let p = ply.get_untracked();
         if ph == Phase::Done || p >= n || ch.turn(p) != side {
             return;
@@ -427,6 +582,9 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 };
                 selected.set(None);
                 if mv == expected {
+                    if ph == Phase::Drill && wrong_here.get_untracked() == 0 && !hint.get_untracked() {
+                        combo.update(|c| *c += 1);
+                    }
                     verdict.set(None);
                     hint.set(false);
                     wrong_here.set(0);
@@ -436,6 +594,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                     if ph == Phase::Drill && wrong_here.get_untracked() == 0 && !hint.get_untracked() {
                         mistakes.update(|m| *m += 1);
                     }
+                    combo.set(0);
                     wrong_here.update(|w| *w += 1);
                     if wrong_here.get_untracked() >= 2 {
                         hint.set(true);
@@ -454,22 +613,31 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             if phase.get_untracked() == Phase::Drill && wrong_here.get_untracked() == 0 {
                 mistakes.update(|m| *m += 1);
             }
+            combo.set(0);
             hint.set(true);
         }
     };
 
     let board = move || {
         let p = ply.get();
-        let slide = drawn.get_value().wrapping_add(1) == p;
-        drawn.set_value(p);
-        let pos = &ch.positions[p];
+        let ph = phase.get();
         let sel = selected.get();
-        let tg = sel.map(|f| targets(pos, f)).unwrap_or_default();
-        let show_arrow = (phase.get() == Phase::Learn || hint.get()) && p < n && ch.turn(p) == side;
+        let (pos, last, k) = if ph == Phase::Play {
+            let pos = game.with(|g| g.last().cloned()).unwrap_or_else(|| ch.positions[n].clone());
+            let ms = game_moves.get();
+            let last = ms.last().or(ch.steps.last().map(|s| &s.mv)).map(move_squares);
+            (pos, last, n + ms.len())
+        } else {
+            (ch.positions[p].clone(), (p > 0).then(|| move_squares(&ch.steps[p - 1].mv)), p)
+        };
+        let slide = drawn.get_value().wrapping_add(1) == k;
+        drawn.set_value(k);
+        let tg = sel.map(|f| targets(&pos, f)).unwrap_or_default();
+        let show_arrow = (ph == Phase::Learn || (ph == Phase::Drill && hint.get())) && p < n && ch.turn(p) == side;
         board_svg(&BoardState {
-            pos,
+            pos: &pos,
             flipped: flipped.get(),
-            last: (p > 0).then(|| move_squares(&ch.steps[p - 1].mv)),
+            last,
             badge: None,
             arrow: show_arrow.then(|| move_squares(&ch.steps[p].mv)),
             slide,
@@ -494,21 +662,38 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
     let bubble = move || -> (String, String, &'static str) {
         let p = ply.get();
         let ph = phase.get();
+        if ph == Phase::Play {
+            if let Some((msg, won)) = over.get() {
+                return (msg, "Restart to play the position again, or go back to the line.".into(), if won { "good" } else { "bad" });
+            }
+            if thinking.get() {
+                return ("Stockfish is thinking\u{2026}".into(), format!("Playing at about {} Elo.", elo.get()), "");
+            }
+            let k = game_moves.with(|m| m.len());
+            let text = if k == 0 {
+                format!("The book ends here. Play any move against Stockfish (about {} Elo) and see if you can use the position.", elo.get())
+            } else {
+                format!("{} moves past the book. Playing at about {} Elo.", k, elo.get())
+            };
+            return ("Your move".into(), text, "learn");
+        }
         if ph == Phase::Done {
+            let st = streak_now.get();
+            let streak_txt = if st > 1 { format!(" \u{1F525} {st}-day streak.") } else { String::new() };
             return match (finished.get(), result.get()) {
                 (Phase::Drill, Some(m)) if mistakes.get() == 0 => (
                     "Perfect, no mistakes!".into(),
                     if m.level >= MAX_LEVEL {
-                        "Mastered. It\u{2019}ll come back for review in a few weeks.".into()
+                        format!("Mastered. It\u{2019}ll come back for review in a few weeks.{streak_txt}")
                     } else {
                         let d = m.due.saturating_sub(today());
-                        format!("You\u{2019}ll review this line again in {}.", plural(d as usize, "day"))
+                        format!("Next review in {}.{streak_txt}", plural(d as usize, "day"))
                     },
                     "good",
                 ),
                 (Phase::Drill, _) => (
                     format!("Done, with {}", plural(mistakes.get() as usize, "mistake")),
-                    "Play it again until it\u{2019}s clean. It\u{2019}ll also come back for review tomorrow.".into(),
+                    format!("Play it again until it\u{2019}s clean. It\u{2019}ll also come back for review tomorrow.{streak_txt}"),
                     "bad",
                 ),
                 _ => (
@@ -531,7 +716,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             return (t.into(), last.unwrap_or_else(|| "Play the first move of the line.".into()), "");
         }
         let last = (p > 0).then(|| format!("{} {}: {}", move_label(p - 1), ch.steps[p - 1].san, note_for(p - 1)));
-        (format!("{} to move…", side_name(!side)), last.unwrap_or_default(), "")
+        (format!("{} to move\u{2026}", side_name(!side)), last.unwrap_or_default(), "")
     };
 
     let done_mine = move || (0..ply.get().min(n)).filter(|&i| ch.turn(i) == side).count();
@@ -547,6 +732,10 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         }
     };
 
+    let play_on = move || view! {
+        <button class="pz-tool" on:click=move |_| start_play()><span class="pz-tool-ico">"\u{265E}"</span>"Play on"</button>
+    };
+
     let toolbar = move || match phase.get() {
         Phase::Learn => view! {
             <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico">"↺"</span>"Restart"</button>
@@ -556,6 +745,15 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             <button class="pz-tool" disabled=move || !my_turn() || hint.get() on:click=move |_| use_hint()><span class="pz-tool-ico">"💡"</span>"Hint"</button>
             <button class="pz-tool" on:click=move |_| start(Phase::Drill)><span class="pz-tool-ico">"↺"</span>"Restart"</button>
             <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico">"📖"</span>"Show me"</button>
+        }.into_any(),
+        Phase::Play => view! {
+            <button class="pz-tool" on:click=move |_| {
+                let i = ELOS.iter().position(|&e| e == elo.get_untracked()).unwrap_or(0);
+                elo.set(ELOS[(i + 1) % ELOS.len()]);
+                crate::util::store_set("bot_elo", &elo.get_untracked().to_string());
+            }><span class="pz-tool-ico crs-elo">{move || format!("~{}", elo.get())}</span>"Strength"</button>
+            <button class="pz-tool" on:click=move |_| start_play()><span class="pz-tool-ico">"↺"</span>"Restart"</button>
+            <button class="pz-tool" on:click=move |_| leave_play()><span class="pz-tool-ico">"←"</span>"Back to line"</button>
         }.into_any(),
         Phase::Done => {
             let after_learn = finished.get() == Phase::Learn;
@@ -573,14 +771,16 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             } else if clean {
                 view! {
                     <button class="pz-tool" on:click=move |_| start(Phase::Drill)><span class="pz-tool-ico">"↺"</span>"Again"</button>
+                    {play_on()}
                     {match next {
                         Some(r) => view! { <button class="pz-tool pz-next primary-tool" on:click=move |_| go(r.clone())>{next_label.clone()}</button> }.into_any(),
-                        None => view! { <button class="pz-tool pz-next primary-tool" on:click=move |_| go(Route::Openings)>"Course done ✓"</button> }.into_any(),
+                        None => view! { <button class="pz-tool pz-next primary-tool" on:click=move |_| go(Route::Course(course))>"Course done ✓"</button> }.into_any(),
                     }}
                 }.into_any()
             } else {
                 view! {
                     <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico">"📖"</span>"Show me"</button>
+                    {play_on()}
                     <button class="pz-tool pz-next primary-tool" on:click=move |_| start(Phase::Drill)>"Try again"</button>
                 }.into_any()
             }
@@ -598,29 +798,48 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 view! {
                     <div class="crs-feed-row" class:mine=mine class:latest={i + 1 == p}>
                         <span class="crs-feed-mv">{move_label(i)}" "{s.san.clone()}</span>
-                        <span class="crs-feed-note">{s.note.clone()}</span>
+                        <span class="crs-feed-note">{note_for(i)}</span>
                     </div>
                 }
             })
             .collect_view()
     };
 
-    let piece_at = move |sq: u8| piece_id_at(&ch.positions[ply.get_untracked()], sq);
+    let piece_at = move |sq: u8| {
+        if phase.get_untracked() == Phase::Play {
+            piece_id_at(&game_pos(), sq)
+        } else {
+            piece_id_at(&ch.positions[ply.get_untracked()], sq)
+        }
+    };
     let pct = move || done_mine() * 100 / total_mine.max(1);
+    let perfect = move || phase.get() == Phase::Done && finished.get() == Phase::Drill && mistakes.get() == 0;
 
     view! {
         <section class="lesson">
             <div class="crs-lesson-head">
-                <button class="btn ghost" on:click=move |_| go(Route::Course(course))>{format!("← {}", c.name)}</button>
+                <button class="crs-back" aria-label="Back to the course" title=c.name.clone() on:click=move |_| go(Route::Course(course))>"←"</button>
                 <div class="crs-lesson-title">
                     <h2>{ch.name.clone()}</h2>
                     <div class="muted small">{move || match phase.get() {
-                        Phase::Learn => format!("Learning · playing {}", side_name(side)),
-                        Phase::Drill => format!("From memory · playing {}", side_name(side)),
-                        Phase::Done => format!("Line {} of {}", chapter + 1, c.chapters.len()),
+                        Phase::Learn => format!("{} · learning · you play {}", c.name, side_name(side)),
+                        Phase::Drill => format!("{} · from memory · you play {}", c.name, side_name(side)),
+                        Phase::Play => format!("{} · vs Stockfish · you play {}", c.name, side_name(side)),
+                        Phase::Done => format!("{} · line {} of {}", c.name, chapter + 1, c.chapters.len()),
                     }}</div>
                 </div>
+                <div class="crs-lesson-stats">
+                    {move || (phase.get() == Phase::Drill && combo.get() >= 3).then(|| view! {
+                        <span class="crs-combo">{format!("🔥 ×{}", combo.get())}</span>
+                    })}
+                    {move || (phase.get() == Phase::Drill || (phase.get() == Phase::Done && finished.get() == Phase::Drill)).then(|| {
+                        let m = mistakes.get();
+                        view! { <span class="crs-mistakes" class:none={m == 0}>{if m == 0 { "0 mistakes".to_string() } else { plural(m as usize, "mistake") }}</span> }
+                    })}
+                    <b class="crs-count">{move || format!("{}/{total_mine}", done_mine())}</b>
+                </div>
             </div>
+            <div class="crs-lesson-bar"><span style=move || format!("width:{}%", pct())></span></div>
             <div class="pz-layout">
                 <div class="pz-main">
                     {move || {
@@ -640,25 +859,43 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                             </div>
                         }
                     }}
-                    <PlayBoard html=Signal::derive(board) flipped=flipped selected=selected lifted=lifted piece_at=piece_at on_square=on_square/>
+                    <div class="crs-board-wrap">
+                        <PlayBoard html=Signal::derive(board) flipped=flipped selected=selected lifted=lifted piece_at=piece_at on_square=on_square/>
+                        {move || perfect().then(confetti)}
+                    </div>
+                    <div class="pz-toolbar crs-toolbar">{toolbar}</div>
                 </div>
                 <div class="panel pz-panel">
-                    <div class="pz-status crs-status">
-                        <div class="crs-status-top">
-                            <b>{move || format!("{} of {total_mine} moves", done_mine())}</b>
-                            {move || (phase.get() == Phase::Drill || (phase.get() == Phase::Done && finished.get() == Phase::Drill)).then(|| {
-                                let m = mistakes.get();
-                                view! { <span class="crs-mistakes" class:none={m == 0}>{if m == 0 { "No mistakes".to_string() } else { plural(m as usize, "mistake") }}</span> }
-                            })}
-                        </div>
-                        <span class="op-bar"><span style=move || format!("width:{}%", pct())></span></span>
-                    </div>
-                    <div class="pz-toolbar">{toolbar}</div>
                     <p class="muted small crs-intro">{ch.intro.clone()}</p>
-                    <div class="crs-feed">{feed}</div>
+                    <div class="crs-feed-wrap"><div class="crs-feed">{feed}</div></div>
                 </div>
             </div>
         </section>
     }
     .into_any()
+}
+
+fn turn_of(pos: &Chess) -> Color {
+    shakmaty::Position::turn(pos)
+}
+
+/// A one-off burst of paper over the board for a perfect run.
+fn confetti() -> impl IntoView {
+    const COLORS: [&str; 5] = ["#2f7d5b", "#d9a22a", "#e06c4f", "#4a7fc1", "#9b6bc9"];
+    let bits = (0..36)
+        .map(|i| {
+            let r = js_sys::Math::random;
+            let style = format!(
+                "left:{:.0}%;background:{};animation-delay:{:.2}s;--dx:{:.0}px;--rot:{:.0}deg;width:{:.0}px",
+                r() * 100.0,
+                COLORS[i % COLORS.len()],
+                r() * 0.35,
+                (r() - 0.5) * 140.0,
+                r() * 720.0 - 360.0,
+                6.0 + r() * 5.0,
+            );
+            view! { <i style=style></i> }
+        })
+        .collect_view();
+    view! { <div class="confetti" aria-hidden="true">{bits}</div> }
 }

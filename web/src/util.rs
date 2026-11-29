@@ -43,6 +43,45 @@ pub fn current_hash() -> String {
 }
 
 /// Change the hash without adding a history entry (for correcting the URL).
+/// Remembers the page's scroll position in the current history entry.
+pub fn save_scroll() {
+    let w = window();
+    let y = w.scroll_y().unwrap_or(0.0);
+    // Browsers rate-limit replaceState: skip when nothing changed.
+    if saved_scroll() == Some(y) || (y == 0.0 && saved_scroll().is_none()) {
+        return;
+    }
+    let Ok(h) = w.history() else { return };
+    let o = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&o, &"y".into(), &y.into());
+    let _ = h.replace_state(&o, "");
+}
+
+/// The scroll position saved in the current history entry (set when coming Back).
+pub fn saved_scroll() -> Option<f64> {
+    let st = window().history().ok()?.state().ok()?;
+    js_sys::Reflect::get(&st, &"y".into()).ok()?.as_f64()
+}
+
+/// Scrolls once the new page has rendered; retries briefly while it is still too short.
+pub fn restore_scroll(y: f64) {
+    fn attempt(y: f64, left: u32) {
+        let w = window();
+        let max = w
+            .document()
+            .and_then(|d| d.document_element())
+            .map(|e| e.scroll_height() as f64)
+            .unwrap_or(0.0)
+            - w.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+        w.scroll_to_with_x_and_y(0.0, y.min(max.max(0.0)));
+        if y > max + 1.0 && left > 0 {
+            leptos::prelude::set_timeout(move || attempt(y, left - 1), std::time::Duration::from_millis(50));
+        }
+    }
+    window().scroll_to_with_x_and_y(0.0, 0.0);
+    leptos::prelude::request_animation_frame(move || attempt(y, 10));
+}
+
 pub fn replace_hash(h: &str) {
     let _ = window().location().replace(h);
 }

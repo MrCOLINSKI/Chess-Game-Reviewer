@@ -520,8 +520,6 @@ button { font: inherit; color: inherit; }
 .crs-ch-name { font-size: 16px; }
 .crs-ch-moves { white-space: normal; font-size: 12.5px; line-height: 1.45; }
 .crs-ch-btns { margin-top: 4px; gap: 8px; }
-.crs-lesson-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
-.crs-lesson-title h2 { margin: 0; font-size: 20px; }
 .crs-status { gap: 8px; }
 .crs-status .op-bar { height: 6px; border-radius: 3px; margin: 0; }
 .crs-status .op-bar > span { transition: width .3s ease; }
@@ -540,17 +538,74 @@ button { font: inherit; color: inherit; }
 .crs-feed-row:not(.mine) .crs-feed-mv { color: var(--muted); }
 .crs-feed-note { color: var(--text); }
 @media (max-width: 760px) {
-  .lesson .pz-layout { grid-template-columns: minmax(0, 1fr); }
   .crs-ch .op-thumb { width: 84px; height: 84px; }
   .crs-feed { max-height: none; }
+  .crs-feed-wrap { min-height: 0; }
+  .lesson .crs-feed { position: static; max-height: none; }
 }
 @media (max-width: 520px) {
   .crs-grid { grid-template-columns: minmax(0, 1fr); }
   .crs-card .op-thumb { width: 76px; height: 76px; }
 }
 .lesson { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; }
-.lesson .pz-layout { grid-template-columns: minmax(0, min(640px, calc(100svh - 300px))) 340px; justify-content: center; }
 .pz-bubble.learn { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .pz-ico.learn { background: var(--accent); }
 .crs-how { margin: 0; flex: 1 1 300px; align-self: center; line-height: 1.45; }
-@media (max-width: 760px) { .lesson .pz-layout { grid-template-columns: minmax(0, 1fr); } .lesson .crs-lesson-head { margin-bottom: 8px; } }
+.op-explorer-head { scroll-margin-top: 72px; }
+
+/* Lesson: board left, coach column right; stacked on phones */
+.lesson { gap: 0; }
+.crs-lesson-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.crs-back { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: var(--r-ctl); background: var(--surface-2); color: var(--text); font: inherit; font-size: 18px; cursor: pointer; }
+.crs-back:hover { background: var(--line); }
+.crs-lesson-title { flex: 1; min-width: 0; }
+.crs-lesson-title h2 { margin: 0; font-size: 19px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crs-lesson-title .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crs-lesson-stats { flex: none; display: flex; align-items: center; gap: 8px; }
+.crs-count { font-size: 15px; font-variant-numeric: tabular-nums; }
+.crs-combo { font-size: 13px; font-weight: 800; color: #b5530f; background: color-mix(in srgb, #f08a24 16%, var(--surface)); padding: 2px 8px; border-radius: 99px; animation: crs-pop .3s ease-out; }
+@keyframes crs-pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.15); } 100% { transform: none; opacity: 1; } }
+.crs-lesson-bar { height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin: 10px 0 12px; }
+.crs-lesson-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s ease; }
+.lesson .pz-layout {
+  grid-template-columns: minmax(0, min(640px, calc(100svh - 230px))) 340px; justify-content: center;
+  grid-template-areas: "board bubble" "board tools" "board intro" "board feed";
+  grid-template-rows: auto auto auto minmax(0, 1fr); column-gap: 20px; row-gap: 10px;
+}
+.lesson .pz-main, .lesson .pz-panel { display: contents; }
+.lesson .pz-bubble { grid-area: bubble; min-height: 118px; }
+.crs-board-wrap { grid-area: board; position: relative; min-width: 0; }
+.crs-toolbar { grid-area: tools; }
+.lesson .crs-intro { grid-area: intro; }
+.crs-feed-wrap { grid-area: feed; position: relative; min-height: 160px; }
+.lesson .crs-feed { position: absolute; top: 0; left: 0; right: 0; max-height: 100%; overflow-y: auto; }
+.crs-elo { font-size: 13px; font-weight: 800; line-height: 17px; }
+.confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 6; }
+.confetti i { position: absolute; top: -14px; height: 9px; border-radius: 2px; opacity: 0; animation: crs-fall 1.7s cubic-bezier(.25,.6,.5,1) forwards; }
+@keyframes crs-fall { 0% { top: -14px; opacity: 1; transform: translateX(0) rotate(0); } 85% { opacity: 1; } 100% { top: 100%; opacity: 0; transform: translateX(var(--dx)) rotate(var(--rot)); } }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } .crs-combo { animation: none; } }
+.crs-stats { flex: 1 1 100%; display: flex; gap: 8px; flex-wrap: wrap; }
+.crs-stat { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.crs-stat b { color: var(--text); font-size: 15px; }
+.crs-stat.off .crs-flame { filter: grayscale(1); opacity: .5; }
+@media (max-width: 760px) {
+  .lesson .pz-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bubble" "board" "tools" "intro" "feed"; grid-template-rows: none; row-gap: 8px; }
+  /* Board, coach and buttons on one screen without scrolling. */
+  .crs-board-wrap { justify-self: center; width: min(100%, calc(100svh - 330px)); min-width: 260px; }
+  .lesson .pz-bubble { height: 104px; min-height: 0; overflow: hidden; padding: 10px 12px; }
+  .lesson .pz-bubble-title { font-size: 15px; }
+  .lesson .pz-bubble-text { font-size: 13.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .crs-lesson-bar { margin: 8px 0 8px; }
+  .crs-lesson-title h2 { font-size: 16px; }
+  .crs-lesson-stats .crs-mistakes { display: none; }
+  .crs-feed { max-height: none; }
+  .crs-feed-wrap { min-height: 0; }
+  .lesson .crs-feed { position: static; max-height: none; }
+}
+@media (max-width: 520px) {
+  .crs-card { padding: 12px; gap: 12px; }
+  .crs-card .op-blurb { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .op-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .op-grid .op-card { padding: 10px 12px; gap: 4px; }
+  .op-grid .op-moves { display: none; }
+}

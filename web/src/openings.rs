@@ -262,11 +262,23 @@ pub fn Openings() -> impl IntoView {
     let done = learned();
     let done_count = done.len();
     let done = StoredValue::new(done);
-    Effect::new(move |_| {
+    let all_fams = RwSignal::new(false);
+    Effect::new(move |prev: Option<()>| {
         query.track();
         gambits.track();
         family.track();
         visible.set(PAGE);
+        // Picking a family or filter far down the page: bring the explorer's top back into view.
+        if prev.is_some() {
+            if let Some(el) = crate::util::window()
+                .document()
+                .and_then(|d| d.query_selector(".op-explorer-head").ok().flatten())
+            {
+                if el.get_bounding_client_rect().top() < 0.0 {
+                    el.scroll_into_view();
+                }
+            }
+        }
     });
 
     // Practise a random line: from the open family, the gambits, or everything.
@@ -296,7 +308,7 @@ pub fn Openings() -> impl IntoView {
                 <div class="op-feats">{featured(&GAMBITS, d)}</div>
                 <h3 class="op-section">"Every family"</h3>
                 <div class="op-grid">
-                    {fams.iter().map(|(f, idx)| {
+                    {fams.iter().take(if all_fams.get() { usize::MAX } else { FAMS_SHOWN }).map(|(f, idx)| {
                         let f = *f;
                         // The family's main line: its shortest.
                         let main = idx.iter().map(|&i| &lines()[i]).min_by_key(|l| l.moves.len()).unwrap();
@@ -312,6 +324,9 @@ pub fn Openings() -> impl IntoView {
                         }
                     }).collect_view()}
                 </div>
+                {(!all_fams.get() && fams.len() > FAMS_SHOWN).then(|| view! {
+                    <button class="btn more" on:click=move |_| all_fams.set(true)>{format!("Show all {} families", fams.len())}</button>
+                })}
             }
             .into_any());
         }
@@ -378,6 +393,9 @@ pub fn Openings() -> impl IntoView {
         </section>
     }
 }
+
+/// Families listed before "Show all".
+const FAMS_SHOWN: usize = 24;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
