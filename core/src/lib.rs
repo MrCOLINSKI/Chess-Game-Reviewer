@@ -8,4 +8,5 @@ pub mod pgn;
 pub mod puzzle;
 
 pub mod score;
+pub mod teach;
 pub mod uci;

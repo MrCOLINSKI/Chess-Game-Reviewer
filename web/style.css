@@ -443,6 +443,7 @@ button { font: inherit; color: inherit; }
 .opening-page { max-width: 1120px; margin: 0 auto; }
 .opening-page h2 { margin: 0; font-size: 20px; }
 .op-controls { margin-left: 0; }
+.opening-page .movelist { order: 0; }
 .op-play { flex-wrap: nowrap; }
 .op-play .select { flex: none; width: 118px; }
 .op-play .btn { flex: 1; min-width: 0; white-space: normal; line-height: 1.25; justify-content: center; text-align: center; }
@@ -463,6 +464,16 @@ button { font: inherit; color: inherit; }
 .op-bar { display: block; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; margin-top: 2px; }
 .op-bar > span { display: block; height: 100%; background: var(--win); }
 .op-desc { margin: 6px 0 0; font-size: 14px; max-width: 60ch; }
+.op-note { font-size: 13px; color: var(--muted); padding: 0 2px; }
+.op-now { font-size: 13px; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-alts { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.op-alt { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 12px; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; font-size: 13.5px; text-align: left; color: var(--text); cursor: pointer; }
+.op-alt:first-child { border-top: 0; }
+.op-alt:hover { background: var(--surface-2); }
+.op-alt.mine { background: color-mix(in srgb, var(--win) 10%, var(--surface)); }
+.op-alt-move { font-weight: 700; font-variant-numeric: tabular-nums; }
+.op-alt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-alt-n { color: var(--muted); font-size: 12px; }
 @media (max-width: 760px) {
   .op-row { grid-template-columns: minmax(0, 1fr) 36px; }
   .op-row .op-moves { display: none; }

@@ -156,6 +156,15 @@ fn mark_learned(i: usize) {
     }
 }
 
+/// Move number before the move at `ply` (0-based): "3." for White, "3..." for Black.
+fn move_no(ply: usize) -> String {
+    format!(
+        "{}{}",
+        ply / 2 + 1,
+        if ply.is_multiple_of(2) { "." } else { "..." }
+    )
+}
+
 /// "1. e4 c5 2. Nf3" from SAN moves.
 fn numbered(moves: &[String]) -> String {
     moves
@@ -402,8 +411,14 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let moves: RwSignal<Vec<Move>> = RwSignal::new(ms);
     let sans = RwSignal::new(line.moves.clone());
     let n = line.moves.len();
+    let line_gambit = line.is_gambit();
     let len = move || moves.with(Vec::len);
-    let ply = RwSignal::new(n);
+    // Arriving from "Other moves here" starts at the move that was picked.
+    let start_ply = crate::util::session_get("op_ply")
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&p| p <= n);
+    crate::util::session_set("op_ply", "");
+    let ply = RwSignal::new(start_ply.unwrap_or(n));
     let mode = RwSignal::new(Mode::Watch);
     // "Next line" keeps the colour being practised; otherwise the line's own side.
     let carried = practice
@@ -776,6 +791,37 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
         .max_by_key(|(_, l)| l.moves.len())
         .map(|(i, _)| i);
 
+    // Note on the move just played, while watching the book line.
+    let watch_note = move || {
+        let p = ply.get();
+        if p == 0 || p > n {
+            return None;
+        }
+        let (before, mv) = positions.with(|ps| moves.with(|ms| (ps[p - 1].clone(), ms[p - 1])));
+        // The book's reply: the line's next move, or the main continuation past its end.
+        let next = moves.with(|ms| ms.get(p).copied()).or_else(|| {
+            let here: Vec<String> = sans.with(|s| s[..p].to_vec());
+            let (san, _, _) = review_core::teach::alternatives(&here).into_iter().next()?;
+            let after = positions.with(|ps| ps[p].clone());
+            shakmaty::san::San::from_ascii(san.as_bytes())
+                .ok()?
+                .to_move(&after)
+                .ok()
+        });
+        let note = review_core::teach::move_note(&before, &mv, next.as_ref(), line_gambit);
+        let san = sans.with(|s| s[p - 1].clone());
+        let num = move_no(p - 1);
+        Some(format!("{num} {san}: {note}"))
+    };
+    let so_far = move || {
+        let p = ply.get().min(n);
+        if p == 0 {
+            return None;
+        }
+        let here: Vec<String> = sans.with(|s| s[..p].to_vec());
+        review_core::teach::named_so_far(&here).map(|l| l.name.clone())
+    };
+
     let side_label = move || {
         if side.get() == Color::White {
             "White"
@@ -817,12 +863,13 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                     </div>
                 </div>
                 <div class="panel pz-panel">
+                    {move || (mode.get() != Mode::Play).then(|| so_far().map(|n| view! { <div class="op-now"><span class="muted">"You’re in "</span><b>{n}</b></div> })).flatten()}
                     <div class="comment pz-msg"
                         class:wrong=move || note.with(|m| m.as_deref().is_some_and(|m| m.starts_with("Not") || m.contains("Stockfish wins")))
                         class:ok=move || note.with(|m| m.as_deref().is_some_and(|m| m.starts_with("You know") || m.ends_with("win!")))>
                         <span class="c-text">{move || match (mode.get(), note.get()) {
                             (_, Some(m)) => m,
-                            (Mode::Watch, None) => "Step through the moves, practise the line, or play on from it against Stockfish.".to_string(),
+                            (Mode::Watch, None) => watch_note().unwrap_or_else(|| "Starting position. Press ▶ Play through, or step through the moves.".to_string()),
                             (Mode::Practice, None) => {
                                 let p = ply.get();
                                 let mine = (p..n).filter(|&i| turn_at(i) == side.get()).count();
@@ -838,6 +885,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                             }
                         }}</span>
                     </div>
+                    {move || (mode.get() == Mode::Practice).then(watch_note).flatten().map(|t| view! { <div class="op-note">{t}</div> })}
                     <div class="row pz-actions">
                         {move || match mode.get() {
                             Mode::Watch => view! {
@@ -871,11 +919,39 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                             on:click=move |_| start_play()>{move || if mode.get() == Mode::Play { "New game".to_string() } else { format!("Play on vs Stockfish as {}", side_label()) }}</button>
                     </div>
                     <div class="card movelist">{move_list}</div>
+                    {move || (mode.get() == Mode::Watch).then(|| {
+                        let p = ply.get();
+                        let here: Vec<String> = sans.with(|s| s[..p.min(s.len())].to_vec());
+                        let alts = review_core::teach::alternatives(&here);
+                        let this_next = sans.with(|s| s.get(p).cloned());
+                        (!alts.is_empty()).then(|| view! {
+                            <div class="op-related">
+                                <div class="muted small">{if p == 0 { "First moves".to_string() } else { format!("Other moves here ({} in the book)", alts.len()) }}</div>
+                                <div class="op-alts">
+                                    {alts.into_iter().take(10).map(|(san, idx, count)| {
+                                        let mine = this_next.as_deref() == Some(san.as_str());
+                                        let l = &lines()[idx];
+                                        let label = l.variation().unwrap_or(l.family()).to_string();
+                                        let num = move_no(p);
+                                        view! {
+                                            <button class="op-alt" class:mine=mine title=l.name.clone() on:click=move |_| {
+                                                if mine { step(1); } else {
+                                                    crate::util::session_set("op_ply", &(p + 1).to_string());
+                                                    go(Route::Opening(idx, false));
+                                                }
+                                            }>
+                                                <span class="op-alt-move">{num}" "{san}</span>
+                                                <span class="op-alt-name">{label}</span>
+                                                <span class="op-alt-n">{if mine { "this line".to_string() } else { format!("{count}") }}</span>
+                                            </button>
+                                        }
+                                    }).collect_view()}
+                                </div>
+                            </div>
+                        })
+                    }).flatten()}
                     {parent.map(|i| view! {
                         <div class="op-related"><div class="muted small">"Grows out of"</div><div class="list">{line_row(i, learned().contains(&i))}</div></div>
-                    })}
-                    {(!next_lines.is_empty()).then(|| view! {
-                        <div class="op-related"><div class="muted small">"Continues into"</div><div class="list">{next_lines.iter().map(|&i| line_row(i, learned().contains(&i))).collect_view()}</div></div>
                     })}
                 </div>
             </div>

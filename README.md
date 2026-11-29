@@ -12,8 +12,9 @@ cross (Retry / Solution / Next), correct moves get a tick, with a timer, streak 
 
 **Openings** (`#/openings`): "Start here" classics and famous gambits with short notes and board previews,
 then all 3,865 named lines of the Lichess `chess-openings` set (CC0), including
-1,284 gambits, grouped into 149 families. Search by name, ECO code or moves; step through any line, see
-the line it grows out of and the lines it continues into, practise it as either side against the book (a clean run marks it learned; progress shows per
+1,284 gambits, grouped into 149 families. Search by name, ECO code or moves; step through any line with a plain-English note on every move
+(develops, pins, attacks, eyes f7, offers the gambit pawn, sacrifices…, from `core/src/teach.rs`), see
+which named opening you're in at each move, and branch into the book's other moves from any position; practise it as either side against the book (a clean run marks it learned; progress shows per
 family), drill random lines, then play on from the
 end of the line against Stockfish limited to ~1350–2500 Elo (`UCI_LimitStrength`).
 
