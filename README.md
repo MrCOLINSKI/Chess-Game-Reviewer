@@ -4,6 +4,10 @@ Enter a chess.com username, pick a game, get a full engine review:
 move labels (Brilliant, Great, Best, Excellent, Good, Book, Forced, Inaccuracy, Mistake, Miss, Blunder),
 accuracy per player, eval bar + graph, best-move arrows, opening name. Paste-a-PGN works too.
 
+**Puzzles** (`#/puzzles`): ~8,700 tactics from the [Lichess puzzle database](https://database.lichess.org/#puzzles)
+(CC0), ~460 per 100 rating points from 700 to 2500, filterable by difficulty and theme, with hints,
+solutions, and a solved count and streak kept in the browser. `tools/pick_puzzles.py` regenerates the set.
+
 A quick depth-8 pass makes the review usable within seconds, then a second pass refines it at the
 chosen depth. Finished reviews are saved in the browser (localStorage, last 200), so reopening a game is instant.
 
@@ -21,6 +25,7 @@ Everything runs in the browser — no server:
 |---|---|
 | `core/` | Pure Rust logic, unit-tested natively (`cargo test -p review-core`) |
 | `web/` | Leptos UI, Stockfish assets, `_headers`, `index.html` |
+| `tools/` | `pick_puzzles.py`: picks the bundled puzzle set from the Lichess dump |
 | `e2e/` | Local static server + Playwright smoke test (mocked chess.com; fails on page errors) |
 
 ## Build

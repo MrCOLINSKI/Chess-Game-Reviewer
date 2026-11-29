@@ -5,6 +5,7 @@ mod engine;
 mod games;
 mod home;
 mod icons;
+mod puzzles;
 mod review_view;
 mod samples;
 mod saved;

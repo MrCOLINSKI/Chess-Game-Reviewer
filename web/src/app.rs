@@ -17,6 +17,7 @@ pub enum Route {
         id: String,
     },
     Pgn,
+    Puzzles,
 }
 
 impl Route {
@@ -54,6 +55,7 @@ impl Route {
                 _ => Route::Home,
             },
             ["pgn"] => Route::Pgn,
+            ["puzzles"] => Route::Puzzles,
             _ => Route::Home,
         }
     }
@@ -74,6 +76,7 @@ impl Route {
                 id,
             } => format!("#/r/{}/{year}/{month:02}/{}", enc(user), enc(id)),
             Route::Pgn => "#/pgn".into(),
+            Route::Puzzles => "#/puzzles".into(),
         }
     }
 }
@@ -143,6 +146,7 @@ pub fn App() -> impl IntoView {
         } => view! { <crate::review_view::ChessComReview user=user year=year month=month id=id/> }
             .into_any(),
         Route::Pgn => view! { <crate::review_view::PgnReview/> }.into_any(),
+        Route::Puzzles => view! { <crate::puzzles::Puzzles/> }.into_any(),
     };
 
     view! {
@@ -152,11 +156,14 @@ pub fn App() -> impl IntoView {
                 <span class="brand-mark" aria-hidden="true">"♞"</span>
                 <span>"Hindsight"</span>
             </a>
-            <span class="topbar-tag">"Stockfish 19"</span>
+            <nav class="topbar-nav">
+                <a href="#/" class:active=move || route.get() != Route::Puzzles>"Review"</a>
+                <a href="#/puzzles" class:active=move || route.get() == Route::Puzzles>"Puzzles"</a>
+            </nav>
         </header>
         <main class="page">{page}</main>
         <footer class="footer">
-            "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com public API. Pieces by Cburnett (CC BY-SA 3.0). Not affiliated with chess.com."
+            "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com public API. Puzzles from the Lichess puzzle database (CC0). Pieces by Cburnett (CC BY-SA 3.0). Not affiliated with chess.com."
         </footer>
     }
 }

@@ -15,6 +15,9 @@ pub struct BoardState<'a> {
     pub arrow: Option<(u8, u8)>,
     /// Animate the last move's piece sliding in from its origin square.
     pub slide: bool,
+    /// Picked-up piece and where it can go (puzzles).
+    pub selected: Option<u8>,
+    pub targets: &'a [u8],
 }
 
 fn xy(sq: u8, flipped: bool) -> (f64, f64) {
@@ -66,6 +69,10 @@ pub fn board_svg(s: &BoardState) -> String {
             y,
             &format!(r#"fill="{}" opacity="0.38""#, class_color(c)),
         );
+    }
+    if let Some(sq) = s.selected {
+        let (x, y) = xy(sq, s.flipped);
+        square(&mut o, x, y, r#"class="sq-sel""#);
     }
     if s.pos.is_check() {
         let turn = s.pos.turn();
@@ -121,6 +128,22 @@ pub fn board_svg(s: &BoardState) -> String {
             None => {
                 let _ = write!(o, r##"<use href="#{id}" transform="translate({x},{y})"/>"##);
             }
+        }
+    }
+    for &sq in s.targets {
+        let (x, y) = xy(sq, s.flipped);
+        let (cx, cy) = (x + 20.0, y + 20.0);
+        if s.pos
+            .board()
+            .piece_at(shakmaty::Square::new(sq as u32))
+            .is_some()
+        {
+            let _ = write!(
+                o,
+                r#"<circle cx="{cx}" cy="{cy}" r="17" class="tgt-ring"/>"#
+            );
+        } else {
+            let _ = write!(o, r#"<circle cx="{cx}" cy="{cy}" r="6" class="tgt-dot"/>"#);
         }
     }
     if let Some((f, t)) = s.arrow {

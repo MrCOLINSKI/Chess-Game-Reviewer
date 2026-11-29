@@ -5,6 +5,7 @@ pub mod chesscom;
 pub mod review;
 
 pub mod pgn;
+pub mod puzzle;
 
 pub mod score;
 pub mod uci;

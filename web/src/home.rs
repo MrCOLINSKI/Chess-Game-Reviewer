@@ -229,6 +229,8 @@ fn SampleReview() -> impl IntoView {
                     badge: (ply == key_ply).then_some((mv.to, class)),
                     arrow: None,
                     slide: !instant.get_untracked(),
+                    selected: None,
+                    targets: &[],
                 })
             }
         };

@@ -69,7 +69,11 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                     // unless a month was asked for, show the newest of the last 3 that has games.
                     let tries = if requested.is_some() { 1 } else { 3 };
                     let mut shown = None;
-                    for m in list.iter().skip_while(|m| Some(*m) != pick.as_ref()).take(tries) {
+                    for m in list
+                        .iter()
+                        .skip_while(|m| Some(*m) != pick.as_ref())
+                        .take(tries)
+                    {
                         let g = api::games(m, &user).await;
                         let found = !matches!(&g, Ok(v) if v.is_empty());
                         shown = Some((m.clone(), g));

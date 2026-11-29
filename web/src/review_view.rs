@@ -386,6 +386,8 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 badge,
                 arrow,
                 slide: false,
+                selected: None,
+                targets: &[],
             })
         }
     };
