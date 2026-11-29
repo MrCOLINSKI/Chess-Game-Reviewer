@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI build (Cloudflare Pages / Netlify): install Rust + Trunk, build into web/dist.
+# CI build (GitHub Actions -> Cloudflare Pages): install Rust + Trunk, build into web/dist.
 set -euo pipefail
 curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --target wasm32-unknown-unknown
 . "$HOME/.cargo/env"

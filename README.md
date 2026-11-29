@@ -35,12 +35,11 @@ Dev server: `cd web && trunk serve`, or `python3 e2e/serve.py 8080` to serve a r
 
 ## Deploy
 
-`build.sh` installs Rust and Trunk, then builds into `web/dist`. The first build takes a few minutes.
+Live at https://hindsight-5ru.pages.dev (Cloudflare Pages).
 
-**Cloudflare Pages:** *Connect to Git* → this repo, branch `main`, framework preset *None*,
-build command `bash build.sh`, build output directory `web/dist`.
-
-**Netlify:** import the repo; `netlify.toml` already points at `build.sh`.
+Every push to `main` runs `.github/workflows/deploy.yml`: `build.sh` installs Rust and Trunk,
+builds into `web/dist`, and `wrangler pages deploy` uploads it to the `hindsight` Pages project.
+It needs the repo secret `CLOUDFLARE_API_TOKEN` (a token with *Account → Cloudflare Pages → Edit*).
 
 `web/_headers` (copied into `dist`) sets long cache lifetimes for the engine and assets.
 

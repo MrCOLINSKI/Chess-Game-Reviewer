@@ -1,5 +1,0 @@
-# Netlify builds the Rust/WASM app with Trunk (see build.sh) and serves web/dist.
-# web/_headers (copied into dist) sets cache lifetimes.
-[build]
-  publish = "web/dist"
-  command = "bash build.sh"
