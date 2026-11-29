@@ -5,8 +5,10 @@ move labels (Brilliant, Great, Best, Excellent, Good, Book, Forced, Inaccuracy, 
 accuracy per player, eval bar + graph, best-move arrows, opening name. Paste-a-PGN works too.
 
 **Puzzles** (`#/puzzles`): ~8,700 tactics from the [Lichess puzzle database](https://database.lichess.org/#puzzles)
-(CC0), ~460 per 100 rating points from 700 to 2500, served in random order, with hints, solutions,
-and a solved count and streak kept in the browser. `tools/pick_puzzles.py` regenerates the set.
+(CC0). You get a puzzle rating (Elo against each puzzle's rating) and puzzles are picked near it. A
+prompt and two-step hint come from the puzzle's themes; a wrong move stays on the board with a red
+cross (Retry / Solution / Next), correct moves get a tick, with a timer, streak and recent-results strip.
+`tools/pick_puzzles.py` regenerates the set.
 
 **Openings** (`#/openings`): "Start here" classics and famous gambits with short notes and board previews,
 then all 3,865 named lines of the Lichess `chess-openings` set (CC0), including

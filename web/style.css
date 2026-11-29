@@ -225,6 +225,7 @@ button { font: inherit; color: inherit; }
 .sq-l { fill: var(--sq-l); }
 .sq-d { fill: var(--sq-d); }
 .sq-last { fill: rgba(240, 200, 80, 0.45); }
+.sq-wrong { fill: rgba(220, 70, 60, 0.5); }
 .sq-check { fill: rgba(220, 60, 50, 0.55); }
 .sq-sel { fill: rgba(80, 140, 90, 0.45); }
 .tgt-dot { fill: rgba(30, 40, 35, 0.28); }
@@ -372,7 +373,7 @@ button { font: inherit; color: inherit; }
 .pz-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .pz-head h1 { margin: 0; font-size: 22px; }
 .pz-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
-.pz-board { width: 100%; max-width: min(640px, calc(100svh - 240px)); min-width: 280px; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-tap-highlight-color: transparent; }
+.pz-board { width: 100%; max-width: min(640px, calc(100svh - 300px)); min-width: 280px; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-tap-highlight-color: transparent; }
 .pz-msg { min-height: 52px; }
 .pz-msg.wrong { --c: var(--loss); } .pz-msg.wrong .c-text { color: var(--loss); font-weight: 600; }
 .pz-msg.ok .c-text { color: var(--win); font-weight: 600; }
@@ -381,8 +382,47 @@ button { font: inherit; color: inherit; }
 .pz-actions .btn { flex: 1; }
 @media (max-width: 760px) {
   .pz-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .pz-board { max-width: none; min-width: 0; }
+  .pz-board, .pz-main { max-width: none; min-width: 0; }
 }
+
+/* puzzle trainer */
+.pz-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%; max-width: min(640px, calc(100svh - 300px)); }
+.pz-main .pz-board { max-width: none; min-width: 0; }
+.pz-bubble { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; min-height: 76px; }
+.pz-bubble-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; }
+.pz-bubble-text { margin-top: 4px; font-size: 14px; line-height: 1.4; }
+.pz-bubble.bad { border-color: color-mix(in srgb, var(--loss) 45%, var(--line)); }
+.pz-bubble.bad .pz-bubble-title { color: var(--loss); }
+.pz-bubble.good { border-color: color-mix(in srgb, var(--win) 45%, var(--line)); }
+.pz-bubble.good .pz-bubble-title { color: var(--win); }
+.pz-bubble.hint { border-color: color-mix(in srgb, #d9a22a 55%, var(--line)); }
+.pz-bubble .sq { width: 16px; height: 16px; border-radius: 3px; }
+.pz-ico { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 800; }
+.pz-ico.bad { background: var(--loss); } .pz-ico.good { background: var(--win); } .pz-ico.hint { background: #d9a22a; }
+.pz-status { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.pz-rating { display: flex; align-items: center; gap: 10px; }
+.pz-rating-num { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pz-delta { font-weight: 700; font-size: 14px; color: var(--loss); animation: pz-pop .35s ease-out; }
+.pz-delta.up { color: var(--win); }
+@keyframes pz-pop { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+.pz-streak { font-weight: 700; font-size: 14px; }
+.pz-timer { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 14px; }
+.pz-hist { display: flex; gap: 4px; min-height: 20px; flex-wrap: wrap; }
+.pz-dot { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; font-weight: 800; color: #fff; background: var(--loss); }
+.pz-dot.won { background: var(--win); }
+.pz-toolbar { display: flex; gap: 6px; align-items: stretch; }
+.pz-tool { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 0; border-radius: var(--r-ctl); background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pz-tool:hover { background: var(--line); }
+.pz-tool:disabled { opacity: .45; cursor: default; }
+.pz-tool-ico { font-size: 17px; line-height: 1; }
+.pz-retry { flex: 1.6; justify-content: center; background: var(--loss); color: #fff; font-size: 16px; }
+.pz-retry:hover { filter: brightness(1.07); }
+.pz-next { flex: 2; justify-content: center; font-size: 16px; }
+.verdict { animation: pz-badge .25s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes pz-badge { from { opacity: 0; } to { opacity: 1; } }
+
+.puzzles .pz-layout { grid-template-columns: minmax(0, min(640px, calc(100svh - 300px))) 320px; justify-content: center; }
+@media (max-width: 760px) { .puzzles .pz-layout { grid-template-columns: minmax(0, 1fr); } }
 
 /* openings */
 .openings { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }

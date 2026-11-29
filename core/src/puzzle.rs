@@ -97,6 +97,76 @@ pub fn move_between(pos: &Chess, from: u8, to: u8, expected: Option<&Move>) -> O
         .or_else(|| cands.first().copied())
 }
 
+/// What to say before the solver moves, and the hint, from the puzzle's themes.
+pub fn coach(themes: &[String]) -> (String, &'static str) {
+    let has = |t: &str| themes.iter().any(|x| x == t);
+    let mate_in = (1..=5).find(|n| has(&format!("mateIn{n}")));
+    let prompt = match mate_in {
+        Some(1) => "There\u{2019}s checkmate in one. Find it.".to_string(),
+        Some(n) => format!("There\u{2019}s checkmate in {n}. Find it."),
+        None if has("hangingPiece") => "Something is left undefended. Can you win it?".into(),
+        None if has("trappedPiece") => "One piece has nowhere to go. Can you win it?".into(),
+        None if has("promotion") || has("advancedPawn") => {
+            "A pawn is close to queening. Make it count.".into()
+        }
+        None if has("defensiveMove") || has("equality") => {
+            "You\u{2019}re under pressure. Find the best defence.".into()
+        }
+        None if has("crushing") => "There\u{2019}s a winning move here. Find it.".into(),
+        None => "Find the best move.".into(),
+    };
+    const HINTS: [(&str, &str); 18] = [
+        ("backRankMate", "The back rank is weak."),
+        ("smotheredMate", "The king is boxed in by its own pieces."),
+        ("doubleCheck", "Two pieces can give check at once."),
+        ("fork", "Look for a fork: one piece attacking two."),
+        (
+            "skewer",
+            "Look for a skewer: attack a piece with another behind it.",
+        ),
+        ("pin", "Something is pinned and can\u{2019}t move away."),
+        ("discoveredAttack", "Move one piece to unmask another."),
+        ("hangingPiece", "Look for a piece that nothing protects."),
+        ("trappedPiece", "Find the piece with no safe squares."),
+        ("capturingDefender", "Take out the defender first."),
+        ("deflection", "Lure a defender away from its job."),
+        ("attraction", "Drag a piece onto a bad square."),
+        ("sacrifice", "It\u{2019}s worth giving something up here."),
+        ("intermezzo", "Look for an in-between move."),
+        (
+            "quietMove",
+            "The best move isn\u{2019}t a check or a capture.",
+        ),
+        ("promotion", "Push the pawn, or clear its path."),
+        ("zugzwang", "Whatever they move next will hurt them."),
+        ("defensiveMove", "Deal with the threat first."),
+    ];
+    let hint = HINTS
+        .iter()
+        .find(|(t, _)| has(t))
+        .map(|(_, h)| *h)
+        .unwrap_or(if mate_in.is_some() {
+            "Start with a check."
+        } else {
+            "Check every check, capture and threat."
+        });
+    (prompt, hint)
+}
+
+/// Rating points won (positive) or lost (negative) for a solve or a miss:
+/// Elo against the puzzle's rating, moving faster for the first 20 puzzles.
+pub fn rating_change(player: i32, puzzle: i32, solved: bool, played: u32) -> i32 {
+    let k = if played < 20 { 40.0 } else { 20.0 };
+    let expected = 1.0 / (1.0 + 10f64.powf((puzzle - player) as f64 / 400.0));
+    let score = if solved { 1.0 } else { 0.0 };
+    let d = (k * (score - expected)).round() as i32;
+    if solved {
+        d.max(1)
+    } else {
+        d.min(-1)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,6 +188,18 @@ mod tests {
         assert!(accepts(p, 1, pos, &m));
         let wrong = move_between(pos, 55, 63, None).unwrap(); // Kh8: legal, not the mate
         assert!(!accepts(p, 1, pos, &wrong));
+    }
+
+    #[test]
+    fn coaching_and_rating() {
+        let t = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        assert!(coach(&t("endgame mate mateIn2 short")).0.contains("in 2"));
+        assert!(coach(&t("fork middlegame")).1.contains("fork"));
+        assert_eq!(coach(&t("middlegame")).0, "Find the best move.");
+        assert_eq!(rating_change(800, 800, true, 50), 10);
+        assert_eq!(rating_change(800, 800, false, 50), -10);
+        assert!(rating_change(800, 1400, true, 50) > rating_change(800, 600, true, 50));
+        assert!(rating_change(800, 600, false, 5) < rating_change(800, 600, false, 50));
     }
 
     /// Every bundled puzzle loads and its whole line is legal.

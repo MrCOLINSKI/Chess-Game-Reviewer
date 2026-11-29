@@ -5,7 +5,7 @@ use crate::util;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use review_core::pgn::move_squares;
-use review_core::puzzle::{accepts, move_between, parse_all, Puzzle};
+use review_core::puzzle::{accepts, coach, move_between, parse_all, rating_change, Puzzle};
 use shakmaty::{Chess, Color, Move, Position};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -36,12 +36,16 @@ async fn load() -> Result<Arc<Vec<Puzzle>>, String> {
     Ok(all)
 }
 
+/// Where the solver is in the current puzzle.
 #[derive(Clone, Copy, PartialEq)]
 enum Status {
+    /// The opponent's set-up move (or reply) is about to be played.
+    Waiting,
     YourMove,
+    /// A wrong move is on the board; Retry, Solution or Next.
     Wrong,
-    Replying,
     Solved,
+    /// The solution was shown.
     Revealed,
 }
 
@@ -54,8 +58,8 @@ struct Run {
     solver: Color,
     /// Moves of `line` on the board.
     step: usize,
-    /// A different mating move the solver found (ends the puzzle).
-    alt: Option<(Chess, Move)>,
+    /// A move played off the line: a different mate (solves it) or a mistake (shown until Retry).
+    extra: Option<(Chess, Move)>,
 }
 
 impl Run {
@@ -66,11 +70,11 @@ impl Run {
             solver: p.solver()?,
             puzzle: Arc::new(p.clone()),
             step: 0,
-            alt: None,
+            extra: None,
         })
     }
     fn current(&self) -> (&Chess, Option<&Move>) {
-        match (&self.alt, self.step) {
+        match (&self.extra, self.step) {
             (Some((pos, m)), _) => (pos, Some(m)),
             (None, 0) => (&self.start, None),
             (None, s) => (&self.line[s - 1].0, Some(&self.line[s - 1].1)),
@@ -83,30 +87,70 @@ impl Run {
             self.step += 1;
         }
     }
-    fn done(&self) -> bool {
-        self.alt.is_some() || self.step == self.line.len()
+    fn at_end(&self) -> bool {
+        self.step == self.line.len()
     }
 }
 
-fn stat(key: &str) -> u32 {
+fn stored<T: std::str::FromStr>(key: &str, default: T) -> T {
     util::store_get(key)
         .and_then(|v| v.parse().ok())
-        .unwrap_or(0)
+        .unwrap_or(default)
 }
+
+/// Starting puzzle rating for a new player.
+const START_RATING: i32 = 800;
+/// Results kept in the strip under the board.
+const HISTORY: usize = 12;
 
 #[component]
 pub fn Puzzles() -> impl IntoView {
     let all = RwSignal::new(None::<Result<Arc<Vec<Puzzle>>, String>>);
     let run = RwSignal::new(None::<Run>);
-    let status = RwSignal::new(Status::YourMove);
+    let status = RwSignal::new(Status::Waiting);
     let selected = RwSignal::new(None::<u8>);
+    // Tick (true) or cross (false) on a square after the solver's move.
+    let verdict = RwSignal::new(None::<(u8, bool)>);
+    // Hint stage: 0 none, 1 piece shown, 2 move shown.
+    let hint = RwSignal::new(0u8);
+    // Still counts for rating: no mistake, hint or solution yet.
+    let rated = RwSignal::new(true);
+    let rating = RwSignal::new(stored("puz_rating", START_RATING));
+    let played = RwSignal::new(stored("puz_played", 0u32));
+    let streak = RwSignal::new(stored("puz_streak", 0u32));
+    let delta = RwSignal::new(None::<i32>);
+    let history = RwSignal::new(
+        util::store_get("puz_hist")
+            .unwrap_or_default()
+            .chars()
+            .map(|c| c == '1')
+            .collect::<Vec<bool>>(),
+    );
+    let started = RwSignal::new(js_sys::Date::now());
+    let now = RwSignal::new(js_sys::Date::now());
     // Last (puzzle, moves on board) drawn: a piece slides only on the first draw after a move.
     let drawn = StoredValue::new((String::new(), usize::MAX));
-    let failed = RwSignal::new(false);
-    let solved = RwSignal::new(stat("puz_solved"));
-    let streak = RwSignal::new(stat("puz_streak"));
-    // Timers from an earlier puzzle must not touch the current one.
+    // Timers from an earlier puzzle or attempt must not touch the current one.
     let token = RwSignal::new(0u32);
+    // Recently seen puzzle ids, so they don't come back straight away.
+    let recent = StoredValue::new(Vec::<String>::new());
+
+    let clock = set_interval_with_handle(
+        move || {
+            if matches!(
+                status.get_untracked(),
+                Status::YourMove | Status::Waiting | Status::Wrong
+            ) {
+                now.set(js_sys::Date::now());
+            }
+        },
+        Duration::from_millis(500),
+    );
+    on_cleanup(move || {
+        if let Ok(h) = clock {
+            h.clear();
+        }
+    });
 
     let reload = move || {
         all.set(None);
@@ -137,6 +181,65 @@ pub fn Puzzles() -> impl IntoView {
         });
     };
 
+    // Rated result: once per puzzle, on the first solve or the first mistake/hint/solution.
+    let settle = move |won: bool| {
+        if !rated.get_untracked() {
+            return;
+        }
+        rated.set(false);
+        let Some(pr) = run.with_untracked(|r| r.as_ref().map(|r| r.puzzle.rating as i32)) else {
+            return;
+        };
+        let d = rating_change(rating.get_untracked(), pr, won, played.get_untracked());
+        rating.update(|r| *r = (*r + d).max(100));
+        played.update(|p| *p += 1);
+        delta.set(Some(d));
+        streak.update(|s| *s = if won { *s + 1 } else { 0 });
+        history.update(|h| {
+            h.push(won);
+            if h.len() > HISTORY {
+                h.remove(0);
+            }
+        });
+        util::store_set("puz_rating", &rating.get_untracked().to_string());
+        util::store_set("puz_played", &played.get_untracked().to_string());
+        util::store_set("puz_streak", &streak.get_untracked().to_string());
+        util::store_set(
+            "puz_hist",
+            &history.with_untracked(|h| {
+                h.iter()
+                    .map(|&w| if w { '1' } else { '0' })
+                    .collect::<String>()
+            }),
+        );
+    };
+
+    // Set up the current puzzle from its start (also used by Retry).
+    let begin = move || {
+        token.update(|t| *t += 1);
+        run.update(|r| {
+            if let Some(r) = r {
+                r.step = 0;
+                r.extra = None;
+            }
+        });
+        status.set(Status::Waiting);
+        selected.set(None);
+        verdict.set(None);
+        hint.set(0);
+        started.set(js_sys::Date::now());
+        now.set(js_sys::Date::now());
+        // Show the position, then the opponent's move that sets up the puzzle.
+        after(
+            500,
+            Box::new(move || {
+                advance();
+                status.set(Status::YourMove);
+            }),
+        );
+    };
+
+    // A puzzle near the player's rating, not one seen recently.
     let next = move || {
         let Some(Ok(list)) = all.get_untracked() else {
             return;
@@ -144,27 +247,27 @@ pub fn Puzzles() -> impl IntoView {
         if list.is_empty() {
             return;
         }
-        // Any puzzle at all, never the same one twice in a row.
-        let last = run.with_untracked(|r| r.as_ref().map(|r| r.puzzle.id.clone()));
-        let pick = loop {
-            let p = &list[(js_sys::Math::random() * list.len() as f64) as usize % list.len()];
-            if list.len() == 1 || Some(&p.id) != last.as_ref() {
-                break p;
+        let r = rating.get_untracked();
+        let seen = recent.get_value();
+        let pick = [75, 150, 300, 600, 5000].iter().find_map(|&w| {
+            let pool: Vec<&Puzzle> = list
+                .iter()
+                .filter(|p| (p.rating as i32 - r).abs() <= w && !seen.contains(&p.id))
+                .collect();
+            (!pool.is_empty())
+                .then(|| pool[(js_sys::Math::random() * pool.len() as f64) as usize % pool.len()])
+        });
+        let Some(pick) = pick else { return };
+        recent.update_value(|v| {
+            v.push(pick.id.clone());
+            if v.len() > 50 {
+                v.remove(0);
             }
-        };
-        token.update(|t| *t += 1);
+        });
         run.set(Run::new(pick));
-        status.set(Status::Replying);
-        selected.set(None);
-        failed.set(false);
-        // Show the position, then the opponent's move that sets up the puzzle.
-        after(
-            600,
-            Box::new(move || {
-                advance();
-                status.set(Status::YourMove);
-            }),
-        );
+        rated.set(true);
+        delta.set(None);
+        begin();
     };
 
     Effect::new(move |_| {
@@ -173,19 +276,6 @@ pub fn Puzzles() -> impl IntoView {
         }
     });
 
-    let finish = move |ok: bool| {
-        status.set(Status::Solved);
-        set_timeout(|| sound::play("solved"), Duration::from_millis(180));
-        if ok {
-            solved.update(|s| *s += 1);
-            streak.update(|s| *s += 1);
-        } else {
-            streak.set(0);
-        }
-        util::store_set("puz_solved", &solved.get_untracked().to_string());
-        util::store_set("puz_streak", &streak.get_untracked().to_string());
-    };
-
     let try_move = move |from: u8, to: u8| {
         let Some(r) = run.get_untracked() else { return };
         let (pos, _) = r.current();
@@ -193,37 +283,47 @@ pub fn Puzzles() -> impl IntoView {
             return;
         };
         selected.set(None);
+        let to_sq = move_squares(&m).1;
         if !accepts(&r.puzzle, r.step, pos, &m) {
-            if !failed.get_untracked() {
-                failed.set(true);
-                streak.set(0);
-                util::store_set("puz_streak", "0");
-            }
+            // Leave the mistake on the board, like a real game.
+            sound::play_move(pos, &m);
+            let after_pos = pos.clone().play(m).ok();
+            run.update(|r| {
+                if let (Some(r), Some(p)) = (r, after_pos) {
+                    r.extra = Some((p, m));
+                }
+            });
+            verdict.set(Some((to_sq, false)));
             status.set(Status::Wrong);
-            sound::play("wrong");
+            set_timeout(|| sound::play("wrong"), Duration::from_millis(120));
+            settle(false);
             return;
         }
+        verdict.set(Some((to_sq, true)));
+        hint.set(0);
         if r.line[r.step].1 != m {
             // A different mate: accepted, and it ends the puzzle.
             sound::play_move(pos, &m);
             let after_pos = pos.clone().play(m).ok();
             run.update(|r| {
                 if let (Some(r), Some(p)) = (r, after_pos) {
-                    r.alt = Some((p, m));
+                    r.extra = Some((p, m));
                 }
             });
-            finish(!failed.get_untracked());
+        } else {
+            advance();
+        }
+        if run.with_untracked(|r| r.as_ref().is_some_and(|r| r.extra.is_some() || r.at_end())) {
+            status.set(Status::Solved);
+            settle(true);
+            set_timeout(|| sound::play("solved"), Duration::from_millis(180));
             return;
         }
-        advance();
-        if run.with_untracked(|r| r.as_ref().is_some_and(Run::done)) {
-            finish(!failed.get_untracked());
-            return;
-        }
-        status.set(Status::Replying);
+        status.set(Status::Waiting);
         after(
             REPLY_MS,
             Box::new(move || {
+                verdict.set(None);
                 advance();
                 status.set(Status::YourMove);
             }),
@@ -231,7 +331,7 @@ pub fn Puzzles() -> impl IntoView {
     };
 
     let on_square = move |sq: u8| {
-        if !matches!(status.get_untracked(), Status::YourMove | Status::Wrong) {
+        if status.get_untracked() != Status::YourMove {
             return;
         }
         let Some(r) = run.get_untracked() else { return };
@@ -245,81 +345,56 @@ pub fn Puzzles() -> impl IntoView {
             Some(from) if from == sq => selected.set(None),
             Some(_) if own(sq) => selected.set(Some(sq)),
             Some(from) => try_move(from, sq),
-            None if own(sq) => {
-                status.set(Status::YourMove);
-                selected.set(Some(sq));
-            }
+            None if own(sq) => selected.set(Some(sq)),
             None => {}
         }
     };
 
-    let hint = move || {
+    // First press shows the piece to move, the second shows the move itself.
+    let use_hint = move || {
         let Some(r) = run.get_untracked() else { return };
-        if r.done() || status.get_untracked() == Status::Replying {
+        if status.get_untracked() != Status::YourMove || r.at_end() {
             return;
         }
-        failed.set(true);
-        selected.set(Some(move_squares(&r.line[r.step].1).0));
-        status.set(Status::YourMove);
+        settle(false);
+        let from = move_squares(&r.line[r.step].1).0;
+        hint.update(|h| *h = (*h + 1).min(2));
+        selected.set(Some(from));
     };
 
     let reveal = move || {
-        let Some(r) = run.get_untracked() else { return };
-        if r.done() {
+        if run.with_untracked(|r| r.as_ref().is_none_or(|r| r.at_end() && r.extra.is_none())) {
             return;
         }
-        token.update(|t| *t += 1);
-        selected.set(None);
-        failed.set(true);
-        status.set(Status::Revealed);
-        streak.set(0);
-        util::store_set("puz_streak", "0");
-        fn play_rest(run: RwSignal<Option<Run>>, token: RwSignal<u32>) {
-            let t = token.get_untracked();
-            set_timeout(
-                move || {
-                    if token.try_get_untracked() != Some(t) {
-                        return;
-                    }
-                    let more = run
-                        .try_update(|r| {
-                            r.as_mut().map(|r| {
-                                r.step_forward();
-                                !r.done()
-                            })
-                        })
-                        .flatten()
-                        .unwrap_or(false);
-                    if more {
-                        play_rest(run, token);
-                    }
-                },
-                Duration::from_millis(550),
-            );
-        }
-        play_rest(run, token);
+        settle(false);
+        begin_reveal(run, status, verdict, selected, hint, token);
     };
 
     let board = move || {
         run.with(|r| {
             let Some(r) = r else { return String::new() };
             let (pos, last) = r.current();
-            // Moves on the board, counting a different mate as one more.
-            let key = (r.puzzle.id.clone(), r.step + usize::from(r.alt.is_some()));
+            // Moves on the board, counting a move off the line as one more.
+            let key = (r.puzzle.id.clone(), r.step + usize::from(r.extra.is_some()));
             let slide = drawn.with_value(|(id, n)| *id == key.0 && n.wrapping_add(1) == key.1);
             drawn.set_value(key);
             let sel = selected.get();
-            let targets = sel.map(|f| targets(pos, f)).unwrap_or_default();
+            let tg = if hint.get() > 0 {
+                Vec::new()
+            } else {
+                sel.map(|f| targets(pos, f)).unwrap_or_default()
+            };
+            let arrow = (hint.get() == 2 && !r.at_end()).then(|| move_squares(&r.line[r.step].1));
             board_svg(&BoardState {
                 pos,
                 flipped: r.solver == Color::Black,
                 last: last.map(move_squares),
                 badge: None,
-                arrow: None,
+                arrow,
                 slide,
                 selected: sel,
-                targets: &targets,
-                verdict: None,
+                targets: &tg,
+                verdict: verdict.get(),
             })
         })
     };
@@ -327,63 +402,136 @@ pub fn Puzzles() -> impl IntoView {
     let on_board_click = move |ev: leptos::ev::MouseEvent| {
         let black = run.with_untracked(|r| r.as_ref().is_some_and(|r| r.solver == Color::Black));
         if let Some(sq) = square_at(&ev, black) {
+            if hint.get_untracked() > 0 && selected.get_untracked() == Some(sq) {
+                return;
+            }
             on_square(sq);
         }
     };
 
-    let message = move || {
-        let side = run.with(|r| match r.as_ref().map(|r| r.solver) {
-            Some(Color::White) => "White",
-            _ => "Black",
-        });
-        match status.get() {
-            Status::YourMove if failed.get() => format!("{side} to move. Find the best move."),
-            Status::YourMove => {
-                let first = run.with(|r| r.as_ref().is_some_and(|r| r.step <= 1));
-                if first {
-                    format!("{side} to move. Find the best move.")
+    let side = move || run.with(|r| r.as_ref().map(|r| r.solver).unwrap_or(Color::White));
+    let coach_text = move || run.with(|r| r.as_ref().map(|r| coach(&r.puzzle.themes)));
+    let done = move || matches!(status.get(), Status::Solved | Status::Revealed);
+    let timer = move || {
+        let s = ((now.get() - started.get()) / 1000.0).max(0.0) as u64;
+        format!("{}:{:02}", s / 60, s % 60)
+    };
+
+    let bubble = move || {
+        let (title, text, cls) = match status.get() {
+            Status::Wrong => (
+                "Incorrect".to_string(),
+                "That wasn\u{2019}t it. Want to try again?".to_string(),
+                "bad",
+            ),
+            Status::Solved => (
+                if rated.get() || delta.get().is_some_and(|d| d > 0) {
+                    "Solved!"
                 } else {
-                    "Correct. Keep going.".to_string()
+                    "Solved"
                 }
+                .to_string(),
+                match delta.get() {
+                    Some(d) if d > 0 => format!("Nice work. Your puzzle rating went up {d}."),
+                    _ => "You got there. This one didn\u{2019}t count for your rating.".to_string(),
+                },
+                "good",
+            ),
+            Status::Revealed => (
+                "Solution".to_string(),
+                "Here\u{2019}s how it goes. On to the next one.".to_string(),
+                "",
+            ),
+            _ if hint.get() > 0 => (
+                "Hint".to_string(),
+                format!(
+                    "{} Don\u{2019}t move until you see it!",
+                    coach_text().map(|c| c.1).unwrap_or("")
+                ),
+                "hint",
+            ),
+            _ => {
+                let s = if side() == Color::White {
+                    "White"
+                } else {
+                    "Black"
+                };
+                let correct =
+                    run.with(|r| r.as_ref().is_some_and(|r| r.step > 1)) && verdict.get().is_none();
+                (
+                    format!("{s} to move"),
+                    if correct {
+                        "Correct. Keep going!".to_string()
+                    } else {
+                        coach_text().map(|c| c.0).unwrap_or_default()
+                    },
+                    if correct { "good" } else { "" },
+                )
             }
-            Status::Wrong => "Not the move. Try again.".to_string(),
-            Status::Replying => "…".to_string(),
-            Status::Solved if failed.get() => "Solved, with help.".to_string(),
-            Status::Solved => "Solved!".to_string(),
-            Status::Revealed => "Here\u{2019}s the solution.".to_string(),
+        };
+        let swatch = if side() == Color::White {
+            "white"
+        } else {
+            "black"
+        };
+        view! {
+            <div class=format!("pz-bubble {cls}")>
+                <div class="pz-bubble-title">
+                    {match cls {
+                        "bad" => view! { <span class="pz-ico bad">"✕"</span> }.into_any(),
+                        "good" => view! { <span class="pz-ico good">"✓"</span> }.into_any(),
+                        "hint" => view! { <span class="pz-ico hint">"!"</span> }.into_any(),
+                        _ => view! { <span class=format!("sq {swatch}")></span> }.into_any(),
+                    }}
+                    {title}
+                </div>
+                <div class="pz-bubble-text">{text}</div>
+            </div>
         }
     };
 
     let info = move || {
         run.with(|r| {
-            r.as_ref().map(|r| {
-                let done = r.done() || status.get() == Status::Revealed;
+            r.as_ref().filter(|_| done() || status.get() == Status::Wrong).map(|r| {
                 let p = &r.puzzle;
-                let themes = if done {
-                    p.themes.iter().map(|t| theme_label(t)).collect::<Vec<_>>().join(" · ")
-                } else {
-                    "Themes shown after solving".to_string()
-                };
                 view! {
                     <div class="pz-meta">
-                        <span>"Rating "<b>{p.rating}</b></span>
+                        <span>"Puzzle rated "<b>{p.rating}</b></span>
                         <a href=format!("https://lichess.org/training/{}", p.id) target="_blank" rel="noopener">"Lichess #"{p.id.clone()}</a>
                     </div>
-                    <div class="muted small">{themes}</div>
+                    {done().then(|| view! { <div class="muted small">{p.themes.iter().map(|t| theme_label(t)).collect::<Vec<_>>().join(" · ")}</div> })}
                 }
             })
         })
     };
 
-    let done =
-        move || run.with(|r| r.as_ref().is_some_and(Run::done)) || status.get() == Status::Revealed;
+    let toolbar = move || {
+        match status.get() {
+        Status::Wrong => view! {
+            <button class="pz-tool" on:click=move |_| reveal()><span class="pz-tool-ico">"?"</span>"Solution"</button>
+            <button class="pz-tool" on:click=move |_| next()><span class="pz-tool-ico">"→"</span>"Next"</button>
+            <button class="btn pz-retry" on:click=move |_| begin()>"↻ Retry"</button>
+        }
+        .into_any(),
+        Status::Solved | Status::Revealed => view! {
+            <button class="pz-tool" on:click=move |_| begin()><span class="pz-tool-ico">"↻"</span>"Again"</button>
+            <button class="btn primary pz-next" on:click=move |_| next()>"Next puzzle"</button>
+        }
+        .into_any(),
+        _ => view! {
+            <button class="pz-tool" disabled=move || status.get() != Status::YourMove on:click=move |_| use_hint()>
+                <span class="pz-tool-ico">{move || if hint.get() == 0 { "💡" } else { "➜" }}</span>
+                {move || if hint.get() == 0 { "Hint" } else { "Move" }}
+            </button>
+            <button class="pz-tool" on:click=move |_| reveal()><span class="pz-tool-ico">"?"</span>"Solution"</button>
+            <button class="pz-tool" on:click=move |_| next()><span class="pz-tool-ico">"⤼"</span>"Skip"</button>
+        }
+        .into_any(),
+    }
+    };
 
     view! {
         <section class="puzzles">
-            <div class="pz-head">
-                <h1>"Puzzles"</h1>
-                <div class="muted small">{move || format!("Solved {} · Streak {}", solved.get(), streak.get())}</div>
-            </div>
             {move || match all.get() {
                 None => view! { <div class="loading-page"><div class="spinner"></div><p class="muted">"Loading puzzles…"</p></div> }.into_any(),
                 Some(Err(e)) => view! {
@@ -391,18 +539,27 @@ pub fn Puzzles() -> impl IntoView {
                 }.into_any(),
                 Some(Ok(_)) => view! {
                     <div class="pz-layout">
-                        <div class="board pz-board" inner_html=board on:click=on_board_click></div>
+                        <div class="pz-main">
+                            {bubble}
+                            <div class="board pz-board" inner_html=board on:click=on_board_click></div>
+                        </div>
                         <div class="panel pz-panel">
-                            <div class="comment pz-msg" class:wrong=move || status.get() == Status::Wrong class:ok=move || matches!(status.get(), Status::Solved) && !failed.get()>
-                                <span class="c-text">{message}</span>
+                            <div class="pz-status">
+                                <div class="pz-rating">
+                                    <span class="pz-rating-num">{move || rating.get()}</span>
+                                    {move || delta.get().map(|d| view! {
+                                        <span class="pz-delta" class:up={d > 0}>{if d > 0 { format!("+{d}") } else { format!("\u{2212}{}", -d) }}</span>
+                                    })}
+                                    {move || (streak.get() > 0).then(|| view! { <span class="pz-streak" title="Solved in a row">"🔥"{streak.get()}</span> })}
+                                    <span class="pz-timer">{timer}</span>
+                                </div>
+                                <div class="pz-hist" aria-label="Recent results">
+                                    {move || history.get().into_iter().map(|w| view! { <span class="pz-dot" class:won=w>{if w { "✓" } else { "✕" }}</span> }).collect_view()}
+                                </div>
                             </div>
+                            <div class="pz-toolbar">{toolbar}</div>
                             {info}
-                            <div class="row pz-actions">
-                                <button class="btn" disabled=done on:click=move |_| hint()>"Hint"</button>
-                                <button class="btn" disabled=done on:click=move |_| reveal()>"Solution"</button>
-                                <button class="btn" class:primary=done on:click=move |_| next()>{move || if done() { "Next puzzle" } else { "Skip" }}</button>
-                            </div>
-                            <p class="muted small">"Tap a piece, then tap where it goes. Puzzles from the Lichess puzzle database (public domain)."</p>
+                            <p class="muted small">"Puzzles are picked near your rating, which goes up when you solve one first time and down when you miss, use a hint or look at the solution. From the Lichess puzzle database (public domain)."</p>
                         </div>
                     </div>
                 }.into_any(),
@@ -411,7 +568,53 @@ pub fn Puzzles() -> impl IntoView {
     }
 }
 
-/// "discoveredAttack" -> "Discovered attack".
+/// Plays the rest of the line, one move at a time, from the puzzle's start.
+fn begin_reveal(
+    run: RwSignal<Option<Run>>,
+    status: RwSignal<Status>,
+    verdict: RwSignal<Option<(u8, bool)>>,
+    selected: RwSignal<Option<u8>>,
+    hint: RwSignal<u8>,
+    token: RwSignal<u32>,
+) {
+    token.update(|t| *t += 1);
+    // Drop a wrong move; keep the correct ones already played.
+    run.update(|r| {
+        if let Some(r) = r {
+            r.extra = None;
+            r.step = r.step.max(1);
+        }
+    });
+    selected.set(None);
+    verdict.set(None);
+    hint.set(0);
+    status.set(Status::Revealed);
+    fn step(run: RwSignal<Option<Run>>, token: RwSignal<u32>) {
+        let t = token.get_untracked();
+        set_timeout(
+            move || {
+                if token.try_get_untracked() != Some(t) {
+                    return;
+                }
+                let more = run
+                    .try_update(|r| {
+                        r.as_mut().map(|r| {
+                            r.step_forward();
+                            !r.at_end()
+                        })
+                    })
+                    .flatten()
+                    .unwrap_or(false);
+                if more {
+                    step(run, token);
+                }
+            },
+            Duration::from_millis(600),
+        );
+    }
+    step(run, token);
+}
+
 fn theme_label(tag: &str) -> String {
     let mut out = String::new();
     for (i, ch) in tag.chars().enumerate() {

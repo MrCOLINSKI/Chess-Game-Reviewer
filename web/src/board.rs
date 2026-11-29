@@ -87,9 +87,15 @@ pub fn board_svg(s: &BoardState) -> String {
         square(&mut o, x, y, &format!(r#"class="{cls}""#));
     }
     if let Some((f, t)) = s.last {
+        // A move marked wrong is tinted red instead of the usual highlight.
+        let cls = if s.verdict.is_some_and(|(_, ok)| !ok) {
+            r#"class="sq-wrong""#
+        } else {
+            r#"class="sq-last""#
+        };
         for sq in [f, t] {
             let (x, y) = xy(sq, s.flipped);
-            square(&mut o, x, y, r#"class="sq-last""#);
+            square(&mut o, x, y, cls);
         }
     }
     if let Some((sq, c)) = s.badge {
