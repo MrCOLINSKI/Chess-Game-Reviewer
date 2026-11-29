@@ -10,8 +10,11 @@ prompt and two-step hint come from the puzzle's themes; a wrong move stays on th
 cross (Retry / Solution / Next), correct moves get a tick, with a timer, streak and recent-results strip.
 `tools/pick_puzzles.py` regenerates the set.
 
-**Openings** (`#/openings`): "Start here" classics and famous gambits with short notes and board previews,
-then all 3,865 named lines of the Lichess `chess-openings` set (CC0), including
+**Openings** (`#/openings`): nine courses (Italian, Ruy Lopez, London, Queen's Gambit, Sicilian, Caro-Kann,
+King's Indian, King's Gambit, opening traps), 29 lines of 13–24 moves from `core/data/courses.txt`, each move
+with a hand-written explanation (lines checked with Stockfish). Learn a line guided by arrows, then play it from
+memory (hints and mistakes count); clean runs come back for review after 1, 3, 7, 16 and 35 days
+(`core/src/course.rs`, progress in localStorage). Below that, an explorer with famous gambits and all 3,865 named lines of the Lichess `chess-openings` set (CC0), including
 1,284 gambits, grouped into 149 families. Search by name, ECO code or moves; step through any line with a plain-English note on every move
 (develops, pins, attacks, eyes f7, offers the gambit pawn, sacrifices…, from `core/src/teach.rs`), see
 which named opening you're in at each move, and branch into the book's other moves from any position; practise it as either side against the book (a clean run marks it learned; progress shows per

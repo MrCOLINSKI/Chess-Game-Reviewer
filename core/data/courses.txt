@@ -1,0 +1,611 @@
+# Opening courses: hand-written main lines with an explanation per move.
+# "= slug | name | blurb" starts a course, "- w|b | chapter | intro" a chapter,
+# then one move per line: "SAN | why". Notes may be left empty.
+
+= italian | Italian Game | Bishop to c4, castle quickly, then fight for the centre. The classic first opening for White.
+- w | Giuoco Pianissimo: the slow build | The quiet, modern Italian. White builds up with c3 and d3 and keeps every option open.
+e4 | Grabs the centre and opens lines for the queen and the light-squared bishop.
+e5 | Black claims an equal share of the centre.
+Nf3 | Develops with a threat: the knight attacks e5.
+Nc6 | Defends e5 and develops at the same time.
+Bc4 | The Italian bishop. It aims at f7, the weakest square in Black's camp: only the king guards it.
+Bc5 | The Giuoco Piano, the "quiet game". Black copies White and aims at f2.
+c3 | Prepares d4 to build a big centre later. The knight will go to d2 instead of c3.
+Nf6 | Develops and attacks e4.
+d3 | Defends e4 calmly. White keeps the d4 break in reserve.
+d6 | Black does the same: solid support for e5.
+O-O | King to safety, and the rook gets ready for e1.
+O-O | Black castles too.
+Re1 | The rook backs up e4 and supports a later d4.
+a6 | Makes room: if White plays d4 or b4, the bishop can drop back to a7.
+Bb3 | Steps back in advance, so ...Na5 or ...d5 won't come with gain of time.
+Ba7 | Black's bishop does the same.
+h3 | Keeps Black's bishop and knight off g4. Now the knight can travel Nbd2-f1-g3.
+h6 | The same idea for Black: no Bg5 or Ng5.
+Nbd2 | The knight heads for f1 and g3, the famous Italian manoeuvre. Plans: d4 in the centre or a slow kingside attack.
+
+- w | The centre attack with d4 | The old, direct Italian: strike with d4 and build the ideal pawn centre.
+e4 |
+e5 |
+Nf3 |
+Nc6 |
+Bc4 | Aims at f7.
+Bc5 |
+c3 | Prepares d4 at once.
+Nf6 | Black hits e4 before White gets d4 in.
+d4 | Strikes in the centre and attacks the bishop's support on e5.
+exd4 | Black takes: holding e5 doesn't work.
+cxd4 | White now has the ideal centre: pawns on e4 and d4 side by side.
+Bb4+ | The bishop is attacked, so it gets out with check.
+Bd2 | Blocks the check and offers to trade bishops.
+Bxd2+ | Black trades.
+Nbxd2 | Recaptures and develops; the knight also guards e4.
+d5 | The key break: Black hits the centre before White can play e5.
+exd5 | White takes.
+Nxd5 | The knight lands on a strong central square.
+Qb3 | Attacks d5 twice, with queen and bishop, and eyes b7.
+Nce7 | Brings more defence to d5.
+O-O | White castles. White has an isolated d-pawn: more space and activity, but a long-term weakness.
+O-O | Both kings are safe. White's plan is Rfe1 and pressure down the e-file.
+
+- w | Two Knights: 4. Ng5 | Black counter-attacks e4. White answers with the sharpest move: attacking f7 twice.
+e4 |
+e5 |
+Nf3 |
+Nc6 |
+Bc4 |
+Nf6 | The Two Knights Defence: Black attacks e4 instead of copying White.
+Ng5 | Attacks f7 with the knight and the bishop. It breaks the "don't move a piece twice" rule, but the threat is real.
+d5 | The only good defence: block the bishop's line to f7.
+exd5 | White takes.
+Na5 | The main line. Taking back on d5 walks into the Fried Liver. Black kicks the bishop instead and gives a pawn for quick development.
+Bb5+ | Keeps the bishop active, with check.
+c6 | Black blocks with a pawn and gains time.
+dxc6 | White takes.
+bxc6 | Black takes back. A pawn down, but Black's pieces are coming out fast.
+Be2 | The bishop retreats to safety.
+h6 | Kicks the knight from g5.
+Nf3 | The knight drops back.
+e4 | Kicks it again: Black gains space and time for the pawn.
+Ne5 | The knight jumps to a strong central square.
+Bd6 | Develops and challenges the knight. Black has real play for the pawn: both sides need to know this line.
+
+- w | The Fried Liver Attack | If Black takes back on d5 with the knight, White can sacrifice on f7 and hunt the king.
+e4 |
+e5 |
+Nf3 |
+Nc6 |
+Bc4 |
+Nf6 |
+Ng5 | Attacks f7 twice.
+d5 | Black blocks the bishop's line.
+exd5 | White takes.
+Nxd5 | The natural recapture, and a mistake: it leaves f7 weak.
+Nxf7 | The Fried Liver: White gives a knight to drag the king into the open.
+Kxf7 | Black takes; otherwise the queen and rook are forked.
+Qf3+ | Check, and the d5 knight is attacked twice.
+Ke6 | The king has to defend d5 itself.
+Nc3 | Piles up on d5: now three white pieces attack it.
+Ncb4 | Black defends d5 again and eyes c2.
+O-O | Castles first and gets the rook ready for e1, where Black's king stands.
+c6 | Supports the d5 knight once more.
+d4 | Opens the centre while Black's king is stuck on e6. White has a dangerous attack for the piece.
+
+= ruy | Ruy Lopez | The Spanish Game: pressure the knight that guards e5. Five hundred years of top-level theory.
+- w | The Closed Ruy Lopez | The main line: slow manoeuvres and a long fight for the centre.
+e4 |
+e5 |
+Nf3 | Attacks e5.
+Nc6 | Defends it.
+Bb5 | The Spanish bishop attacks the knight that guards e5.
+a6 | The Morphy Defence: Black asks the bishop at once.
+Ba4 | Keeps the pressure on c6. Taking on c6 is a different line (the Exchange).
+Nf6 | Develops and attacks e4.
+O-O | White ignores the threat: if ...Nxe4, Re1 wins the pawn back.
+Be7 | Solid development; Black prepares to castle.
+Re1 | Now e4 is protected, and Bxc6 followed by Nxe5 is a threat.
+b5 | Chases the bishop away for good.
+Bb3 | The bishop lands on the a2-g8 diagonal, aiming at f7.
+d6 | Supports e5.
+c3 | Gives the bishop a home on c2 and prepares d4.
+O-O | Black castles.
+h3 | Stops ...Bg4, which would pin the knight that supports d4.
+Na5 | The Chigorin: Black kicks the bishop.
+Bc2 | It drops back to c2, still aimed at the kingside.
+c5 | Black grabs space on the queenside.
+d4 | White builds the full centre. A deep strategic position, played in countless world championship games.
+
+- w | The Berlin Defence | Black's most solid answer. White trades into a special endgame with a kingside pawn majority.
+e4 |
+e5 |
+Nf3 |
+Nc6 |
+Bb5 |
+Nf6 | The Berlin: Black develops and attacks e4 straight away.
+O-O | White castles and lets the pawn go for now.
+Nxe4 | Black takes.
+d4 | Opens lines towards Black's king, still in the centre.
+Nd6 | The knight retreats and attacks the bishop.
+Bxc6 | Trades.
+dxc6 | Black takes back towards the centre, opening lines for the bishops.
+dxe5 | Attacks the knight.
+Nf5 | Its only good square.
+Qxd8+ | Queens come off.
+Kxd8 | Black can't castle any more, but the position is very solid: the "Berlin Wall".
+Nc3 | Develops. White has four pawns against three on the kingside; Black has the two bishops.
+
+- w | The Exchange Variation | White gives up the bishop to break Black's pawns, then aims for an endgame.
+e4 |
+e5 |
+Nf3 |
+Nc6 |
+Bb5 |
+a6 |
+Bxc6 | The Exchange Variation: bishop for knight, and Black's pawns get doubled.
+dxc6 | Black takes towards the centre to open lines for the bishops.
+O-O | Now Nxe5 is a real threat.
+f6 | Black protects e5 with a pawn.
+d4 | White opens the centre.
+exd4 | Black takes.
+Nxd4 | White takes back.
+c5 | Kicks the knight.
+Nb3 | It retreats.
+Qxd1 | Black trades queens.
+Rxd1 | White's healthy four-against-three kingside majority can make a passed pawn in the endgame. Black has the bishop pair.
+
+= london | London System | One setup against almost everything: d4, Bf4, e3, c3. Easy to learn, hard to crack.
+- w | Against ...d5 and ...e6 | The classic London: the pawn triangle and the bishop aimed at h7.
+d4 | Takes the centre. The d-pawn is already protected by the queen.
+d5 | Black mirrors.
+Bf4 | The London bishop comes out before e3 shuts it in.
+Nf6 |
+e3 | Opens the other bishop and supports d4.
+e6 |
+Nf3 |
+c5 | Black hits d4.
+c3 | Locks in the pawn triangle c3-d4-e3: very hard to break.
+Nc6 |
+Nbd2 | The knight supports a later e4 and stays out of the bishop's way.
+Bd6 | Black offers to trade dark-squared bishops.
+Bg3 | White keeps the bishop. If ...Bxg3, hxg3 opens the h-file for the rook.
+O-O | Black castles.
+Bd3 | The bishop aims at h7 and Black's castled king. A typical plan is Ne5, Qf3 or Qe2 and a kingside attack.
+
+- w | Against the King's Indian setup | Black fianchettoes. White keeps the same calm setup and stops ...Bg4 and ...Nh5 tricks.
+d4 |
+Nf6 |
+Bf4 | Same setup, whatever Black does.
+g6 | Black wants to fianchetto.
+e3 |
+Bg7 | The bishop on the long diagonal aims at d4 and b2.
+Nf3 |
+O-O |
+Be2 | A modest square: the bishop won't run into ...d5 or ...e5 with tempo.
+d6 | Black prepares ...e5.
+h3 | Gives the bishop an escape on h2 and stops ...Nh5 and ...Bg4.
+c5 | Black hits d4.
+c3 | Keeps the centre solid.
+Nc6 |
+O-O | Both sides are developed. White has a solid position and simple plans: Nbd2, a4 and slow pressure.
+
+= qg | Queen's Gambit | Offer the c-pawn to pull Black's d-pawn away from the centre. Black can't keep it for long.
+- w | Queen's Gambit Declined | Black keeps the pawn on d5 with ...e6. White pins and pressures it.
+d4 |
+d5 |
+c4 | The Queen's Gambit: attacks d5 from the side.
+e6 | Declined: Black holds d5, at the cost of shutting in the c8 bishop.
+Nc3 | Adds pressure on d5.
+Nf6 | Defends d5.
+Bg5 | Pins the knight that defends d5.
+Be7 | Unpins.
+e3 | Opens the light-squared bishop.
+O-O |
+Nf3 |
+h6 | Asks the bishop.
+Bh4 | It keeps the pin.
+b6 | The Tartakower: Black will fianchetto the bishop that ...e6 shut in.
+cxd5 | White releases the tension.
+Nxd5 | Black trades pieces to ease the position.
+Bxe7 |
+Qxe7 |
+Nxd5 |
+exd5 | Black now has a pawn on d5 but its bishop is still blocked.
+Rc1 | Rook to the half-open c-file, aiming at c7.
+Be6 | Black defends and finishes development. White will pressure c7 and the d5 pawn.
+
+- w | Queen's Gambit Accepted | Black takes on c4. White doesn't rush to win it back: development first.
+d4 |
+d5 |
+c4 |
+dxc4 | Accepted: Black takes but can't keep it.
+Nf3 | Stops ...e5 and develops. No hurry to recapture.
+Nf6 |
+e3 | Opens the bishop to win the pawn back.
+e6 |
+Bxc4 | Pawn regained.
+c5 | Black challenges d4.
+O-O |
+a6 | Prepares ...b5 to kick the bishop.
+a4 | Stops ...b5 for good.
+Nc6 |
+Qe2 | Prepares Rd1 against the d-file.
+cxd4 |
+Rd1 | Lines up on the d-file: White takes back on d4 next.
+Be7 |
+exd4 | White has an isolated pawn on d4: active pieces in exchange for a weakness.
+O-O |
+Nc3 | Everything is developed. White aims for d5 or a kingside attack.
+
+- w | The Slav | Black protects d5 with ...c6 and keeps the c8 bishop free.
+d4 |
+d5 |
+c4 |
+c6 | The Slav: d5 is defended without blocking the bishop.
+Nf3 |
+Nf6 |
+Nc3 |
+dxc4 | Black takes now that ...b5 can follow.
+a4 | Stops ...b5, so Black can't hold the pawn.
+Bf5 | The bishop gets out before ...e6.
+e3 |
+e6 |
+Bxc4 | Pawn back.
+Bb4 | Pins the knight to stop e4.
+O-O |
+O-O |
+Qe2 | Supports e4.
+Nbd7 |
+e4 | White gets e4 in anyway.
+Bg6 | The bishop steps back.
+Bd3 | White has the centre; Black is solid. A main line of world-class chess.
+
+= sicilian | Sicilian Defense | Black's sharpest answer to 1. e4: unbalanced and played to win.
+- b | Najdorf: the English Attack | Black's most famous system. Here White castles long and storms the kingside.
+e4 |
+c5 | The Sicilian: Black fights for d4 from the side and unbalances the game.
+Nf3 |
+d6 | Controls e5 and prepares ...Nf6.
+d4 | White opens the centre.
+cxd4 | Black trades a wing pawn for a centre pawn: the key Sicilian idea.
+Nxd4 |
+Nf6 | Attacks e4.
+Nc3 | Defends it.
+a6 | The Najdorf. Keeps White's pieces off b5 and prepares ...e5 or ...b5.
+Be3 | The English Attack setup.
+e5 | Kicks the knight and grabs central space.
+Nb3 | The knight retreats.
+Be6 | Develops and eyes the queenside.
+f3 | Supports e4 and prepares g4.
+Be7 |
+Qd2 |
+O-O | Black castles short.
+O-O-O | White castles long: kings on opposite sides means a pawn race.
+Nbd7 | Heads for b6 or supports ...d5.
+g4 | White's pawns charge.
+b5 | Black charges too. Whoever attacks faster usually wins.
+
+- b | Against the Alapin, 2. c3 | White prepares d4 to keep a full centre. Black hits e4 at once.
+e4 |
+c5 |
+c3 | The Alapin: White wants d4 with a pawn ready to take back.
+Nf6 | Attacks e4 straight away.
+e5 | The pawn advances and kicks the knight.
+Nd5 | A good central square.
+d4 |
+cxd4 |
+Nf3 |
+Nc6 |
+cxd4 |
+d6 | Black hits the e5 pawn.
+Bc4 | Attacks the d5 knight.
+Nb6 | It retreats with a threat to the bishop.
+Bb5 | Pins the c6 knight.
+dxe5 |
+Nxe5 | White's knight lands in the centre.
+Bd7 | Black breaks the pin.
+Nxd7 |
+Qxd7 | White has an isolated d-pawn; Black has a comfortable game.
+
+- b | Against the Smith-Morra Gambit | White gives a pawn for fast development. Black takes it and develops carefully.
+e4 |
+c5 |
+d4 |
+cxd4 |
+c3 | The Smith-Morra Gambit.
+dxc3 | Accepted.
+Nxc3 | White gets a lead in development for the pawn.
+Nc6 |
+Nf3 |
+d6 |
+Bc4 | Aims at f7.
+e6 | Blunts the bishop.
+O-O |
+Nf6 |
+Qe2 | Prepares Rd1 against the d6 pawn.
+Be7 |
+Rd1 |
+e5 | Closes the d-file and stops e5 ideas.
+h3 | Stops ...Bg4.
+O-O |
+Be3 |
+Be6 | Black offers a trade of light-squared bishops. A pawn up and safe.
+
+= carokann | Caro-Kann Defense | Like the French, but the light-squared bishop gets out. Rock solid for Black.
+- b | The Classical | Black develops the bishop to f5 before playing ...e6.
+e4 |
+c6 | The Caro-Kann: prepares ...d5 with pawn support.
+d4 |
+d5 | Black challenges e4.
+Nc3 | Defends e4.
+dxe4 |
+Nxe4 |
+Bf5 | The point of the Caro-Kann: the bishop gets out before ...e6.
+Ng3 | Kicks the bishop.
+Bg6 | It retreats.
+h4 | Threatens h5 to trap the bishop.
+h6 | Gives the bishop a retreat on h7.
+Nf3 |
+Nd7 | Stops Ne5.
+h5 |
+Bh7 |
+Bd3 | Offers a trade of bishops.
+Bxd3 |
+Qxd3 |
+e6 | Now ...e6 is fine: the bishop is gone.
+Bd2 |
+Ngf6 |
+O-O-O |
+Be7 | Black is safe and solid. Black castles short next.
+
+- b | Against the Advance, 3. e5 | White grabs space. Black gets the bishop out, then hits the centre with ...c5.
+e4 |
+c6 |
+d4 |
+d5 |
+e5 | The Advance Variation: space for White.
+Bf5 | The bishop comes out first.
+Nf3 |
+e6 | Now the pawn chain is complete.
+Be2 |
+c5 | Black hits the base of White's chain.
+Be3 | Defends d4.
+cxd4 |
+Nxd4 |
+Ne7 | Heads for c6 or g6.
+c4 | White fights for d5.
+Nbc6 | Develops and challenges the knight.
+Qa4 | Pins the knight on c6.
+dxc4 | Black opens lines; the game becomes sharp.
+
+- b | Against the Exchange, 3. exd5 | A symmetrical structure. Black develops calmly and trades White's best bishop.
+e4 |
+c6 |
+d4 |
+d5 |
+exd5 | The Exchange Variation.
+cxd5 | Black takes back with the c-pawn: the c-file opens.
+Bd3 |
+Nc6 |
+c3 |
+Nf6 |
+Bf4 |
+Bg4 | Develops actively with a pin.
+Qb3 | Attacks b7 and d5.
+Qd7 | Defends b7.
+Nd2 |
+e6 |
+Ngf3 |
+Bxf3 | Black trades to get rid of White's attacking knight.
+Nxf3 |
+Bd6 | Offers a trade of dark-squared bishops.
+Bxd6 |
+Qxd6 | The structure is symmetrical and Black is equal. Plan: ...O-O, ...b5 and a minority attack.
+
+= kid | King's Indian Defense | Let White build a big centre, then strike back on the kingside. Black's fighting answer to 1. d4.
+- b | The Classical: Mar del Plata | The famous race: White attacks on the queenside, Black goes for the king.
+d4 |
+Nf6 |
+c4 |
+g6 | Black prepares the fianchetto.
+Nc3 |
+Bg7 | The bishop eyes the long diagonal.
+e4 | White builds a big centre.
+d6 |
+Nf3 |
+O-O |
+Be2 |
+e5 | Black strikes back at d4.
+O-O |
+Nc6 | Puts pressure on d4.
+d5 | White closes the centre and kicks the knight.
+Ne7 | It heads for the kingside.
+Ne1 | The knight goes to d3 to support c5.
+Nd7 | Makes way for ...f5.
+Be3 |
+f5 | The key break: Black attacks on the side where the king is.
+f3 |
+f4 | Gains space and locks in the e3 bishop.
+Bf2 |
+g5 | The pawn storm begins. Black aims for ...g4 against White's king.
+
+- b | Against the London | White's quiet system. Black fianchettoes and strikes with ...c5.
+d4 |
+Nf6 |
+Bf4 |
+g6 |
+e3 |
+Bg7 |
+Nf3 |
+O-O |
+Be2 |
+d6 |
+h3 |
+c5 | Black hits d4 from the side.
+c3 |
+Nc6 |
+O-O |
+b6 | Black prepares ...Bb7 and keeps a flexible position, ready for ...e5 or ...Nh5.
+
+= kingsgambit | King's Gambit | Give a pawn on move two to tear open the f-file. Romantic chess.
+- w | Accepted: the Kieseritzky | Black takes and hangs on with ...g5. White blows the kingside open.
+e4 |
+e5 |
+f4 | The King's Gambit: a pawn for a fast attack.
+exf4 | Accepted.
+Nf3 | Stops ...Qh4+.
+g5 | Black protects the extra pawn.
+h4 | Breaks up Black's pawns at once.
+g4 |
+Ne5 | The Kieseritzky: the knight goes to a strong square.
+Nf6 |
+d4 |
+d6 |
+Nd3 |
+Nxe4 |
+Bxf4 | White has the pawn back and open lines.
+Qe7 |
+Qe2 | Meets the pin on the e-file.
+Bg7 | Black's kingside is loose; White plays c3 and Nd2 next.
+
+- w | Declined with 2...Bc5 | Black refuses the pawn and aims the bishop at White's king.
+e4 |
+e5 |
+f4 |
+Bc5 | Declined: the bishop stops White from castling.
+Nf3 |
+d6 |
+c3 | Prepares d4 to kick the bishop.
+Nf6 |
+d4 |
+exd4 |
+cxd4 |
+Bb4+ |
+Bd2 |
+Bxd2+ |
+Nbxd2 | White has a big centre and the f-file.
+O-O |
+Bd3 | White is ready for e5 and a kingside attack.
+
+= traps | Opening traps | Short, sharp lines where one natural move loses on the spot. Fun to spring, better to know.
+- w | Legal's Mate | White sacrifices the queen and mates with the minor pieces.
+e4 |
+e5 |
+Nf3 |
+d6 |
+Bc4 |
+Bg4 | The bishop pins the knight to the queen.
+Nc3 |
+g6 | A slow move: Black ignores the danger.
+Nxe5 | The knight jumps out of the pin and gives up the queen.
+Bxd1 | Greedy, and a mistake.
+Bxf7+ | Check.
+Ke7 | The only move.
+Nd5# | Checkmate with three minor pieces.
+
+- b | The Blackburne Shilling trap | Black leaves e5 hanging. If White grabs it, Black's queen goes hunting.
+e4 |
+e5 |
+Nf3 |
+Nc6 |
+Bc4 |
+Nd4 | A dubious move, but it sets a trap.
+Nxe5 | White takes the pawn.
+Qg5 | Hits the knight and g2.
+Nxf7 | Forks queen and rook, but it's too slow.
+Qxg2 |
+Rf1 |
+Qxe4+ |
+Be2 |
+Nf3# | Smothered by White's own pieces: checkmate.
+
+- b | The Englund Gambit trap | Black's cheeky 1...e5 against 1. d4. One careless bishop move and White loses everything.
+d4 |
+e5 | The Englund Gambit.
+dxe5 |
+Nc6 |
+Nf3 |
+Qe7 | Lines up on e5.
+Bf4 | Defends e5, but leaves b2 weak.
+Qb4+ | Forks the king and the b2 pawn.
+Bd2 |
+Qxb2 |
+Bc3 | Attacks the queen, but it walks into a pin.
+Bb4 | Pins the bishop.
+Qd2 |
+Bxc3 |
+Qxc3 |
+Qc1# | The queen mates on c1.
+
+- b | The Elephant Trap | In the Queen's Gambit Declined, White grabs a "free" pawn on d5 and loses a piece.
+d4 |
+d5 |
+c4 |
+e6 |
+Nc3 |
+Nf6 |
+Bg5 |
+Nbd7 | Looks like it hangs d5.
+cxd5 |
+exd5 |
+Nxd5 | White grabs the pawn.
+Nxd5 | Black gives up the queen!
+Bxd8 |
+Bb4+ | The point: check, and the queen must block.
+Qd2 |
+Bxd2+ |
+Kxd2 |
+Kxd8 | Black is a piece up.
+
+- b | The Lasker Trap | In the Albin Countergambit, a quiet bishop move lets Black promote to a knight with check.
+d4 |
+d5 |
+c4 |
+e5 | The Albin Countergambit.
+dxe5 |
+d4 | The wedge on d4 cramps White.
+e3 | Natural, but a mistake.
+Bb4+ |
+Bd2 |
+dxe3 | Attacks f2.
+Bxb4 | White takes the bishop.
+exf2+ |
+Ke2 |
+fxg1=N+ | Underpromotion to a knight with check. Black wins material.
+
+- b | The Stafford Gambit trap | A trappy (and objectively dubious) gambit. If White pins the queen, Black mates.
+e4 |
+e5 |
+Nf3 |
+Nf6 |
+Nxe5 |
+Nc6 | The Stafford Gambit: Black gives a pawn.
+Nxc6 |
+dxc6 |
+d3 |
+Bc5 | Aims at f2.
+Bg5 | Pins the knight to the queen. A mistake.
+Nxe4 | Black ignores the pin.
+Bxd8 | White takes the queen.
+Bxf2+ |
+Ke2 |
+Bg4# | Checkmate.
+
+- b | The Siberian Trap | In the Smith-Morra Gambit, one natural h3 loses on the spot.
+e4 |
+c5 |
+d4 |
+cxd4 |
+c3 |
+dxc3 |
+Nxc3 |
+Nc6 |
+Nf3 |
+e6 |
+Bc4 |
+Qc7 | The queen eyes h2.
+O-O |
+Nf6 |
+Qe2 |
+Ng4 | Threatens h2.
+h3 | Natural, and losing.
+Nd4 | The queen is attacked and ...Qh2 mate is threatened.

@@ -2,6 +2,7 @@
 pub mod book;
 pub mod cache;
 pub mod chesscom;
+pub mod course;
 pub mod review;
 
 pub mod pgn;

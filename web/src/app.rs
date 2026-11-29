@@ -21,6 +21,12 @@ pub enum Route {
     Openings,
     /// A book line; `true` starts practising it right away.
     Opening(usize, bool),
+    /// A course's overview.
+    Course(usize),
+    /// A course chapter; `true` plays it from memory.
+    Lesson(usize, usize, bool),
+    /// The next line due for review.
+    ReviewDue,
 }
 
 impl Route {
@@ -68,6 +74,14 @@ impl Route {
                 .parse()
                 .map(|i| Route::Opening(i, true))
                 .unwrap_or(Route::Openings),
+            ["learn", "review"] => Route::ReviewDue,
+            ["learn", slug] => crate::learn::course_index(slug)
+                .map(Route::Course)
+                .unwrap_or(Route::Openings),
+            ["learn", slug, i, rest @ ..] => match (crate::learn::course_index(slug), i.parse()) {
+                (Some(c), Ok(i)) => Route::Lesson(c, i, rest == ["drill"]),
+                _ => Route::Openings,
+            },
             _ => Route::Home,
         }
     }
@@ -92,8 +106,20 @@ impl Route {
             Route::Openings => "#/openings".into(),
             Route::Opening(i, false) => format!("#/openings/{i}"),
             Route::Opening(i, true) => format!("#/openings/{i}/practice"),
+            Route::Course(c) => format!("#/learn/{}", slug(*c)),
+            Route::Lesson(c, i, drill) => {
+                format!("#/learn/{}/{i}{}", slug(*c), if *drill { "/drill" } else { "" })
+            }
+            Route::ReviewDue => "#/learn/review".into(),
         }
     }
+}
+
+fn slug(c: usize) -> &'static str {
+    review_core::course::courses()
+        .get(c)
+        .map(|c| c.slug.as_str())
+        .unwrap_or("")
 }
 
 pub fn go(r: Route) {
@@ -177,6 +203,9 @@ pub fn App() -> impl IntoView {
         Route::Puzzles => view! { <crate::puzzles::Puzzles/> }.into_any(),
         Route::Openings => view! { <crate::openings::Openings/> }.into_any(),
         Route::Opening(i, p) => view! { <crate::openings::Opening index=i practice=p/> }.into_any(),
+        Route::Course(c) => view! { <crate::learn::CoursePage index=c/> }.into_any(),
+        Route::Lesson(c, i, d) => view! { <crate::learn::Lesson course=c chapter=i drill=d/> }.into_any(),
+        Route::ReviewDue => view! { <crate::learn::Review/> }.into_any(),
     };
 
     view! {
@@ -187,9 +216,9 @@ pub fn App() -> impl IntoView {
                 <span class="brand-name">"Hindsight"</span>
             </a>
             <nav class="topbar-nav">
-                <a href="#/" class:active=move || !matches!(route.get(), Route::Puzzles | Route::Openings | Route::Opening(..))>"Review"</a>
+                <a href="#/" class:active=move || !matches!(route.get(), Route::Puzzles | Route::Openings | Route::Opening(..) | Route::Course(..) | Route::Lesson(..) | Route::ReviewDue)>"Review"</a>
                 <a href="#/puzzles" class:active=move || route.get() == Route::Puzzles>"Puzzles"</a>
-                <a href="#/openings" class:active=move || matches!(route.get(), Route::Openings | Route::Opening(..))>"Openings"</a>
+                <a href="#/openings" class:active=move || matches!(route.get(), Route::Openings | Route::Opening(..) | Route::Course(..) | Route::Lesson(..) | Route::ReviewDue)>"Openings"</a>
                 <button class="sound-btn" on:click=toggle_sound
                     aria-label=move || if muted.get() { "Turn sound on" } else { "Turn sound off" }
                     title=move || if muted.get() { "Sound off" } else { "Sound on" }

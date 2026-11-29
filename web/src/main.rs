@@ -4,6 +4,7 @@ mod board;
 mod engine;
 mod games;
 mod home;
+mod learn;
 mod icons;
 mod openings;
 mod puzzles;

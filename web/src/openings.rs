@@ -292,11 +292,9 @@ pub fn Openings() -> impl IntoView {
         let g = gambits.get();
         if q.is_empty() && !g && family.get().is_none() {
             return done.with_value(|d| view! {
-                <h3 class="op-section">"Start here"</h3>
-                <div class="op-feats">{featured(&CLASSICS, d)}</div>
                 <h3 class="op-section">"Famous gambits"</h3>
                 <div class="op-feats">{featured(&GAMBITS, d)}</div>
-                <h3 class="op-section">"Every opening"</h3>
+                <h3 class="op-section">"Every family"</h3>
                 <div class="op-grid">
                     {fams.iter().map(|(f, idx)| {
                         let f = *f;
@@ -353,7 +351,11 @@ pub fn Openings() -> impl IntoView {
         <section class="openings">
             <div class="pz-head">
                 <h1>"Openings"</h1>
-                <div class="muted small">{format!("{done_count} of {total} lines learned")}</div>
+            </div>
+            {crate::learn::courses_section()}
+            <div class="pz-head op-explorer-head">
+                <h2>"Opening explorer"</h2>
+                <div class="muted small">{format!("{total} named lines · {done_count} practised")}</div>
             </div>
             <div class="search">
                 <span class="search-icon" aria-hidden="true">"⌕"</span>
