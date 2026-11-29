@@ -74,10 +74,9 @@ export function sf_stop() {
   for (const e of engines) if (e.worker) e.worker.postMessage("stop");
 }
 
-// Resolves with every info/bestmove line of one search on engine `slot`;
-// rejects if the engine dies or stops answering.
-export function sf_analyze(fen, depth, movetime, multipv, chess960, slot) {
-  const e = engines[slot];
+// Runs one search on engine `e`: sends `cmds`, resolves with every info/bestmove
+// line; rejects if the engine dies or stops answering.
+function search(e, cmds, movetime) {
   const run = () => e.boot().then(() => new Promise((resolve, reject) => {
     const lines = [];
     const w = e.worker;
@@ -102,15 +101,35 @@ export function sf_analyze(fen, depth, movetime, multipv, chess960, slot) {
       }
     };
     w.addEventListener("message", onMsg);
-    // Fresh hash per search: grades then don't depend on which engine searched what
-    // before, so re-running a review gives the same result (measured: same median time).
-    w.postMessage("ucinewgame");
-    w.postMessage("setoption name MultiPV value " + multipv);
-    w.postMessage("setoption name UCI_Chess960 value " + (chess960 ? "true" : "false"));
-    w.postMessage("position fen " + fen);
-    w.postMessage("go depth " + depth + " movetime " + movetime);
+    for (const c of cmds) w.postMessage(c);
   }));
   const p = e.chain.then(run, run);
   e.chain = p.catch(() => {});
   return p;
+}
+
+// Full-strength analysis of one position on engine `slot`.
+export function sf_analyze(fen, depth, movetime, multipv, chess960, slot) {
+  return search(engines[slot], [
+    // Fresh hash per search: grades then don't depend on which engine searched what
+    // before, so re-running a review gives the same result (measured: same median time).
+    "ucinewgame",
+    "setoption name UCI_LimitStrength value false",
+    "setoption name MultiPV value " + multipv,
+    "setoption name UCI_Chess960 value " + (chess960 ? "true" : "false"),
+    "position fen " + fen,
+    "go depth " + depth + " movetime " + movetime,
+  ], movetime);
+}
+
+// A move from Stockfish playing at roughly `elo` (1320-3190), for games against it.
+export function sf_play(fen, elo, movetime) {
+  return search(engines[0], [
+    "setoption name UCI_LimitStrength value true",
+    "setoption name UCI_Elo value " + elo,
+    "setoption name MultiPV value 1",
+    "setoption name UCI_Chess960 value false",
+    "position fen " + fen,
+    "go movetime " + movetime,
+  ], movetime);
 }

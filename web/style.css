@@ -399,6 +399,10 @@ button { font: inherit; color: inherit; }
 .opening-page { max-width: 1120px; margin: 0 auto; }
 .opening-page h2 { margin: 0; font-size: 20px; }
 .op-controls { margin-left: 0; }
+.op-play { flex-wrap: nowrap; }
+.op-play .select { flex: none; width: 118px; }
+.op-play .btn { flex: 1; min-width: 0; }
+.mv.offbook .san { font-style: italic; }
 .op-related { display: flex; flex-direction: column; gap: 6px; }
 .op-related .op-row { grid-template-columns: minmax(0, 1fr) 40px; }
 .op-related .op-moves { display: none; }

@@ -17,9 +17,25 @@ extern "C" {
         chess960: bool,
         slot: u32,
     ) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch)]
+    async fn sf_play(fen: &str, elo: u32, movetime: u32) -> Result<JsValue, JsValue>;
     pub fn sf_slots() -> u32;
     pub fn sf_stop();
     pub fn sf_warmup();
+}
+
+/// Stockfish's move (UCI) at about `elo` strength.
+pub async fn play(fen: &str, elo: u32) -> Result<String, String> {
+    let out = sf_play(fen, elo, 400)
+        .await
+        .map_err(|e| e.as_string().unwrap_or_else(|| "Engine error".into()))?;
+    let lines: Vec<String> = js_sys::Array::from(&out)
+        .iter()
+        .filter_map(|x| x.as_string())
+        .collect();
+    collect(&lines)
+        .bestmove
+        .ok_or_else(|| "Engine returned no move".into())
 }
 
 /// Status-line name of the engine setup; "loading" until the first result.

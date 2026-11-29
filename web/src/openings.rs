@@ -163,6 +163,19 @@ pub fn Openings() -> impl IntoView {
 enum Mode {
     Watch,
     Practice,
+    /// Playing on from the end of the line against Stockfish.
+    Play,
+}
+
+/// Stockfish strengths offered (UCI_Elo; 1320 is its floor).
+const ELOS: [u32; 5] = [1350, 1600, 1900, 2200, 2500];
+
+fn turn_at(ply: usize) -> Color {
+    if ply.is_multiple_of(2) {
+        Color::White
+    } else {
+        Color::Black
+    }
 }
 
 #[component]
@@ -174,34 +187,56 @@ pub fn Opening(index: usize) -> impl IntoView {
         }
         .into_any();
     };
+    // The book line, extended by any moves played against Stockfish.
     let (ps, ms) = line.play();
-    let positions = StoredValue::new(ps);
-    let moves: StoredValue<Vec<Move>> = StoredValue::new(ms);
+    let positions = RwSignal::new(ps);
+    let moves: RwSignal<Vec<Move>> = RwSignal::new(ms);
+    let sans = RwSignal::new(line.moves.clone());
     let n = line.moves.len();
+    let len = move || moves.with(Vec::len);
     let ply = RwSignal::new(n);
     let mode = RwSignal::new(Mode::Watch);
     let side = RwSignal::new(line.side());
     let flipped = RwSignal::new(line.side() == Color::Black);
     let selected = RwSignal::new(None::<u8>);
     let fresh = RwSignal::new(false);
-    let note = RwSignal::new(None::<&'static str>);
+    let note = RwSignal::new(None::<String>);
+    let elo = RwSignal::new(
+        crate::util::store_get("bot_elo")
+            .and_then(|v| v.parse().ok())
+            .filter(|e| ELOS.contains(e))
+            .unwrap_or(1600u32),
+    );
     let token = RwSignal::new(0u32);
 
     // Sound for the move that just landed when stepping forward or back.
     Effect::new(move |prev: Option<usize>| {
         let p = ply.get();
         if prev.is_some_and(|q| q != p) && p > 0 {
-            positions
-                .with_value(|ps| moves.with_value(|ms| sound::play_move(&ps[p - 1], &ms[p - 1])));
+            positions.with_untracked(|ps| {
+                moves.with_untracked(|ms| sound::play_move(&ps[p - 1], &ms[p - 1]))
+            });
         }
         p
     });
 
     let goto = move |p: usize| {
+        let p = p.min(len());
         fresh.set(p == ply.get_untracked() + 1);
-        ply.set(p.min(n));
+        ply.set(p);
     };
-    let step = move |d: isize| goto(ply.get_untracked().saturating_add_signed(d).min(n));
+    let step = move |d: isize| goto(ply.get_untracked().saturating_add_signed(d));
+
+    // Back to just the book line.
+    let reset_line = move || {
+        token.update(|t| *t += 1);
+        positions.update(|v| v.truncate(n + 1));
+        moves.update(|v| v.truncate(n));
+        sans.update(|v| v.truncate(n));
+        selected.set(None);
+        note.set(None);
+        fresh.set(false);
+    };
 
     // Practice: play the other side's moves until it's the player's turn.
     let auto = move || {
@@ -210,22 +245,17 @@ pub fn Opening(index: usize) -> impl IntoView {
             fresh: RwSignal<bool>,
             side: RwSignal<Color>,
             token: RwSignal<u32>,
-            note: RwSignal<Option<&'static str>>,
+            note: RwSignal<Option<String>>,
             n: usize,
         ) {
             let t = token.get_untracked();
             let p = ply.get_untracked();
-            let turn = if p.is_multiple_of(2) {
-                Color::White
-            } else {
-                Color::Black
-            };
             if p >= n {
-                note.set(Some("You know this line!"));
+                note.set(Some("You know this line!".into()));
                 set_timeout(|| sound::play("solved"), Duration::from_millis(180));
                 return;
             }
-            if turn == side.get_untracked() {
+            if turn_at(p) == side.get_untracked() {
                 return;
             }
             set_timeout(
@@ -243,36 +273,111 @@ pub fn Opening(index: usize) -> impl IntoView {
     };
 
     let start_practice = move || {
-        token.update(|t| *t += 1);
+        reset_line();
         mode.set(Mode::Practice);
-        selected.set(None);
-        note.set(None);
         flipped.set(side.get_untracked() == Color::Black);
-        fresh.set(false);
         ply.set(0);
         auto();
     };
     let watch = move || {
-        token.update(|t| *t += 1);
+        reset_line();
         mode.set(Mode::Watch);
-        selected.set(None);
+        ply.set(n);
+    };
+
+    // Add a move to the end of the game shown.
+    let push = move |m: Move| {
+        let Some(pos) = positions.with_untracked(|ps| ps.last().cloned()) else {
+            return;
+        };
+        let san = shakmaty::san::San::from_move(&pos, m).to_string();
+        let Ok(next) = pos.play(m) else { return };
+        positions.update(|v| v.push(next));
+        moves.update(|v| v.push(m));
+        sans.update(|v| v.push(san));
+        fresh.set(true);
+        ply.set(len());
+    };
+
+    // Ends the game if it's over; true when it is.
+    let check_over = move || -> bool {
+        let Some(pos) = positions.with_untracked(|ps| ps.last().cloned()) else {
+            return true;
+        };
+        let msg = if pos.is_checkmate() {
+            if pos.turn() == side.get_untracked() {
+                "Checkmate. Stockfish wins."
+            } else {
+                "Checkmate. You win!"
+            }
+        } else if pos.is_stalemate() {
+            "Stalemate. It\u{2019}s a draw."
+        } else if pos.is_insufficient_material() {
+            "Draw: not enough material to mate."
+        } else {
+            return false;
+        };
+        note.set(Some(msg.into()));
+        if msg.ends_with("win!") {
+            set_timeout(|| sound::play("solved"), Duration::from_millis(180));
+        }
+        true
+    };
+
+    let engine_turn = move || {
+        let t = token.get_untracked();
+        let Some(pos) = positions.with_untracked(|ps| ps.last().cloned()) else {
+            return;
+        };
+        let fen =
+            shakmaty::fen::Fen::from_position(&pos, shakmaty::EnPassantMode::Legal).to_string();
+        let strength = elo.get_untracked();
         note.set(None);
+        leptos::task::spawn_local(async move {
+            let res = crate::engine::play(&fen, strength).await;
+            if token.try_get_untracked() != Some(t) {
+                return;
+            }
+            match res
+                .ok()
+                .and_then(|u| review_core::review::uci_to_move(&pos, &u))
+            {
+                Some(m) => {
+                    push(m);
+                    check_over();
+                }
+                None => note.set(Some("Stockfish couldn\u{2019}t move. Try again.".into())),
+            }
+        });
+    };
+
+    let start_play = move || {
+        reset_line();
+        crate::util::store_set("bot_elo", &elo.get_untracked().to_string());
+        mode.set(Mode::Play);
+        flipped.set(side.get_untracked() == Color::Black);
+        ply.set(n);
+        if turn_at(n) != side.get_untracked() {
+            engine_turn();
+        }
     };
 
     let on_square = move |sq: u8| {
-        if mode.get_untracked() != Mode::Practice {
+        let m = mode.get_untracked();
+        if m == Mode::Watch {
             return;
         }
         let p = ply.get_untracked();
-        let turn = if p.is_multiple_of(2) {
-            Color::White
-        } else {
-            Color::Black
-        };
-        if p >= n || turn != side.get_untracked() {
+        let turn = turn_at(p);
+        let playing = m == Mode::Play;
+        // Only on the latest position, on the player's turn, while the game is on.
+        if turn != side.get_untracked()
+            || (m == Mode::Practice && p >= n)
+            || (playing && (p != len() || note.get_untracked().is_some()))
+        {
             return;
         }
-        let pos = positions.with_value(|ps| ps[p].clone());
+        let pos = positions.with_untracked(|ps| ps[p].clone());
         let own = pos
             .board()
             .piece_at(shakmaty::Square::new(sq as u32))
@@ -281,18 +386,23 @@ pub fn Opening(index: usize) -> impl IntoView {
             Some(f) if f == sq => selected.set(None),
             Some(_) if own => selected.set(Some(sq)),
             Some(from) => {
-                let expected = moves.with_value(|ms| ms[p]);
-                let Some(m) = move_between(&pos, from, sq, Some(&expected)) else {
+                let expected = (!playing).then(|| moves.with_untracked(|ms| ms[p]));
+                let Some(mv) = move_between(&pos, from, sq, expected.as_ref()) else {
                     return;
                 };
                 selected.set(None);
-                if m == expected {
+                if playing {
+                    push(mv);
+                    if !check_over() {
+                        engine_turn();
+                    }
+                } else if Some(mv) == expected {
                     note.set(None);
                     fresh.set(true);
                     ply.set(p + 1);
                     auto();
                 } else {
-                    note.set(Some("Not the book move. Try again."));
+                    note.set(Some("Not the book move. Try again.".into()));
                     sound::play("wrong");
                 }
             }
@@ -304,20 +414,20 @@ pub fn Opening(index: usize) -> impl IntoView {
     let hint = move || {
         let p = ply.get_untracked();
         if mode.get_untracked() == Mode::Practice && p < n {
-            selected.set(Some(move_squares(&moves.with_value(|ms| ms[p])).0));
+            selected.set(Some(move_squares(&moves.with_untracked(|ms| ms[p])).0));
         }
     };
 
     let board_html = move || {
         let p = ply.get();
-        positions.with_value(|ps| {
+        positions.with(|ps| {
             let pos: &Chess = &ps[p];
             let sel = selected.get();
             let tg = sel.map(|f| targets(pos, f)).unwrap_or_default();
             board_svg(&BoardState {
                 pos,
                 flipped: flipped.get(),
-                last: (p > 0).then(|| moves.with_value(|ms| move_squares(&ms[p - 1]))),
+                last: (p > 0).then(|| moves.with(|ms| move_squares(&ms[p - 1]))),
                 badge: None,
                 arrow: None,
                 slide: fresh.get(),
@@ -327,6 +437,7 @@ pub fn Opening(index: usize) -> impl IntoView {
         })
     };
 
+    let locked = move || mode.get() == Mode::Practice;
     let kb = window_event_listener(leptos::ev::keydown, move |ev| {
         let typing = ev
             .target()
@@ -344,7 +455,7 @@ pub fn Opening(index: usize) -> impl IntoView {
             "ArrowLeft" => step(-1),
             "ArrowRight" => step(1),
             "ArrowUp" | "Home" => goto(0),
-            "ArrowDown" | "End" => goto(n),
+            "ArrowDown" | "End" => goto(len()),
             "f" | "F" => flipped.update(|f| *f = !*f),
             _ => return,
         }
@@ -352,22 +463,23 @@ pub fn Opening(index: usize) -> impl IntoView {
     });
     on_cleanup(move || kb.remove());
 
-    let move_list = {
-        let sans = line.moves.clone();
-        (0..sans.len().div_ceil(2))
-            .map(|r| {
-                let cell = |i: usize| {
-                    sans.get(i).cloned().map(|s| {
-                        view! {
-                            <button class="mv" class:current=move || ply.get() == i + 1
-                                disabled=move || mode.get() == Mode::Practice
-                                on:click=move |_| goto(i + 1)><span class="san">{s}</span></button>
-                        }
-                    })
-                };
-                view! { <div class="mrow"><span class="mno">{format!("{}.", r + 1)}</span>{cell(2 * r)}{cell(2 * r + 1)}</div> }
-            })
-            .collect_view()
+    let move_list = move || {
+        sans.with(|sans| {
+            (0..sans.len().div_ceil(2))
+                .map(|r| {
+                    let cell = |i: usize| {
+                        sans.get(i).cloned().map(|s| {
+                            view! {
+                                <button class="mv" class:current=move || ply.get() == i + 1 class:offbook={i >= n}
+                                    disabled=locked
+                                    on:click=move |_| goto(i + 1)><span class="san">{s}</span></button>
+                            }
+                        })
+                    };
+                    view! { <div class="mrow"><span class="mno">{format!("{}.", r + 1)}</span>{cell(2 * r)}{cell(2 * r + 1)}</div> }
+                })
+                .collect_view()
+        })
     };
 
     // Longer lines that continue this one (next steps in the tree).
@@ -394,6 +506,15 @@ pub fn Opening(index: usize) -> impl IntoView {
         }
     };
     let Line { eco, name, .. } = line.clone();
+    let elo_picker = move || {
+        view! {
+            <select class="select" aria-label="Stockfish strength" on:change=move |ev| {
+                if let Ok(e) = event_target_value(&ev).parse() { elo.set(e) }
+            }>
+                {ELOS.iter().map(|&e| view! { <option value=e.to_string() selected=move || elo.get() == e>{format!("~{e} Elo")}</option> }).collect_view()}
+            </select>
+        }
+    };
 
     view! {
         <section class="opening-page">
@@ -410,22 +531,27 @@ pub fn Opening(index: usize) -> impl IntoView {
                         if let Some(sq) = square_at(&ev, flipped.get_untracked()) { on_square(sq) }
                     }></div>
                     <div class="controls op-controls">
-                        <button class="btn icon" aria-label="Start" disabled=move || mode.get() == Mode::Practice on:click=move |_| goto(0) inner_html=ICON_FIRST></button>
-                        <button class="btn icon" aria-label="Previous move" disabled=move || mode.get() == Mode::Practice on:click=move |_| step(-1) inner_html=ICON_PREV></button>
-                        <button class="btn icon" aria-label="Next move" disabled=move || mode.get() == Mode::Practice on:click=move |_| step(1) inner_html=ICON_NEXT></button>
-                        <button class="btn icon" aria-label="End" disabled=move || mode.get() == Mode::Practice on:click=move |_| goto(n) inner_html=ICON_LAST></button>
+                        <button class="btn icon" aria-label="Start" disabled=locked on:click=move |_| goto(0) inner_html=ICON_FIRST></button>
+                        <button class="btn icon" aria-label="Previous move" disabled=locked on:click=move |_| step(-1) inner_html=ICON_PREV></button>
+                        <button class="btn icon" aria-label="Next move" disabled=locked on:click=move |_| step(1) inner_html=ICON_NEXT></button>
+                        <button class="btn icon" aria-label="Latest move" disabled=locked on:click=move |_| goto(len()) inner_html=ICON_LAST></button>
                         <button class="btn icon" aria-label="Flip board" on:click=move |_| flipped.update(|f| *f = !*f) inner_html=ICON_FLIP></button>
                     </div>
                 </div>
                 <div class="panel pz-panel">
-                    <div class="comment pz-msg" class:wrong=move || note.get().is_some_and(|m| m.starts_with("Not")) class:ok=move || note.get().is_some_and(|m| m.starts_with("You"))>
+                    <div class="comment pz-msg"
+                        class:wrong=move || note.with(|m| m.as_deref().is_some_and(|m| m.starts_with("Not") || m.contains("Stockfish wins")))
+                        class:ok=move || note.with(|m| m.as_deref().is_some_and(|m| m.starts_with("You know") || m.ends_with("win!")))>
                         <span class="c-text">{move || match (mode.get(), note.get()) {
-                            (_, Some(m)) => m.to_string(),
-                            (Mode::Watch, None) => "Step through the moves, then practise the line.".to_string(),
+                            (_, Some(m)) => m,
+                            (Mode::Watch, None) => "Step through the moves, practise the line, or play on from it against Stockfish.".to_string(),
                             (Mode::Practice, None) => {
-                                let p = ply.get();
-                                let turn = if p.is_multiple_of(2) { Color::White } else { Color::Black };
-                                if turn == side.get() { format!("Your move as {}. Play the book move.", side_label()) } else { "…".to_string() }
+                                if turn_at(ply.get()) == side.get() { format!("Your move as {}. Play the book move.", side_label()) } else { "…".to_string() }
+                            }
+                            (Mode::Play, None) => {
+                                if ply.get() != len() { "Viewing an earlier move. Go to the latest move to play.".to_string() }
+                                else if turn_at(len()) == side.get() { format!("Your move as {}. Out of book: play your own moves.", side_label()) }
+                                else { "Stockfish is thinking…".to_string() }
                             }
                         }}</span>
                     </div>
@@ -440,7 +566,15 @@ pub fn Opening(index: usize) -> impl IntoView {
                                 <button class="btn" on:click=move |_| start_practice()>"Restart"</button>
                                 <button class="btn" on:click=move |_| watch()>"Done"</button>
                             }.into_any(),
+                            Mode::Play => view! {
+                                <button class="btn" on:click=move |_| watch()>"Back to the line"</button>
+                            }.into_any(),
                         }}
+                    </div>
+                    <div class="row pz-actions op-play">
+                        {elo_picker}
+                        <button class="btn" class:primary=move || { mode.get() == Mode::Practice && ply.get() >= n }
+                            on:click=move |_| start_play()>{move || if mode.get() == Mode::Play { "New game".to_string() } else { format!("Play on vs Stockfish as {}", side_label()) }}</button>
                     </div>
                     <div class="card movelist">{move_list}</div>
                     {parent.map(|i| view! {
