@@ -333,6 +333,24 @@ pub fn board_svg(s: &BoardState) -> String {
             r##"<g transform="translate({cx},{cy})" class="verdict"><circle r="8.5" fill="{fill}" stroke="#fff" stroke-width="1.5"/><path d="{mark}" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>"##
         );
     }
+    // Game over: a red "#" on the mated king, a grey "½" on both kings at stalemate.
+    let end_badge = |o: &mut String, color: Color, fill: &str, text: &str, size: f64| {
+        if let Some(k) = s.pos.board().king_of(color) {
+            let (x, y) = xy(k as u8, s.flipped);
+            let (cx, cy) = ((x + 33.0).min(311.0), (y + 7.0).max(9.0));
+            let _ = write!(
+                o,
+                r##"<g transform="translate({cx},{cy})" class="end-badge"><circle r="9" fill="{fill}" stroke="#fff" stroke-width="1.5"/><text y="0.5" text-anchor="middle" dominant-baseline="central" font-size="{size}" font-weight="800" fill="#fff" font-family="system-ui, sans-serif">{text}</text></g>"##
+            );
+        }
+    };
+    if s.pos.is_checkmate() {
+        end_badge(&mut o, s.pos.turn(), "#c9413b", "#", 11.5);
+    } else if s.pos.is_stalemate() {
+        for c in [Color::White, Color::Black] {
+            end_badge(&mut o, c, "#7a7f7c", "½", 10.0);
+        }
+    }
     o.push_str("</svg>");
     o
 }
