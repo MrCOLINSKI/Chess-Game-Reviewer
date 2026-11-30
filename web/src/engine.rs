@@ -1,27 +1,246 @@
-//! Rust side of the Stockfish bridge. JS only shuttles UCI strings.
+//! Stockfish 19 (WASM, in web workers) driven over UCI.
+//!
+//! One single-threaded engine per spare core, each searching its own positions.
+//! Measured on a 4-core machine (87-move game, depth 14): 3 single-thread engines
+//! 7.4 s, one 3-thread engine 57 s. The multithreaded WASM build scales badly at
+//! review depths, so it isn't used.
+use futures::channel::{mpsc, oneshot};
+use futures::future::{select, Either};
+use futures::lock::Mutex;
+use futures::StreamExt;
 use review_core::pgn::Game;
 use review_core::review::{terminal_eval, PosEval};
 use review_core::score::Score;
 use review_core::uci::collect;
 use shakmaty::{CastlingMode, Position};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
 use wasm_bindgen::prelude::*;
+use web_sys::{ErrorEvent, MessageEvent, Worker};
 
-#[wasm_bindgen(module = "/engine.js")]
-extern "C" {
-    #[wasm_bindgen(catch)]
-    async fn sf_analyze(
-        fen: &str,
-        depth: u32,
-        movetime: u32,
-        multipv: u32,
-        chess960: bool,
-        slot: u32,
-    ) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(catch)]
-    async fn sf_play(fen: &str, elo: u32, movetime: u32) -> Result<JsValue, JsValue>;
-    pub fn sf_slots() -> u32;
-    pub fn sf_stop();
-    pub fn sf_warmup();
+const FILE: &str = "stockfish/stockfish-19-lite-single.js";
+const HASH_MB: u32 = 32;
+const BOOT_MS: u64 = 30_000;
+
+enum Msg {
+    Line(String),
+    Crash(String),
+}
+
+/// A running engine: its worker, the lines it sends, and the callbacks kept alive for it.
+struct Running {
+    worker: Worker,
+    rx: Option<mpsc::UnboundedReceiver<Msg>>,
+    _on_msg: Closure<dyn FnMut(MessageEvent)>,
+    _on_err: Closure<dyn FnMut(ErrorEvent)>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.worker.set_onmessage(None);
+        self.worker.set_onerror(None);
+        self.worker.terminate();
+    }
+}
+
+#[derive(Default)]
+struct Slot {
+    /// One search at a time per engine, in call order.
+    turn: Mutex<()>,
+    running: RefCell<Option<Running>>,
+}
+
+thread_local! {
+    static SLOTS: Vec<Rc<Slot>> = (0..slot_count()).map(|_| Rc::new(Slot::default())).collect();
+}
+
+/// Engines to run: one per core but one, at most 4 (2 on low-memory devices).
+fn slot_count() -> u32 {
+    let w = crate::util::window();
+    let nav = w.navigator();
+    let cores = (nav.hardware_concurrency() as u32).max(2);
+    let memory = js_sys::Reflect::get(&nav, &"deviceMemory".into())
+        .ok()
+        .and_then(|v| v.as_f64())
+        .unwrap_or(8.0);
+    let max = if memory <= 4.0 { 2 } else { 4 };
+    (cores - 1).clamp(1, max)
+}
+
+fn slot(i: u32) -> Rc<Slot> {
+    SLOTS.with(|s| s[(i as usize).min(s.len() - 1)].clone())
+}
+
+/// How many searches can run at once.
+pub fn sf_slots() -> u32 {
+    SLOTS.with(|s| s.len() as u32)
+}
+
+/// Stops every running search (each still answers with its best move so far).
+pub fn sf_stop() {
+    SLOTS.with(|s| {
+        for sl in s {
+            if let Some(r) = sl.running.borrow().as_ref() {
+                let _ = r.worker.post_message(&"stop".into());
+            }
+        }
+    });
+}
+
+/// Starts the first engine before it's needed; the rest boot on their first search,
+/// so a visitor who never opens a review doesn't compile several engines.
+pub fn sf_warmup() {
+    leptos::task::spawn_local(async {
+        let s = slot(0);
+        let _turn = s.turn.lock().await;
+        let _ = boot(&s).await;
+    });
+}
+
+fn sleep(ms: u64) -> oneshot::Receiver<()> {
+    let (tx, rx) = oneshot::channel();
+    leptos::prelude::set_timeout(move || {
+        let _ = tx.send(());
+    }, Duration::from_millis(ms));
+    rx
+}
+
+fn post(w: &Worker, cmd: &str) {
+    let _ = w.post_message(&cmd.into());
+}
+
+/// Next line from the engine, or an error if it crashed or `deadline` fired first.
+async fn next_line(
+    rx: &mut mpsc::UnboundedReceiver<Msg>,
+    deadline: &mut oneshot::Receiver<()>,
+    late: &str,
+) -> Result<String, String> {
+    match select(rx.next(), deadline).await {
+        Either::Left((Some(Msg::Line(l)), _)) => Ok(l),
+        Either::Left((Some(Msg::Crash(e)), _)) => Err(e),
+        Either::Left((None, _)) => Err("Engine stopped".into()),
+        Either::Right(_) => Err(late.into()),
+    }
+}
+
+/// Starts the slot's worker if it isn't running and waits for `readyok`.
+async fn boot(s: &Slot) -> Result<(), String> {
+    if s.running.borrow().is_some() {
+        return Ok(());
+    }
+    let worker = Worker::new(FILE).map_err(|e| format!("Engine failed to start: {e:?}"))?;
+    let (tx, mut rx) = mpsc::unbounded();
+    let t = tx.clone();
+    let on_msg = Closure::<dyn FnMut(MessageEvent)>::new(move |ev: MessageEvent| {
+        if let Some(l) = ev.data().as_string() {
+            let _ = t.unbounded_send(Msg::Line(l));
+        }
+    });
+    let on_err = Closure::<dyn FnMut(ErrorEvent)>::new(move |ev: ErrorEvent| {
+        let m = ev.message();
+        let m = if m.is_empty() { "unknown error".into() } else { m };
+        let _ = tx.unbounded_send(Msg::Crash(format!("Engine crashed: {m}")));
+    });
+    worker.set_onmessage(Some(on_msg.as_ref().unchecked_ref()));
+    worker.set_onerror(Some(on_err.as_ref().unchecked_ref()));
+    for c in ["uci", &format!("setoption name Hash value {HASH_MB}"), "isready"] {
+        post(&worker, c);
+    }
+    let mut running = Running {
+        worker,
+        rx: None,
+        _on_msg: on_msg,
+        _on_err: on_err,
+    };
+    let mut deadline = sleep(BOOT_MS);
+    loop {
+        match next_line(&mut rx, &mut deadline, "Engine took too long to load").await {
+            Ok(l) if l == "readyok" => break,
+            Ok(_) => {}
+            Err(e) => return Err(e), // `running` drops here: the worker is terminated
+        }
+    }
+    running.rx = Some(rx);
+    *s.running.borrow_mut() = Some(running);
+    Ok(())
+}
+
+/// Runs one search on engine `i`: sends `cmds`, returns every scored info line and the
+/// bestmove line. A crashed or silent engine is restarted on the next search.
+async fn search(i: u32, cmds: &[String], movetime_ms: u32) -> Result<Vec<String>, String> {
+    let s = slot(i);
+    let _turn = s.turn.lock().await;
+    boot(&s).await?;
+    let (mut rx, worker) = {
+        let mut r = s.running.borrow_mut();
+        let r = r.as_mut().ok_or("Engine not running")?;
+        (r.rx.take().ok_or("Engine busy")?, r.worker.clone())
+    };
+    for c in cmds {
+        post(&worker, c);
+    }
+    let mut deadline = sleep(movetime_ms as u64 + 20_000);
+    let mut lines = Vec::new();
+    let result = loop {
+        match next_line(&mut rx, &mut deadline, "Engine stopped responding").await {
+            Ok(l) if l.starts_with("bestmove") => {
+                lines.push(l);
+                break Ok(lines);
+            }
+            Ok(l) => {
+                if l.starts_with("info") && l.contains(" score ") {
+                    lines.push(l);
+                }
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    match &result {
+        Ok(_) => {
+            if let Some(r) = s.running.borrow_mut().as_mut() {
+                r.rx = Some(rx);
+            }
+        }
+        // Throw the engine away; the next search boots a fresh one.
+        Err(_) => drop(s.running.borrow_mut().take()),
+    }
+    result
+}
+
+/// Full-strength analysis of one position on engine `slot`.
+async fn sf_analyze(
+    fen: &str,
+    depth: u32,
+    movetime: u32,
+    multipv: u32,
+    chess960: bool,
+    slot: u32,
+) -> Result<Vec<String>, String> {
+    let cmds = [
+        // Fresh hash per search: grades then don't depend on which engine searched what
+        // before, so re-running a review gives the same result (measured: same median time).
+        "ucinewgame".to_string(),
+        "setoption name UCI_LimitStrength value false".into(),
+        format!("setoption name MultiPV value {multipv}"),
+        format!("setoption name UCI_Chess960 value {chess960}"),
+        format!("position fen {fen}"),
+        format!("go depth {depth} movetime {movetime}"),
+    ];
+    search(slot, &cmds, movetime).await
+}
+
+/// A move from Stockfish limited to roughly `elo` (1320-3190), for games against it.
+async fn sf_play(fen: &str, elo: u32, movetime: u32) -> Result<Vec<String>, String> {
+    let cmds = [
+        "setoption name UCI_LimitStrength value true".to_string(),
+        format!("setoption name UCI_Elo value {elo}"),
+        "setoption name MultiPV value 1".into(),
+        "setoption name UCI_Chess960 value false".into(),
+        format!("position fen {fen}"),
+        format!("go movetime {movetime}"),
+    ];
+    search(0, &cmds, movetime).await
 }
 
 /// Bot strengths offered, weakest first. Below 1320 a shallow search with a weighted
@@ -40,27 +259,20 @@ pub fn level_label(elo: u32) -> String {
     }
 }
 
-fn lines_of(out: JsValue) -> Vec<String> {
-    js_sys::Array::from(&out).iter().filter_map(|x| x.as_string()).collect()
-}
-
 /// Stockfish's move (UCI) at about `elo` strength.
 pub async fn play(fen: &str, elo: u32) -> Result<String, String> {
-    let err = |e: JsValue| e.as_string().unwrap_or_else(|| "Engine error".into());
     if let Some(w) = review_core::uci::WEAK_LEVELS.iter().find(|w| w.elo == elo) {
-        let out = sf_analyze(fen, w.depth, 400, w.multipv, false, 0).await.map_err(err)?;
-        let r = collect(&lines_of(out));
+        let r = collect(&sf_analyze(fen, w.depth, 400, w.multipv, false, 0).await?);
         return review_core::uci::weighted_pick(&r.lines, w.temp, js_sys::Math::random())
             .or(r.bestmove)
             .ok_or_else(|| "Engine returned no move".into());
     }
     let out = if elo >= FULL {
-        sf_analyze(fen, 40, 1000, 1, false, 0).await
+        sf_analyze(fen, 40, 1000, 1, false, 0).await?
     } else {
-        sf_play(fen, elo, 400).await
-    }
-    .map_err(err)?;
-    collect(&lines_of(out))
+        sf_play(fen, elo, 400).await?
+    };
+    collect(&out)
         .bestmove
         .ok_or_else(|| "Engine returned no move".into())
 }
@@ -97,13 +309,8 @@ pub async fn analyze(
         game.mode == CastlingMode::Chess960,
         slot,
     )
-    .await
-    .map_err(|e| e.as_string().unwrap_or_else(|| "Engine error".into()))?;
-    let lines: Vec<String> = js_sys::Array::from(&out)
-        .iter()
-        .filter_map(|x| x.as_string())
-        .collect();
-    let r = collect(&lines);
+    .await?;
+    let r = collect(&out);
     let first = r
         .lines
         .first()

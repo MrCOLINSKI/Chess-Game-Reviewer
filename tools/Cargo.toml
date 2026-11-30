@@ -1,0 +1,12 @@
+[package]
+name = "tools"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Offline data builders for web/assets and core/data (not part of the site)."
+
+[dependencies]
+review-core = { path = "../core" }
+shakmaty = "0.30"
+csv = "1"
+zstd = "0.13"

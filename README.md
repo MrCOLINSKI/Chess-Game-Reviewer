@@ -8,7 +8,7 @@ accuracy per player, eval bar + graph, best-move arrows, opening name. Paste-a-P
 (CC0). You get a puzzle rating (Elo against each puzzle's rating) and puzzles are picked near it. A
 prompt and two-step hint come from the puzzle's themes; a wrong move stays on the board with a red
 cross (Retry / Solution / Next), correct moves get a tick, with a timer, streak and recent-results strip.
-`tools/pick_puzzles.py` regenerates the set.
+`cargo run -p tools --release --bin pick_puzzles -- lichess_db_puzzle.csv.zst` regenerates the set.
 
 **Openings** (`#/openings`): nine courses (Italian, Ruy Lopez, London, Queen's Gambit, Sicilian, Caro-Kann,
 King's Indian, King's Gambit, opening traps), 29 lines of 13–24 moves from `core/data/courses.txt`, each move
@@ -19,10 +19,10 @@ memory (hints and mistakes count); clean runs come back for review after 1, 3, 7
 (develops, pins, attacks, eyes f7, offers the gambit pawn, sacrifices…, from `core/src/teach.rs`), see
 which named opening you're in at each move, and branch into the book's other moves from any position; practise it as either side against the book (a clean run marks it learned; progress shows per
 family), drill random lines, then play on from the
-end of the line against Stockfish from ~400 Elo to full strength (below 1320 a shallow multi-line search with a weighted random pick, so weak levels blunder like beginners and fall for gambits; 1350–2500 via `UCI_LimitStrength`). Every line continues past its name with the main line from master-game opening books (gm2001/komodo polyglot books, each move checked with Stockfish), then Stockfish fills short lines to at least ten moves; the move list colours named, book and engine moves differently.
+end of the line against Stockfish from ~400 Elo to full strength (below 1320 a shallow multi-line search with a weighted random pick, so weak levels blunder like beginners and fall for gambits; 1350–2500 via `UCI_LimitStrength`). Every line continues past its name with the main line from master-game opening books (gm2001/komodo polyglot books, each move checked with Stockfish), then Stockfish fills every line to at least twenty moves (`tools deepen_openings`); practise from any move to learn long lines in chunks; search ignores apostrophes, accents and spelling variants; the move list colours named, book and engine moves differently.
 
 **Sound:** move, capture, castle, check, promotion, wrong-move and solved sounds are synthesized with
-Web Audio (`web/sound.js`, no audio files); the speaker button in the top bar mutes them.
+Web Audio (`web/src/sound.rs`, no audio files); the speaker button in the top bar mutes them.
 
 A quick depth-8 pass makes the review usable within seconds, then a second pass refines it at the
 chosen depth. Finished reviews are saved in the browser (localStorage, last 200), so reopening a game is instant.
@@ -33,7 +33,7 @@ Everything runs in the browser — no server:
   move legality (`shakmaty`), opening book, UCI parsing, classification and accuracy.
 - **Stockfish 19** (WASM build from `stockfish.js` 19.0.1, "lite" NNUE, single-threaded): one engine per spare core, each in its own Web Worker,
   splitting the game's positions between them (much faster than the multi-threaded WASM build).
-  `web/engine.js` is a small glue file that only passes UCI strings.
+  The worker pool and UCI protocol are Rust too (`web/src/engine.rs`); the only JavaScript is Stockfish's own build and the wasm-bindgen loader.
 
 ## Layout
 
@@ -41,8 +41,8 @@ Everything runs in the browser — no server:
 |---|---|
 | `core/` | Pure Rust logic, unit-tested natively (`cargo test -p review-core`) |
 | `web/` | Leptos UI, Stockfish assets, `_headers`, `index.html` |
-| `tools/` | `pick_puzzles.py`: picks the bundled puzzle set from the Lichess dump |
-| `e2e/` | Local static server + Playwright smoke test (mocked chess.com; fails on page errors) |
+| `tools/` | Offline Rust tools: `pick_puzzles` (puzzle set from the Lichess dump), `deepen_openings` (main-line continuations from Polyglot books + Stockfish), `serve` (local static server) |
+| `e2e/` | Playwright smoke test (mocked chess.com; fails on page errors) |
 
 ## Build
 
@@ -52,7 +52,7 @@ cargo install trunk --locked
 cd web && trunk build          # output: web/dist
 ```
 
-Dev server: `cd web && trunk serve`, or `python3 e2e/serve.py 8080` to serve a release build.
+Dev server: `cd web && trunk serve`, or `cargo run -p tools --release --bin serve` to serve a release build on port 8080.
 
 ## Deploy
 
@@ -68,7 +68,7 @@ It needs the repo secret `CLOUDFLARE_API_TOKEN` (a token with *Account → Cloud
 
 ```bash
 cargo test -p review-core
-cd web && trunk build && cd .. && python3 e2e/serve.py 8080 &
+cd web && trunk build && cd .. && cargo run -p tools --release --bin serve &
 node e2e/smoke.js http://127.0.0.1:8080/
 ```
 
