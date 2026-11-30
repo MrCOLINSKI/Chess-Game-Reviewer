@@ -14,7 +14,10 @@ const PER_BUCKET: usize = 460;
 struct Lcg(u64);
 impl Lcg {
     fn below(&mut self, n: u64) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (self.0 >> 33) % n
     }
 }
@@ -28,11 +31,17 @@ struct Puzzle {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::args().nth(1).unwrap_or_else(|| "puz.csv.zst".into());
+    let path = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "puz.csv.zst".into());
     let reader = zstd::Decoder::new(File::open(&path)?)?;
     let mut csv = csv::Reader::from_reader(reader);
     let head = csv.headers()?.clone();
-    let col = |name: &str| head.iter().position(|h| h == name).ok_or(format!("no {name} column"));
+    let col = |name: &str| {
+        head.iter()
+            .position(|h| h == name)
+            .ok_or(format!("no {name} column"))
+    };
     let (c_id, c_fen, c_moves, c_rating, c_rd, c_pop, c_plays, c_themes) = (
         col("PuzzleId")?,
         col("FEN")?,
@@ -50,7 +59,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let row = row?;
         let num = |i: usize| row.get(i).and_then(|v| v.parse::<i64>().ok()).unwrap_or(-1);
         let rating = num(c_rating);
-        if num(c_pop) < 90 || num(c_plays) < 2000 || num(c_rd) > 80 || !(500..2800).contains(&rating) {
+        if num(c_pop) < 90
+            || num(c_plays) < 2000
+            || num(c_rd) > 80
+            || !(500..2800).contains(&rating)
+        {
             continue;
         }
         let p = Puzzle {
@@ -72,11 +85,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
-    let mut all: Vec<Puzzle> = buckets.values_mut().flat_map(|(s, _)| s.drain(..)).collect();
+    let mut all: Vec<Puzzle> = buckets
+        .values_mut()
+        .flat_map(|(s, _)| s.drain(..))
+        .collect();
     all.sort_by_key(|p| p.rating);
     let mut out = BufWriter::new(File::create("web/assets/puzzles.tsv")?);
     for p in &all {
-        writeln!(out, "{}\t{}\t{}\t{}\t{}", p.id, p.fen, p.moves, p.rating, p.themes)?;
+        writeln!(
+            out,
+            "{}\t{}\t{}\t{}\t{}",
+            p.id, p.fen, p.moves, p.rating, p.themes
+        )?;
     }
     println!("{} puzzles in {} rating buckets", all.len(), buckets.len());
     Ok(())

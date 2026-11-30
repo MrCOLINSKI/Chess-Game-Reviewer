@@ -296,8 +296,14 @@ mod tests {
         assert!(name_matches("King's Gambit Accepted", "kings gambit"));
         assert!(name_matches("King's Gambit Accepted", "King’s"));
         assert!(name_matches("King's Gambit Accepted", "gambit king"));
-        assert!(name_matches("Caro-Kann Defense: Advance Variation", "caro kann defence"));
-        assert!(name_matches("Caro-Kann Defense: Advance Variation", "carokann"));
+        assert!(name_matches(
+            "Caro-Kann Defense: Advance Variation",
+            "caro kann defence"
+        ));
+        assert!(name_matches(
+            "Caro-Kann Defense: Advance Variation",
+            "carokann"
+        ));
         assert!(name_matches("Réti Opening", "reti"));
         assert!(name_matches("Queen's Gambit Declined", "QUEENS GAMBIT"));
         assert!(!name_matches("Queen's Gambit Declined", "kings"));

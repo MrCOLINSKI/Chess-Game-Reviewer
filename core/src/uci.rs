@@ -113,11 +113,36 @@ pub struct WeakLevel {
 }
 
 pub const WEAK_LEVELS: [WeakLevel; 5] = [
-    WeakLevel { elo: 400, depth: 1, multipv: 24, temp: 500.0 },
-    WeakLevel { elo: 600, depth: 1, multipv: 14, temp: 260.0 },
-    WeakLevel { elo: 800, depth: 2, multipv: 10, temp: 150.0 },
-    WeakLevel { elo: 1000, depth: 3, multipv: 8, temp: 85.0 },
-    WeakLevel { elo: 1200, depth: 5, multipv: 6, temp: 45.0 },
+    WeakLevel {
+        elo: 400,
+        depth: 1,
+        multipv: 24,
+        temp: 500.0,
+    },
+    WeakLevel {
+        elo: 600,
+        depth: 1,
+        multipv: 14,
+        temp: 260.0,
+    },
+    WeakLevel {
+        elo: 800,
+        depth: 2,
+        multipv: 10,
+        temp: 150.0,
+    },
+    WeakLevel {
+        elo: 1000,
+        depth: 3,
+        multipv: 8,
+        temp: 85.0,
+    },
+    WeakLevel {
+        elo: 1200,
+        depth: 5,
+        multipv: 6,
+        temp: 45.0,
+    },
 ];
 
 /// Picks a move from multi-line output; `r` is uniform in [0, 1).
@@ -216,13 +241,33 @@ mod tests {
 
     #[test]
     fn weak_pick_prefers_good_moves() {
-        let line = |mv: &str, cp: i32| InfoLine { depth: 1, multipv: 1, score: RawScore::Cp(cp), pv: vec![mv.into()] };
+        let line = |mv: &str, cp: i32| InfoLine {
+            depth: 1,
+            multipv: 1,
+            score: RawScore::Cp(cp),
+            pv: vec![mv.into()],
+        };
         let lines = vec![line("e2e4", 30), line("a2a3", -20), line("d1h5", -900)];
-        let count = |temp: f64, mv: &str| (0..1000).filter(|i| weighted_pick(&lines, temp, *i as f64 / 1000.0).as_deref() == Some(mv)).count();
+        let count = |temp: f64, mv: &str| {
+            (0..1000)
+                .filter(|i| weighted_pick(&lines, temp, *i as f64 / 1000.0).as_deref() == Some(mv))
+                .count()
+        };
         assert!(count(45.0, "e2e4") > 700);
         assert!(count(45.0, "d1h5") == 0);
-        assert!(count(500.0, "d1h5") > 50, "the weakest level still hangs pieces sometimes");
-        let mate = vec![line("a2a3", 0), InfoLine { depth: 1, multipv: 2, score: RawScore::Mate(1), pv: vec!["d1h5".into()] }];
+        assert!(
+            count(500.0, "d1h5") > 50,
+            "the weakest level still hangs pieces sometimes"
+        );
+        let mate = vec![
+            line("a2a3", 0),
+            InfoLine {
+                depth: 1,
+                multipv: 2,
+                score: RawScore::Mate(1),
+                pv: vec!["d1h5".into()],
+            },
+        ];
         assert_eq!(weighted_pick(&mate, 500.0, 0.5).as_deref(), Some("d1h5"));
         assert_eq!(weighted_pick(&[], 100.0, 0.5), None);
     }

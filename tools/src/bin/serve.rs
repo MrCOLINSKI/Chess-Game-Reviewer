@@ -50,7 +50,9 @@ fn handle(mut s: TcpStream, root: &Path) -> std::io::Result<()> {
             )?;
             s.write_all(&body)
         }
-        _ => s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot found"),
+        _ => s.write_all(
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot found",
+        ),
     }
 }
 

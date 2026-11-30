@@ -4,7 +4,9 @@ use crate::app::{go, Route};
 use crate::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
 use crate::sound;
 use leptos::prelude::*;
-use review_core::course::{courses, format_memory, parse_memory, Chapter, Course, Memory, MAX_LEVEL};
+use review_core::course::{
+    courses, format_memory, parse_memory, Chapter, Course, Memory, MAX_LEVEL,
+};
 use review_core::pgn::move_squares;
 use review_core::puzzle::move_between;
 use shakmaty::fen::Fen;
@@ -29,7 +31,10 @@ fn all_memory() -> Vec<(String, Memory)> {
 
 /// The chapter's review state; `None` if it was never opened.
 pub fn memory(key: &str) -> Option<Memory> {
-    all_memory().into_iter().find(|(k, _)| k == key).map(|(_, m)| m)
+    all_memory()
+        .into_iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, m)| m)
 }
 
 fn save(key: &str, m: Memory) {
@@ -67,13 +72,23 @@ fn streak_raw() -> (u32, u32) {
 /// The current streak; 0 once a day has been missed.
 pub fn streak() -> u32 {
     let (d, n) = streak_raw();
-    if d + 1 >= today() { n } else { 0 }
+    if d + 1 >= today() {
+        n
+    } else {
+        0
+    }
 }
 
 fn bump_streak() -> u32 {
     let t = today();
     let (d, n) = streak_raw();
-    let n = if d == t { n } else if d + 1 == t { n + 1 } else { 1 };
+    let n = if d == t {
+        n
+    } else if d + 1 == t {
+        n + 1
+    } else {
+        1
+    };
     crate::util::store_set("crs_streak", &format!("{t}:{n}"));
     n
 }
@@ -91,7 +106,11 @@ fn side_name(c: Color) -> &'static str {
 }
 
 fn move_label(ply: usize) -> String {
-    format!("{}{}", ply / 2 + 1, if ply.is_multiple_of(2) { "." } else { "..." })
+    format!(
+        "{}{}",
+        ply / 2 + 1,
+        if ply.is_multiple_of(2) { "." } else { "..." }
+    )
 }
 
 /// Where the chapter ends, as a small board.
@@ -217,7 +236,8 @@ pub fn courses_section() -> impl IntoView {
 pub fn CoursePage(index: usize) -> impl IntoView {
     crate::util::session_set("crs_review", "");
     let Some(c) = courses().get(index) else {
-        return view! { <div class="empty"><p>"That course doesn\u{2019}t exist."</p></div> }.into_any();
+        return view! { <div class="empty"><p>"That course doesn\u{2019}t exist."</p></div> }
+            .into_any();
     };
     let t = today();
     let rows = c
@@ -344,7 +364,11 @@ fn reply(x: Ctx) {
         return;
     }
     let t = x.token.get_untracked();
-    let ms = if x.phase.get_untracked() == Phase::Learn { 900 } else { 500 };
+    let ms = if x.phase.get_untracked() == Phase::Learn {
+        900
+    } else {
+        500
+    };
     set_timeout(
         move || {
             if x.token.try_get_untracked() == Some(t) {
@@ -384,10 +408,12 @@ fn finish(x: Ctx) {
 #[component]
 pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
     let Some(c) = courses().get(course) else {
-        return view! { <div class="empty"><p>"That course doesn\u{2019}t exist."</p></div> }.into_any();
+        return view! { <div class="empty"><p>"That course doesn\u{2019}t exist."</p></div> }
+            .into_any();
     };
     let Some(ch) = c.chapters.get(chapter) else {
-        return view! { <div class="empty"><p>"That line doesn\u{2019}t exist."</p></div> }.into_any();
+        return view! { <div class="empty"><p>"That line doesn\u{2019}t exist."</p></div> }
+            .into_any();
     };
     crate::util::store_set("crs_last", &chapter_key(c, chapter));
     let reviewing = crate::util::session_get("crs_review").is_some_and(|v| v == "1");
@@ -464,7 +490,10 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
     };
 
     // --- Playing on against Stockfish ---
-    let game_pos = move || game.with_untracked(|g| g.last().cloned()).unwrap_or_else(|| ch.positions[n].clone());
+    let game_pos = move || {
+        game.with_untracked(|g| g.last().cloned())
+            .unwrap_or_else(|| ch.positions[n].clone())
+    };
     let check_over = move |pos: &Chess| -> bool {
         let msg = if pos.is_checkmate() {
             if pos.turn() == side {
@@ -487,7 +516,9 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
     };
     let push = move |mv: Move| {
         let pos = game_pos();
-        let Ok(next) = pos.clone().play(mv) else { return };
+        let Ok(next) = pos.clone().play(mv) else {
+            return;
+        };
         sound::play_move(&pos, &mv);
         game.update(|g| g.push(next));
         game_moves.update(|m| m.push(mv));
@@ -504,12 +535,18 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 return;
             }
             thinking.set(false);
-            match res.ok().and_then(|u| review_core::review::uci_to_move(&pos, &u)) {
+            match res
+                .ok()
+                .and_then(|u| review_core::review::uci_to_move(&pos, &u))
+            {
                 Some(m) => {
                     push(m);
                     check_over(&game_pos());
                 }
-                None => over.set(Some(("Stockfish couldn\u{2019}t move. Restart to try again.".into(), false))),
+                None => over.set(Some((
+                    "Stockfish couldn\u{2019}t move. Restart to try again.".into(),
+                    false,
+                ))),
             }
         });
     };
@@ -581,7 +618,10 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 };
                 selected.set(None);
                 if mv == expected {
-                    if ph == Phase::Drill && wrong_here.get_untracked() == 0 && !hint.get_untracked() {
+                    if ph == Phase::Drill
+                        && wrong_here.get_untracked() == 0
+                        && !hint.get_untracked()
+                    {
                         combo.update(|c| *c += 1);
                     }
                     verdict.set(None);
@@ -590,7 +630,10 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                     ply.set(p + 1);
                     reply(x);
                 } else {
-                    if ph == Phase::Drill && wrong_here.get_untracked() == 0 && !hint.get_untracked() {
+                    if ph == Phase::Drill
+                        && wrong_here.get_untracked() == 0
+                        && !hint.get_untracked()
+                    {
                         mistakes.update(|m| *m += 1);
                     }
                     combo.set(0);
@@ -622,17 +665,28 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         let ph = phase.get();
         let sel = selected.get();
         let (pos, last, k) = if ph == Phase::Play {
-            let pos = game.with(|g| g.last().cloned()).unwrap_or_else(|| ch.positions[n].clone());
+            let pos = game
+                .with(|g| g.last().cloned())
+                .unwrap_or_else(|| ch.positions[n].clone());
             let ms = game_moves.get();
-            let last = ms.last().or(ch.steps.last().map(|s| &s.mv)).map(move_squares);
+            let last = ms
+                .last()
+                .or(ch.steps.last().map(|s| &s.mv))
+                .map(move_squares);
             (pos, last, n + ms.len())
         } else {
-            (ch.positions[p].clone(), (p > 0).then(|| move_squares(&ch.steps[p - 1].mv)), p)
+            (
+                ch.positions[p].clone(),
+                (p > 0).then(|| move_squares(&ch.steps[p - 1].mv)),
+                p,
+            )
         };
         let slide = drawn.get_value().wrapping_add(1) == k;
         drawn.set_value(k);
         let tg = sel.map(|f| targets(&pos, f)).unwrap_or_default();
-        let show_arrow = (ph == Phase::Learn || (ph == Phase::Drill && hint.get())) && p < n && ch.turn(p) == side;
+        let show_arrow = (ph == Phase::Learn || (ph == Phase::Drill && hint.get()))
+            && p < n
+            && ch.turn(p) == side;
         board_svg(&BoardState {
             pos: &pos,
             flipped: flipped.get(),
@@ -663,22 +717,38 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         let ph = phase.get();
         if ph == Phase::Play {
             if let Some((msg, won)) = over.get() {
-                return (msg, "Restart to play the position again, or go back to the line.".into(), if won { "good" } else { "bad" });
+                return (
+                    msg,
+                    "Restart to play the position again, or go back to the line.".into(),
+                    if won { "good" } else { "bad" },
+                );
             }
             if thinking.get() {
-                return ("Stockfish is thinking\u{2026}".into(), format!("Level: {}.", level_label(elo.get())), "");
+                return (
+                    "Stockfish is thinking\u{2026}".into(),
+                    format!("Level: {}.", level_label(elo.get())),
+                    "",
+                );
             }
             let k = game_moves.with(|m| m.len());
             let text = if k == 0 {
                 format!("The book ends here. Play any move against Stockfish ({}) and see if you can use the position. Change the level below.", level_label(elo.get()))
             } else {
-                format!("{} moves past the book. Level: {}.", k, level_label(elo.get()))
+                format!(
+                    "{} moves past the book. Level: {}.",
+                    k,
+                    level_label(elo.get())
+                )
             };
             return ("Your move".into(), text, "learn");
         }
         if ph == Phase::Done {
             let st = streak_now.get();
-            let streak_txt = if st > 1 { format!(" \u{1F525} {st}-day streak.") } else { String::new() };
+            let streak_txt = if st > 1 {
+                format!(" \u{1F525} {st}-day streak.")
+            } else {
+                String::new()
+            };
             return match (finished.get(), result.get()) {
                 (Phase::Drill, Some(m)) if mistakes.get() == 0 => (
                     "Perfect, no mistakes!".into(),
@@ -704,21 +774,59 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         }
         if p < n && ch.turn(p) == side {
             if verdict.get().is_some() {
-                let t = if hint.get() { "Not that one. Follow the arrow." } else { "Not that one. Try again." };
+                let t = if hint.get() {
+                    "Not that one. Follow the arrow."
+                } else {
+                    "Not that one. Try again."
+                };
                 return (t.into(), String::new(), "bad");
             }
             if ph == Phase::Learn {
-                return (format!("Play {} {}", move_label(p), ch.steps[p].san), note_for(p), "learn");
+                return (
+                    format!("Play {} {}", move_label(p), ch.steps[p].san),
+                    note_for(p),
+                    "learn",
+                );
             }
-            let last = (p > 0).then(|| format!("{} {}: {}", move_label(p - 1), ch.steps[p - 1].san, note_for(p - 1)));
-            let t = if hint.get() { "Follow the arrow" } else { "Your move" };
-            return (t.into(), last.unwrap_or_else(|| "Play the first move of the line.".into()), "");
+            let last = (p > 0).then(|| {
+                format!(
+                    "{} {}: {}",
+                    move_label(p - 1),
+                    ch.steps[p - 1].san,
+                    note_for(p - 1)
+                )
+            });
+            let t = if hint.get() {
+                "Follow the arrow"
+            } else {
+                "Your move"
+            };
+            return (
+                t.into(),
+                last.unwrap_or_else(|| "Play the first move of the line.".into()),
+                "",
+            );
         }
-        let last = (p > 0).then(|| format!("{} {}: {}", move_label(p - 1), ch.steps[p - 1].san, note_for(p - 1)));
-        (format!("{} to move\u{2026}", side_name(!side)), last.unwrap_or_default(), "")
+        let last = (p > 0).then(|| {
+            format!(
+                "{} {}: {}",
+                move_label(p - 1),
+                ch.steps[p - 1].san,
+                note_for(p - 1)
+            )
+        });
+        (
+            format!("{} to move\u{2026}", side_name(!side)),
+            last.unwrap_or_default(),
+            "",
+        )
     };
 
-    let done_mine = move || (0..ply.get().min(n)).filter(|&i| ch.turn(i) == side).count();
+    let done_mine = move || {
+        (0..ply.get().min(n))
+            .filter(|&i| ch.turn(i) == side)
+            .count()
+    };
 
     let next_target = move || -> Option<Route> {
         if reviewing {
@@ -731,11 +839,14 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         }
     };
 
-    let play_on = move || view! {
-        <button class="pz-tool" on:click=move |_| start_play()><span class="pz-tool-ico">"\u{265E}"</span>"Play on"</button>
+    let play_on = move || {
+        view! {
+            <button class="pz-tool" on:click=move |_| start_play()><span class="pz-tool-ico">"\u{265E}"</span>"Play on"</button>
+        }
     };
 
-    let toolbar = move || match phase.get() {
+    let toolbar = move || {
+        match phase.get() {
         Phase::Learn => view! {
             <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico">"↺"</span>"Restart"</button>
             <button class="pz-tool" on:click=move |_| start(Phase::Drill)><span class="pz-tool-ico">"⤼"</span>"Skip to memory"</button>
@@ -790,6 +901,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 }.into_any()
             }
         }
+    }
     };
 
     // Moves so far with their notes, newest first.
@@ -818,7 +930,8 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         }
     };
     let pct = move || done_mine() * 100 / total_mine.max(1);
-    let perfect = move || phase.get() == Phase::Done && finished.get() == Phase::Drill && mistakes.get() == 0;
+    let perfect =
+        move || phase.get() == Phase::Done && finished.get() == Phase::Drill && mistakes.get() == 0;
 
     view! {
         <section class="lesson">

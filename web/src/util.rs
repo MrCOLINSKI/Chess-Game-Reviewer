@@ -72,10 +72,16 @@ pub fn restore_scroll(y: f64) {
             .and_then(|d| d.document_element())
             .map(|e| e.scroll_height() as f64)
             .unwrap_or(0.0)
-            - w.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+            - w.inner_height()
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
         w.scroll_to_with_x_and_y(0.0, y.min(max.max(0.0)));
         if y > max + 1.0 && left > 0 {
-            leptos::prelude::set_timeout(move || attempt(y, left - 1), std::time::Duration::from_millis(50));
+            leptos::prelude::set_timeout(
+                move || attempt(y, left - 1),
+                std::time::Duration::from_millis(50),
+            );
         }
     }
     window().scroll_to_with_x_and_y(0.0, 0.0);

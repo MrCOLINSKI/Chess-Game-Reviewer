@@ -33,7 +33,9 @@ pub struct Course {
 impl Chapter {
     /// Plies the learner has to find.
     pub fn my_moves(&self) -> usize {
-        (0..self.steps.len()).filter(|&i| self.turn(i) == self.side).count()
+        (0..self.steps.len())
+            .filter(|&i| self.turn(i) == self.side)
+            .count()
     }
     pub fn turn(&self, ply: usize) -> Color {
         if ply.is_multiple_of(2) {
@@ -56,28 +58,29 @@ fn parse(text: &str) -> Result<Vec<Course>, String> {
     let mut out: Vec<Course> = Vec::new();
     // Moves of the chapter being read: (san, note).
     let mut pending: Vec<(String, String)> = Vec::new();
-    let finish = |out: &mut Vec<Course>, pending: &mut Vec<(String, String)>| -> Result<(), String> {
-        let Some(ch) = out.last_mut().and_then(|c| c.chapters.last_mut()) else {
-            return Ok(());
+    let finish =
+        |out: &mut Vec<Course>, pending: &mut Vec<(String, String)>| -> Result<(), String> {
+            let Some(ch) = out.last_mut().and_then(|c| c.chapters.last_mut()) else {
+                return Ok(());
+            };
+            if !ch.steps.is_empty() || pending.is_empty() {
+                return Ok(());
+            }
+            let toks: Vec<String> = pending.iter().map(|(s, _)| s.clone()).collect();
+            let (positions, played) = replay(Chess::default(), CastlingMode::Standard, &toks)
+                .map_err(|e| format!("{}: {e:?}", ch.name))?;
+            ch.steps = played
+                .into_iter()
+                .zip(pending.drain(..))
+                .map(|(p, (_, note))| Step {
+                    san: p.san,
+                    mv: p.mv,
+                    note,
+                })
+                .collect();
+            ch.positions = positions;
+            Ok(())
         };
-        if !ch.steps.is_empty() || pending.is_empty() {
-            return Ok(());
-        }
-        let toks: Vec<String> = pending.iter().map(|(s, _)| s.clone()).collect();
-        let (positions, played) = replay(Chess::default(), CastlingMode::Standard, &toks)
-            .map_err(|e| format!("{}: {e:?}", ch.name))?;
-        ch.steps = played
-            .into_iter()
-            .zip(pending.drain(..))
-            .map(|(p, (_, note))| Step {
-                san: p.san,
-                mv: p.mv,
-                note,
-            })
-            .collect();
-        ch.positions = positions;
-        Ok(())
-    };
     for raw in text.lines() {
         let l = raw.trim();
         if l.is_empty() || l.starts_with('#') {
@@ -98,14 +101,21 @@ fn parse(text: &str) -> Result<Vec<Course>, String> {
             let p: Vec<&str> = rest.splitn(3, '|').map(str::trim).collect();
             let course = out.last_mut().ok_or("chapter before course")?;
             course.chapters.push(Chapter {
-                side: if p[0] == "b" { Color::Black } else { Color::White },
+                side: if p[0] == "b" {
+                    Color::Black
+                } else {
+                    Color::White
+                },
                 name: p.get(1).unwrap_or(&"").to_string(),
                 intro: p.get(2).unwrap_or(&"").to_string(),
                 steps: Vec::new(),
                 positions: Vec::new(),
             });
         } else {
-            let san = san_tokens(parts[0]).into_iter().next().ok_or(l.to_string())?;
+            let san = san_tokens(parts[0])
+                .into_iter()
+                .next()
+                .ok_or(l.to_string())?;
             let note = parts.get(1).map(|n| n.to_string()).unwrap_or_default();
             pending.push((san, note));
         }
@@ -211,7 +221,10 @@ mod tests {
             top = top.after_drill(0, 0);
         }
         assert_eq!(top.level, MAX_LEVEL);
-        let all = vec![("italian/0".to_string(), m), ("traps/3".into(), Memory { level: 1, due: 5 })];
+        let all = vec![
+            ("italian/0".to_string(), m),
+            ("traps/3".into(), Memory { level: 1, due: 5 }),
+        ];
         assert_eq!(parse_memory(&format_memory(&all)), all);
         assert!(parse_memory("").is_empty() && parse_memory("junk").is_empty());
     }

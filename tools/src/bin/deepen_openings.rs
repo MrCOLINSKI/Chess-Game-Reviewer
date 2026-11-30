@@ -64,15 +64,19 @@ fn decode(pos: &Chess, raw: u16) -> Option<Move> {
         4 => Some(Role::Queen),
         _ => None,
     };
-    UciMove::Normal { from, to, promotion }
-        .to_move(pos)
-        .ok()
-        .or_else(|| {
-            pos.legal_moves()
-                .iter()
-                .find(|m| m.is_castle() && m.from() == Some(from) && m.to() == to)
-                .copied()
-        })
+    UciMove::Normal {
+        from,
+        to,
+        promotion,
+    }
+    .to_move(pos)
+    .ok()
+    .or_else(|| {
+        pos.legal_moves()
+            .iter()
+            .find(|m| m.is_castle() && m.from() == Some(from) && m.to() == to)
+            .copied()
+    })
 }
 
 struct Engine {
@@ -126,7 +130,9 @@ impl Engine {
     /// Score (centipawns, side to move) of a search, optionally restricted to one move.
     fn score(&mut self, moves: &[String], only: Option<&str>) -> i32 {
         self.position(moves);
-        let restrict = only.map(|m| format!(" searchmoves {m}")).unwrap_or_default();
+        let restrict = only
+            .map(|m| format!(" searchmoves {m}"))
+            .unwrap_or_default();
         self.send(&format!("go nodes {CHECK_NODES}{restrict}"));
         let out = self.wait("bestmove");
         out.iter()
@@ -169,7 +175,12 @@ fn deepen(books: &[Book], eng: &mut Engine, named: &[String]) -> (Vec<String>, V
     let mut ucis: Vec<String> = played.iter().map(|p| uci_of(&p.mv)).collect();
     let mut last: Vec<Move> = played.iter().map(|p| p.mv).collect();
     let (mut book, mut engine) = (Vec::new(), Vec::new());
-    let push = |pos: &mut Chess, m: Move, out: &mut Vec<String>, ucis: &mut Vec<String>, last: &mut Vec<Move>, seen: &mut Vec<u64>| {
+    let push = |pos: &mut Chess,
+                m: Move,
+                out: &mut Vec<String>,
+                ucis: &mut Vec<String>,
+                last: &mut Vec<Move>,
+                seen: &mut Vec<u64>| {
         out.push(San::from_move(pos, m).to_string());
         ucis.push(uci_of(&m));
         last.push(m);
@@ -177,7 +188,9 @@ fn deepen(books: &[Book], eng: &mut Engine, named: &[String]) -> (Vec<String>, V
         seen.push(pos.zobrist_hash::<Zobrist64>(EnPassantMode::Legal).0);
     };
     while ucis.len() < BOOK_PLIES && !finished(&pos, &seen) {
-        let Some(m) = books.iter().find_map(|b| b.best(&pos)) else { break };
+        let Some(m) = books.iter().find_map(|b| b.best(&pos)) else {
+            break;
+        };
         // Undoing the side's last move: book noise, not theory.
         if let Some(p) = last.len().checked_sub(2).map(|i| last[i]) {
             if p.to() == m.from().unwrap_or(m.to()) && p.from() == Some(m.to()) {
@@ -206,7 +219,10 @@ fn deepen(books: &[Book], eng: &mut Engine, named: &[String]) -> (Vec<String>, V
 
 fn main() {
     let paths: Vec<String> = std::env::args().skip(1).collect();
-    assert!(!paths.is_empty(), "usage: deepen_openings BOOK.bin [BOOK.bin…]");
+    assert!(
+        !paths.is_empty(),
+        "usage: deepen_openings BOOK.bin [BOOK.bin…]"
+    );
     let books: Vec<Book> = paths.iter().map(|p| Book::load(p).expect(p)).collect();
     let text = std::fs::read_to_string(DATA).expect(DATA);
     let rows: Vec<Vec<String>> = text
@@ -227,7 +243,14 @@ fn main() {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(r) = rows.get(i) else { break };
                     let (book, engine) = deepen(&books, &mut eng, &san_tokens(&r[2]));
-                    let line = format!("{}\t{}\t{}\t{}\t{}", r[0], r[1], r[2], book.join(" "), engine.join(" "));
+                    let line = format!(
+                        "{}\t{}\t{}\t{}\t{}",
+                        r[0],
+                        r[1],
+                        r[2],
+                        book.join(" "),
+                        engine.join(" ")
+                    );
                     results.lock().unwrap()[i] = Some(line);
                     let d = done.fetch_add(1, Ordering::Relaxed) + 1;
                     if d.is_multiple_of(200) {

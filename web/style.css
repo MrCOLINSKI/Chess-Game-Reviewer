@@ -524,10 +524,6 @@ button { font: inherit; color: inherit; }
 .crs-ch-name { font-size: 16px; }
 .crs-ch-moves { white-space: normal; font-size: 12.5px; line-height: 1.45; }
 .crs-ch-btns { margin-top: 4px; gap: 8px; }
-.crs-status { gap: 8px; }
-.crs-status .op-bar { height: 6px; border-radius: 3px; margin: 0; }
-.crs-status .op-bar > span { transition: width .3s ease; }
-.crs-status-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; }
 .crs-mistakes { font-size: 13px; font-weight: 700; color: var(--loss); }
 .crs-mistakes.none { color: var(--win); }
 .primary-tool { background: var(--accent); color: #fff; }
@@ -583,7 +579,6 @@ button { font: inherit; color: inherit; }
 .lesson .crs-intro { grid-area: intro; }
 .crs-feed-wrap { grid-area: feed; position: relative; min-height: 160px; }
 .lesson .crs-feed { position: absolute; top: 0; left: 0; right: 0; max-height: 100%; overflow-y: auto; }
-.crs-elo { font-size: 13px; font-weight: 800; line-height: 17px; }
 .confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 6; }
 .confetti i { position: absolute; top: -14px; height: 9px; border-radius: 2px; opacity: 0; animation: crs-fall 1.7s cubic-bezier(.25,.6,.5,1) forwards; }
 @keyframes crs-fall { 0% { top: -14px; opacity: 1; transform: translateX(0) rotate(0); } 85% { opacity: 1; } 100% { top: 100%; opacity: 0; transform: translateX(var(--dx)) rotate(var(--rot)); } }

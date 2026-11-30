@@ -4,7 +4,8 @@ use crate::util;
 use shakmaty::{Chess, Move, Position};
 use std::cell::RefCell;
 use web_sys::{
-    AudioBuffer, AudioContext, AudioContextState, AudioNode, AudioScheduledSourceNode, BiquadFilterType, OscillatorType,
+    AudioBuffer, AudioContext, AudioContextState, AudioNode, AudioScheduledSourceNode,
+    BiquadFilterType, OscillatorType,
 };
 
 thread_local! {
@@ -54,7 +55,9 @@ fn knock(c: &AudioContext, noise: &AudioBuffer, t: f64, pitch: f32, vol: f32) ->
     bp.q().set_value(3.0);
     let g = c.create_gain().ok()?;
     g.gain().set_value_at_time(vol, t).ok()?;
-    g.gain().exponential_ramp_to_value_at_time(0.001, t + 0.07).ok()?;
+    g.gain()
+        .exponential_ramp_to_value_at_time(0.001, t + 0.07)
+        .ok()?;
     n.connect_with_audio_node(&bp).ok()?;
     bp.connect_with_audio_node(&g).ok()?;
     g.connect_with_audio_node(out).ok()?;
@@ -64,24 +67,39 @@ fn knock(c: &AudioContext, noise: &AudioBuffer, t: f64, pitch: f32, vol: f32) ->
 
     let o = c.create_oscillator().ok()?;
     o.frequency().set_value_at_time(pitch / 8.0, t).ok()?;
-    o.frequency().exponential_ramp_to_value_at_time(pitch / 16.0, t + 0.08).ok()?;
+    o.frequency()
+        .exponential_ramp_to_value_at_time(pitch / 16.0, t + 0.08)
+        .ok()?;
     let og = c.create_gain().ok()?;
     og.gain().set_value_at_time(vol * 0.9, t).ok()?;
-    og.gain().exponential_ramp_to_value_at_time(0.001, t + 0.09).ok()?;
+    og.gain()
+        .exponential_ramp_to_value_at_time(0.001, t + 0.09)
+        .ok()?;
     o.connect_with_audio_node(&og).ok()?;
     og.connect_with_audio_node(out).ok()?;
     o.start_with_when(t).ok()?;
     o.stop_with_when(t + 0.1).ok()
 }
 
-fn tone(c: &AudioContext, t: f64, freq: f32, dur: f64, vol: f32, kind: OscillatorType) -> Option<()> {
+fn tone(
+    c: &AudioContext,
+    t: f64,
+    freq: f32,
+    dur: f64,
+    vol: f32,
+    kind: OscillatorType,
+) -> Option<()> {
     let o = c.create_oscillator().ok()?;
     o.set_type(kind);
     o.frequency().set_value(freq);
     let g = c.create_gain().ok()?;
     g.gain().set_value_at_time(0.0001, t).ok()?;
-    g.gain().exponential_ramp_to_value_at_time(vol, t + 0.01).ok()?;
-    g.gain().exponential_ramp_to_value_at_time(0.001, t + dur).ok()?;
+    g.gain()
+        .exponential_ramp_to_value_at_time(vol, t + 0.01)
+        .ok()?;
+    g.gain()
+        .exponential_ramp_to_value_at_time(0.001, t + dur)
+        .ok()?;
     o.connect_with_audio_node(&g).ok()?;
     g.connect_with_audio_node(&c.destination()).ok()?;
     o.start_with_when(t).ok()?;

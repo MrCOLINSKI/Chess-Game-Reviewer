@@ -108,7 +108,11 @@ impl Route {
             Route::Opening(i, true) => format!("#/openings/{i}/practice"),
             Route::Course(c) => format!("#/learn/{}", slug(*c)),
             Route::Lesson(c, i, drill) => {
-                format!("#/learn/{}/{i}{}", slug(*c), if *drill { "/drill" } else { "" })
+                format!(
+                    "#/learn/{}/{i}{}",
+                    slug(*c),
+                    if *drill { "/drill" } else { "" }
+                )
             }
             Route::ReviewDue => "#/learn/review".into(),
         }
@@ -234,7 +238,9 @@ pub fn App() -> impl IntoView {
         Route::Openings => view! { <crate::openings::Openings/> }.into_any(),
         Route::Opening(i, p) => view! { <crate::openings::Opening index=i practice=p/> }.into_any(),
         Route::Course(c) => view! { <crate::learn::CoursePage index=c/> }.into_any(),
-        Route::Lesson(c, i, d) => view! { <crate::learn::Lesson course=c chapter=i drill=d/> }.into_any(),
+        Route::Lesson(c, i, d) => {
+            view! { <crate::learn::Lesson course=c chapter=i drill=d/> }.into_any()
+        }
         Route::ReviewDue => view! { <crate::learn::Review/> }.into_any(),
     };
 

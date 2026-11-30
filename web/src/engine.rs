@@ -100,9 +100,12 @@ pub fn sf_warmup() {
 
 fn sleep(ms: u64) -> oneshot::Receiver<()> {
     let (tx, rx) = oneshot::channel();
-    leptos::prelude::set_timeout(move || {
-        let _ = tx.send(());
-    }, Duration::from_millis(ms));
+    leptos::prelude::set_timeout(
+        move || {
+            let _ = tx.send(());
+        },
+        Duration::from_millis(ms),
+    );
     rx
 }
 
@@ -139,12 +142,20 @@ async fn boot(s: &Slot) -> Result<(), String> {
     });
     let on_err = Closure::<dyn FnMut(ErrorEvent)>::new(move |ev: ErrorEvent| {
         let m = ev.message();
-        let m = if m.is_empty() { "unknown error".into() } else { m };
+        let m = if m.is_empty() {
+            "unknown error".into()
+        } else {
+            m
+        };
         let _ = tx.unbounded_send(Msg::Crash(format!("Engine crashed: {m}")));
     });
     worker.set_onmessage(Some(on_msg.as_ref().unchecked_ref()));
     worker.set_onerror(Some(on_err.as_ref().unchecked_ref()));
-    for c in ["uci", &format!("setoption name Hash value {HASH_MB}"), "isready"] {
+    for c in [
+        "uci",
+        &format!("setoption name Hash value {HASH_MB}"),
+        "isready",
+    ] {
         post(&worker, c);
     }
     let mut running = Running {
@@ -245,7 +256,9 @@ async fn sf_play(fen: &str, elo: u32, movetime: u32) -> Result<Vec<String>, Stri
 
 /// Bot strengths offered, weakest first. Below 1320 a shallow search with a weighted
 /// random pick (`WEAK_LEVELS`); 1350-2500 Stockfish's own `UCI_Elo`; the top is full strength.
-pub const LEVELS: [u32; 11] = [400, 600, 800, 1000, 1200, 1350, 1600, 1900, 2200, 2500, FULL];
+pub const LEVELS: [u32; 11] = [
+    400, 600, 800, 1000, 1200, 1350, 1600, 1900, 2200, 2500, FULL,
+];
 pub const FULL: u32 = 3200;
 pub const DEFAULT_LEVEL: u32 = 1000;
 
