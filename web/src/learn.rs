@@ -513,6 +513,8 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         }
         let p = ply.get_untracked() as i32 + d;
         if (0..=n as i32).contains(&p) {
+            verdict.set(None);
+            selected.set(None);
             ply.set(p as usize);
         }
     };
@@ -674,13 +676,16 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             return;
         }
         let p = ply.get_untracked();
-        if matches!(ph, Phase::Done | Phase::Watch) || p >= n || ch.turn(p) != side {
+        // In the walkthrough you can play the shown move yourself, for either side.
+        let watching = ph == Phase::Watch;
+        if ph == Phase::Done || p >= n || (!watching && ch.turn(p) != side) {
             return;
         }
+        let mover = ch.turn(p);
         let pos = &ch.positions[p];
         let own = shakmaty::Position::board(pos)
             .piece_at(shakmaty::Square::new(sq as u32))
-            .is_some_and(|pc| pc.color == side);
+            .is_some_and(|pc| pc.color == mover);
         match selected.get_untracked() {
             Some(f) if f == sq => selected.set(None),
             Some(_) if own => selected.set(Some(sq)),
@@ -690,6 +695,17 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                     return;
                 };
                 selected.set(None);
+                if watching {
+                    if mv == expected {
+                        auto.set(false);
+                        verdict.set(None);
+                        ply.set(p + 1);
+                    } else {
+                        verdict.set(Some((sq, false)));
+                        sound::play("wrong");
+                    }
+                    return;
+                }
                 if mv == expected {
                     if ph == Phase::Drill
                         && wrong_here.get_untracked() == 0
@@ -748,9 +764,10 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 .map(move_squares);
             (pos, last, n + ms.len())
         } else {
+            // A wrong try isn't played, so the board would tint the previous move red: hide it then.
             (
                 ch.positions[p].clone(),
-                (p > 0).then(|| move_squares(&ch.steps[p - 1].mv)),
+                (p > 0 && verdict.get().is_none()).then(|| move_squares(&ch.steps[p - 1].mv)),
                 p,
             )
         };
@@ -824,10 +841,21 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                     "good",
                 );
             }
+            if verdict.get().is_some() {
+                return (
+                    "Not that one. Follow the arrow.".into(),
+                    note_for(p),
+                    "bad",
+                );
+            }
             let who = if ch.turn(p) == side { "You play" } else { "They play" };
+            let mut text = note_for(p);
+            if p == 0 {
+                text.push_str(" Make the move on the board, or press Next.");
+            }
             return (
                 format!("{who} {} {}", move_label(p), ch.steps[p].san),
-                note_for(p),
+                text,
                 "learn",
             );
         }
