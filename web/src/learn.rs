@@ -225,7 +225,7 @@ pub fn courses_section() -> impl IntoView {
                     </button>
                 }.into_any()
             } else {
-                view! { <p class="muted small crs-how">"Pick a course, learn a line with the explanations, then play it from memory. Lines you know come back here for review after 1, 3, 7, 16 and 35 days."</p> }.into_any()
+                view! { <p class="muted small crs-how">"Pick a course: watch a line move by move, play it with arrows to guide you, then play it from memory. Lines you know come back here for review after 1, 3, 7, 16 and 35 days."</p> }.into_any()
             }}
         </div>
         <h3 class="op-section">"Courses"</h3>
@@ -324,6 +324,8 @@ pub fn Review() -> impl IntoView {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Phase {
+    /// Walkthrough: step through the line (Next/Back or auto), each move explained.
+    Watch,
     /// Guided: arrows show each move, with the reason.
     Learn,
     /// From memory: no arrows; mistakes count.
@@ -399,11 +401,36 @@ fn finish(x: Ctx) {
             x.result.set(Some(m));
             x.streak.set(bump_streak());
         }
-        Phase::Done | Phase::Play => return,
+        Phase::Watch | Phase::Done | Phase::Play => return,
     }
     x.finished.set(ph);
     x.phase.set(Phase::Done);
     set_timeout(|| sound::play("solved"), Duration::from_millis(250));
+}
+
+/// Walkthrough autoplay: one move every 1.8 s while `auto` is on.
+fn auto_step(x: Ctx, auto: RwSignal<bool>) {
+    let t = x.token.get_untracked();
+    set_timeout(
+        move || {
+            if x.token.try_get_untracked() != Some(t)
+                || !auto.get_untracked()
+                || x.phase.get_untracked() != Phase::Watch
+            {
+                return;
+            }
+            let p = x.ply.get_untracked();
+            if p < x.ch.steps.len() {
+                x.ply.set(p + 1);
+            }
+            if p + 1 >= x.ch.steps.len() {
+                auto.set(false);
+            } else {
+                auto_step(x, auto);
+            }
+        },
+        Duration::from_millis(1800),
+    );
 }
 
 #[component]
@@ -423,7 +450,8 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
     let total_mine = ch.my_moves();
 
     let ply = RwSignal::new(0usize);
-    let phase = RwSignal::new(if drill { Phase::Drill } else { Phase::Learn });
+    let phase = RwSignal::new(if drill { Phase::Drill } else { Phase::Watch });
+    let auto = RwSignal::new(false);
     let finished = RwSignal::new(Phase::Learn);
     let mistakes = RwSignal::new(0u32);
     let wrong_here = RwSignal::new(0u32);
@@ -472,9 +500,53 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         selected.set(None);
         result.set(None);
         drawn.set_value(usize::MAX);
+        auto.set(false);
         ply.set(0);
-        reply(x);
+        if p != Phase::Watch {
+            reply(x);
+        }
     };
+    // Walkthrough stepping (buttons and arrow keys).
+    let watch_step = move |d: i32| {
+        if phase.get_untracked() != Phase::Watch {
+            return;
+        }
+        let p = ply.get_untracked() as i32 + d;
+        if (0..=n as i32).contains(&p) {
+            ply.set(p as usize);
+        }
+    };
+    let toggle_auto = move || {
+        if auto.get_untracked() {
+            auto.set(false);
+            return;
+        }
+        if ply.get_untracked() >= n {
+            ply.set(0);
+        }
+        token.update(|t| *t += 1);
+        auto.set(true);
+        auto_step(x, auto);
+    };
+    let kb = window_event_listener(leptos::ev::keydown, move |ev| {
+        if phase.get_untracked() != Phase::Watch {
+            return;
+        }
+        match ev.key().as_str() {
+            "ArrowRight" => {
+                ev.prevent_default();
+                auto.set(false);
+                watch_step(1);
+            }
+            "ArrowLeft" => {
+                ev.prevent_default();
+                auto.set(false);
+                watch_step(-1);
+            }
+            _ => {}
+        }
+    });
+    on_cleanup(move || kb.remove());
     start(phase.get_untracked());
 
     Effect::new(move |prev: Option<usize>| {
@@ -602,7 +674,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             return;
         }
         let p = ply.get_untracked();
-        if ph == Phase::Done || p >= n || ch.turn(p) != side {
+        if matches!(ph, Phase::Done | Phase::Watch) || p >= n || ch.turn(p) != side {
             return;
         }
         let pos = &ch.positions[p];
@@ -685,9 +757,10 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         let slide = drawn.get_value().wrapping_add(1) == k;
         drawn.set_value(k);
         let tg = sel.map(|f| targets(&pos, f)).unwrap_or_default();
-        let show_arrow = (ph == Phase::Learn || (ph == Phase::Drill && hint.get()))
+        let show_arrow = ((ph == Phase::Learn || (ph == Phase::Drill && hint.get()))
             && p < n
-            && ch.turn(p) == side;
+            && ch.turn(p) == side)
+            || (ph == Phase::Watch && p < n);
         board_svg(&BoardState {
             pos: &pos,
             flipped: flipped.get(),
@@ -743,6 +816,21 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             };
             return ("Your move".into(), text, "learn");
         }
+        if ph == Phase::Watch {
+            if p >= n {
+                return (
+                    "That\u{2019}s the whole line".into(),
+                    format!("Now play it yourself as {}, one move at a time. Arrows show the way.", side_name(side)),
+                    "good",
+                );
+            }
+            let who = if ch.turn(p) == side { "You play" } else { "They play" };
+            return (
+                format!("{who} {} {}", move_label(p), ch.steps[p].san),
+                note_for(p),
+                "learn",
+            );
+        }
         if ph == Phase::Done {
             let st = streak_now.get();
             let streak_txt = if st > 1 {
@@ -767,7 +855,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                     "bad",
                 ),
                 _ => (
-                    "That\u{2019}s the whole line".into(),
+                    "You played the whole line".into(),
                     format!("Now play it from memory as {}: no arrows this time.", side_name(side)),
                     "good",
                 ),
@@ -848,7 +936,24 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
 
     let toolbar = move || {
         match phase.get() {
+        Phase::Watch if ply.get() >= n => view! {
+            <button class="pz-tool" on:click=move |_| start(Phase::Watch)><span class="pz-tool-ico"><Ico name="restart"/></span>"Watch again"</button>
+            <button class="pz-tool pz-next primary-tool" on:click=move |_| start(Phase::Learn)>"Play it step by step"<Ico name="next"/></button>
+        }.into_any(),
+        Phase::Watch => view! {
+            <button class="pz-tool" title="Previous move (←)" disabled=move || ply.get() == 0 on:click=move |_| { auto.set(false); watch_step(-1) }><span class="pz-tool-ico"><Ico name="back"/></span>"Back"</button>
+            <button class="pz-tool" title="Play the line by itself" aria-pressed=move || auto.get().to_string() on:click=move |_| toggle_auto()>
+                {move || if auto.get() {
+                    view! { <span class="pz-tool-ico"><Ico name="pause"/></span>"Pause" }.into_any()
+                } else {
+                    view! { <span class="pz-tool-ico"><Ico name="play"/></span>"Auto" }.into_any()
+                }}
+            </button>
+            <button class="pz-tool" title="Skip the walkthrough" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip"</button>
+            <button class="pz-tool pz-next primary-tool" title="Next move (→)" on:click=move |_| { auto.set(false); watch_step(1) }>"Next"<Ico name="next"/></button>
+        }.into_any(),
         Phase::Learn => view! {
+            <button class="pz-tool" on:click=move |_| start(Phase::Watch)><span class="pz-tool-ico"><Ico name="book"/></span>"Watch"</button>
             <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="restart"/></span>"Restart"</button>
             <button class="pz-tool" on:click=move |_| start(Phase::Drill)><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip to memory"</button>
         }.into_any(),
@@ -882,7 +987,8 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             } else { "Next line".to_string() };
             if after_learn {
                 view! {
-                    <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="restart"/></span>"Watch again"</button>
+                    <button class="pz-tool" on:click=move |_| start(Phase::Watch)><span class="pz-tool-ico"><Ico name="book"/></span>"Watch again"</button>
+                    <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="restart"/></span>"Again"</button>
                     <button class="pz-tool pz-next primary-tool" on:click=move |_| start(Phase::Drill)>"Play from memory"</button>
                 }.into_any()
             } else if clean {
@@ -941,7 +1047,8 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 <div class="crs-lesson-title">
                     <h2>{ch.name.clone()}</h2>
                     <div class="muted small">{move || match phase.get() {
-                        Phase::Learn => format!("{} · learning · you play {}", c.name, side_name(side)),
+                        Phase::Watch => format!("{} · walkthrough · you play {}", c.name, side_name(side)),
+                        Phase::Learn => format!("{} · step by step · you play {}", c.name, side_name(side)),
                         Phase::Drill => format!("{} · from memory · you play {}", c.name, side_name(side)),
                         Phase::Play => format!("{} · vs Stockfish · you play {}", c.name, side_name(side)),
                         Phase::Done => format!("{} · line {} of {}", c.name, chapter + 1, c.chapters.len()),
@@ -959,6 +1066,24 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 </div>
             </div>
             <div class="crs-lesson-bar"><span style=move || format!("width:{}%", pct())></span></div>
+            <ol class="crs-stages" aria-label="Lesson steps">
+                {[(Phase::Watch, "Watch"), (Phase::Learn, "Step by step"), (Phase::Drill, "From memory")].into_iter().enumerate().map(|(i, (st, label))| {
+                    // Which stage the lesson is in (a finished stage counts as the one it finished).
+                    let rank = Memo::new(move |_| match phase.get() {
+                        Phase::Done => stage_rank(finished.get()),
+                        p => stage_rank(p),
+                    });
+                    view! {
+                        <li>
+                            <button class="crs-stage" class:active=move || rank.get() == i class:past={move || rank.get() > i}
+                                on:click=move |_| start(st)>
+                                <span class="crs-stage-n">{move || if rank.get() > i { view! { <Ico name="check"/> }.into_any() } else { (i + 1).to_string().into_any() }}</span>
+                                {label}
+                            </button>
+                        </li>
+                    }
+                }).collect_view()}
+            </ol>
             <div class="pz-layout">
                 <div class="pz-main">
                     {move || {
@@ -992,6 +1117,15 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         </section>
     }
     .into_any()
+}
+
+/// Position of a phase in the Watch → Step by step → From memory strip.
+fn stage_rank(p: Phase) -> usize {
+    match p {
+        Phase::Watch => 0,
+        Phase::Learn => 1,
+        _ => 2,
+    }
 }
 
 fn turn_of(pos: &Chess) -> Color {

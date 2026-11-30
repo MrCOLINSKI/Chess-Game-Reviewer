@@ -376,17 +376,18 @@ pub fn Openings() -> impl IntoView {
         .into_any()
     };
 
+    // Searching or filtering: results go straight under the search bar, courses step aside.
+    let browsing = Memo::new(move |_| {
+        query.with(|q| q.trim().is_empty()) && !gambits.get() && family.get().is_none()
+    });
+
     view! {
         <section class="openings">
-            <div class="pz-head">
-                <h1>"Openings"</h1>
-            </div>
-            {crate::learn::courses_section()}
             <div class="pz-head op-explorer-head">
-                <h2>"Opening explorer"</h2>
+                <h1>"Openings"</h1>
                 <div class="muted small">{format!("{total} named lines · {done_count} practised")}</div>
             </div>
-            <div class="search">
+            <div class="search op-search">
                 <span class="search-icon" aria-hidden="true"><Ico name="search"/></span>
                 <input type="search" placeholder="Search: Sicilian, King's Gambit, B90, 1. e4 e5 2. f4…" aria-label="Search openings"
                     prop:value=move || query.get() on:input=move |ev| query.set(event_target_value(&ev))/>
@@ -403,6 +404,7 @@ pub fn Openings() -> impl IntoView {
                     <button class="btn primary" on:click=move |_| drill()>"Practise a random line"</button>
                 </div>
             </div>
+            {move || browsing.get().then(crate::learn::courses_section)}
             {body}
         </section>
     }
