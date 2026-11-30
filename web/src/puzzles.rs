@@ -337,9 +337,7 @@ pub fn Puzzles() -> impl IntoView {
             return;
         }
         settle(false);
-        let from = move_squares(&r.line[r.step].1).0;
         hint.update(|h| *h = (*h + 1).min(2));
-        selected.set(Some(from));
     };
 
     let reveal = move || {
@@ -359,11 +357,9 @@ pub fn Puzzles() -> impl IntoView {
             let slide = drawn.with_value(|(id, n)| *id == key.0 && n.wrapping_add(1) == key.1);
             drawn.set_value(key);
             let sel = selected.get();
-            let tg = if hint.get() > 0 {
-                Vec::new()
-            } else {
-                sel.map(|f| targets(pos, f)).unwrap_or_default()
-            };
+            let tg = sel.map(|f| targets(pos, f)).unwrap_or_default();
+            // First hint: ring the piece that moves (the second adds the arrow).
+            let hint_sq = (hint.get() > 0 && !r.at_end()).then(|| move_squares(&r.line[r.step].1).0);
             let arrow = (hint.get() == 2 && !r.at_end()).then(|| move_squares(&r.line[r.step].1));
             board_svg(&BoardState {
                 pos,
@@ -376,17 +372,12 @@ pub fn Puzzles() -> impl IntoView {
                 targets: &tg,
                 verdict: verdict.get(),
                 lifted: lifted.get(),
+                hint: hint_sq,
             })
         })
     };
 
-    let tap = move |sq: u8| {
-        // While a hint shows the piece, tapping it again shouldn't drop it.
-        if hint.get_untracked() > 0 && selected.get_untracked() == Some(sq) {
-            return;
-        }
-        on_square(sq);
-    };
+    let tap = on_square;
     let black =
         Signal::derive(move || run.with(|r| r.as_ref().is_some_and(|r| r.solver == Color::Black)));
     let piece_at = move |sq: u8| {
@@ -429,7 +420,7 @@ pub fn Puzzles() -> impl IntoView {
             _ if hint.get() == 1 => (
                 "Hint".to_string(),
                 format!(
-                    "{} The highlighted piece makes the move.",
+                    "{} The ringed piece makes the move.",
                     coach_text().map(|c| c.1).unwrap_or("")
                 )
                 .trim_start()

@@ -220,6 +220,7 @@ fn thumb(l: &Line) -> String {
         targets: &[],
         verdict: None,
         lifted: None,
+        hint: None,
     })
 }
 
@@ -745,6 +746,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                 targets: &tg,
                 verdict: None,
                 lifted: lifted.get(),
+                hint: None,
             })
         })
     };

@@ -23,6 +23,8 @@ pub struct BoardState<'a> {
     pub verdict: Option<(u8, bool)>,
     /// Piece being dragged: drawn faded on its square.
     pub lifted: Option<u8>,
+    /// Puzzle hint: a bold ring on the piece that moves.
+    pub hint: Option<u8>,
 }
 
 fn xy(sq: u8, flipped: bool) -> (f64, f64) {
@@ -220,6 +222,15 @@ pub fn board_svg(s: &BoardState) -> String {
     if let Some(sq) = s.selected {
         let (x, y) = xy(sq, s.flipped);
         square(&mut o, x, y, r#"class="sq-sel""#);
+    }
+    if let Some(sq) = s.hint {
+        let (x, y) = xy(sq, s.flipped);
+        let _ = write!(
+            o,
+            r#"<rect x="{}" y="{}" width="36" height="36" rx="4" class="sq-hint"/>"#,
+            x + 2.0,
+            y + 2.0
+        );
     }
     if s.pos.is_check() {
         let turn = s.pos.turn();

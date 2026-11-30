@@ -128,6 +128,7 @@ fn thumb(ch: &Chapter) -> String {
         targets: &[],
         verdict: None,
         lifted: None,
+        hint: None,
     })
 }
 
@@ -799,6 +800,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             targets: &tg,
             verdict: verdict.get(),
             lifted: lifted.get(),
+            hint: None,
         })
     };
 

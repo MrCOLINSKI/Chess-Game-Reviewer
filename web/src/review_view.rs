@@ -418,6 +418,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 targets: &[],
                 verdict: None,
                 lifted: None,
+                hint: None,
             })
         }
     };

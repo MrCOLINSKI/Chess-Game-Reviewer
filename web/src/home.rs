@@ -270,6 +270,7 @@ fn SampleReview() -> impl IntoView {
                     targets: &[],
                     verdict: None,
                     lifted: None,
+                    hint: None,
                 })
             }
         };
