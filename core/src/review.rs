@@ -249,6 +249,8 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
     let n = game.moves.len();
     let mut moves: Vec<Option<MoveReview>> = Vec::with_capacity(n);
     let mut prev_class: Option<Class> = None;
+    let rating = |key| game.header(key).and_then(|r| r.trim().parse::<u32>().ok()).filter(|&r| r > 0);
+    let (white_elo, black_elo) = (rating("WhiteElo"), rating("BlackElo"));
 
     #[allow(clippy::needless_range_loop)] // i indexes moves, positions and evals
     for i in 0..n {
@@ -263,9 +265,12 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             continue;
         };
 
-        let wp_before = eb.score.win_pct_for(color);
-        let wp_after = ea.score.win_pct_for(color);
+        // Classes use expected points scaled to the mover's rating (accuracy stays on the plain curve).
+        let elo = if color == Color::White { white_elo } else { black_elo };
+        let wp_before = eb.score.expected_pct_for(color, elo);
+        let wp_after = ea.score.expected_pct_for(color, elo);
         let loss = (wp_before - wp_after).max(0.0);
+        let plain_loss = (eb.score.win_pct_for(color) - ea.score.win_pct_for(color)).max(0.0);
         let is_best = eb.best.as_deref() == Some(pm.uci.as_str());
         let best_move = eb.best.as_deref().and_then(|u| uci_to_move(before, u));
         let best_san = best_move.map(|m| San::from_move(before, m).to_string());
@@ -288,11 +293,12 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
                 Class::Blunder
             };
 
+            // Miss: the opponent's error handed you a winning position and you let it go.
+            // Falling into a losing position instead stays a Mistake/Blunder.
             if matches!(c, Class::Mistake | Class::Blunder)
                 && matches!(prev_class, Some(Class::Mistake | Class::Blunder))
-                && wp_before >= 60.0
-                // Only if the move didn't throw the game away; that stays a Mistake/Blunder.
-                && wp_after >= 45.0
+                && wp_before >= 65.0
+                && wp_after >= 40.0
             {
                 c = Class::Miss;
             }
@@ -300,7 +306,7 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             // Gap between the best and second-best move for the mover.
             let gap = eb
                 .second
-                .map(|s| wp_before - s.win_pct_for(color))
+                .map(|s| wp_before - s.expected_pct_for(color, elo))
                 .unwrap_or(0.0);
             let not_trivial = wp_before < 97.0 || gap >= 8.0;
             if loss <= 2.0 && not_trivial && wp_after >= 50.0 && is_sacrifice(before, &pm.mv, after)
@@ -321,7 +327,7 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         let accuracy = if matches!(class, Class::Book | Class::Forced) {
             100.0
         } else {
-            move_accuracy(loss)
+            move_accuracy(plain_loss)
         };
         let comment = comment_for(class, &pm.san, best_san.as_deref());
         moves.push(Some(MoveReview {
@@ -392,6 +398,29 @@ mod tests {
             .map(|m| m.unwrap().class)
             .collect();
         assert_eq!(m, [Class::Great, Class::Blunder, Class::Miss]);
+    }
+
+    #[test]
+    fn miss_vs_blunder() {
+        let g = parse("[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]\n\n1. e4 Kd7 2. Kd2 *").unwrap();
+        let run = |after: i32| {
+            let evals = vec![ev(0, "e2e4"), ev(0, "e8f7"), ev(600, "e1f2"), ev(after, "d7e6")];
+            review(&g, &evals).moves[2].as_ref().unwrap().class
+        };
+        // Lets the win go but stays about level: a miss.
+        assert_eq!(run(-20), Class::Miss);
+        // Lets the win go and ends up losing: still a blunder.
+        assert_eq!(run(-300), Class::Blunder);
+    }
+
+    #[test]
+    fn expected_points_scale_with_rating() {
+        let s = Score::Cp(200);
+        let low = s.expected_pct_for(Color::White, Some(800));
+        let mid = s.expected_pct_for(Color::White, None);
+        let high = s.expected_pct_for(Color::White, Some(2400));
+        assert!(low < mid && mid < high, "{low} {mid} {high}");
+        assert_eq!(mid, s.win_pct_for(Color::White));
     }
 
     #[test]

@@ -44,6 +44,25 @@ impl Score {
         }
     }
 
+    /// Expected points for `color` in percent, scaled to the player's rating: a stronger player
+    /// converts the same advantage more reliably, so a given eval swing costs them more.
+    /// 1500 (or no rating) is the plain lichess curve.
+    pub fn expected_pct_for(self, color: Color, rating: Option<u32>) -> f64 {
+        let w = match self {
+            Score::Cp(cp) => {
+                let scale = rating.map_or(1.0, |r| (0.6 + 0.4 * r as f64 / 1500.0).clamp(0.75, 1.35));
+                let cp = cp.clamp(-1000, 1000) as f64;
+                50.0 + 50.0 * (2.0 / (1.0 + (-0.00368208 * scale * cp).exp()) - 1.0)
+            }
+            Score::Mate { .. } => self.white_win_pct(),
+        };
+        if color == Color::White {
+            w
+        } else {
+            100.0 - w
+        }
+    }
+
     pub fn win_pct_for(self, color: Color) -> f64 {
         let w = self.white_win_pct();
         if color == Color::White {
