@@ -637,3 +637,18 @@ button { font: inherit; color: inherit; }
 .site-pick { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 10px; background: var(--surface-2); border-radius: var(--r-ctl); }
 .site-opt { border: 0; background: none; padding: 6px 14px; border-radius: 6px; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .site-opt.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(20, 30, 25, 0.12); }
+
+/* Interface icons (icons.rs `ui`): text colour, rounded strokes */
+.ico { display: inline-grid; place-items: center; width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
+.ico svg, .pz-tool-ico svg, .pz-ico svg, .pz-dot svg, .empty-ico svg, .brand-mark svg { width: 100%; height: 100%; display: block; }
+svg.ui { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+svg.ui .f { fill: currentColor; }
+.pz-tool-ico { display: grid; place-items: center; width: 20px; height: 20px; font-size: 13px; font-weight: 800; }
+.pz-ico svg.ui, .pz-dot svg.ui { stroke-width: 3; width: 70%; height: 70%; }
+.empty-ico { width: 56px; height: 56px; margin: 0 auto; opacity: .55; }
+.brand-mark { padding: 2px; }
+.btn .ico, .link-btn .ico { width: 16px; height: 16px; }
+.crs-flame, .pz-streak .ico, .crs-combo .ico { width: 16px; height: 16px; }
+.pz-tool-ico .ico { width: 100%; height: 100%; vertical-align: 0; }
+.pz-tool-ico { width: 22px; height: 22px; }
+.pz-ico .ico, .pz-dot .ico { width: 100%; height: 100%; }

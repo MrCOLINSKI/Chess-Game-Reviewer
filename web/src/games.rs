@@ -1,6 +1,7 @@
 use crate::api;
 use crate::app::{go, ErrorBox, Route, Site};
 use crate::engine;
+use crate::icons::Ico;
 use crate::util::{self, format_date, game_id};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -140,7 +141,7 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
     view! {
         <section class="games-page">
             <div class="profile-row">
-                <button class="btn ghost" on:click=move |_| go(Route::Home)>"← Back"</button>
+                <button class="btn ghost" on:click=move |_| go(Route::Home)><Ico name="back"/>"Back"</button>
                 <div class="profile">
                     {move || match profile.get().and_then(|p| p.avatar) {
                         Some(src) => view! { <img class="avatar" src=src alt="" referrerpolicy="no-referrer"/> }.into_any(),
@@ -158,9 +159,9 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
 
             {move || match months.get() {
                 None => view! { <SkeletonList/> }.into_any(),
-                Some(Err(e)) => view! { <ErrorBox err=e retry=retry icon="♚" back=("Search again", Route::Home)/> }.into_any(),
+                Some(Err(e)) => view! { <ErrorBox err=e retry=retry icon="bk" back=("Search again", Route::Home)/> }.into_any(),
                 Some(Ok(ms)) if ms.is_empty() => view! {
-                    <div class="empty"><div class="empty-ico">"♙"</div><p>"This player hasn’t finished any games yet."</p>
+                    <div class="empty"><div class="empty-ico" inner_html=crate::icons::piece("wp")></div><p>"This player hasn’t finished any games yet."</p>
                     <button class="btn primary" on:click=move |_| go(Route::Home)>"Search another player"</button></div>
                 }.into_any(),
                 Some(Ok(ms)) => {
@@ -233,7 +234,7 @@ fn GameList(
             Some(Err(e)) => view! { <ErrorBox err=e retry=retry/> }.into_any(),
             Some(Ok((count, shown))) => {
                 if shown.is_empty() {
-                    return view! { <div class="empty"><div class="empty-ico">"♘"</div><p>"No games here. Try another month or filter."</p></div> }.into_any();
+                    return view! { <div class="empty"><div class="empty-ico" inner_html=crate::icons::piece("wn")></div><p>"No games here. Try another month or filter."</p></div> }.into_any();
                 }
                 let Some(month) = selected.get_untracked() else {
                     return ().into_any();

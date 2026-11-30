@@ -2,6 +2,7 @@
 //! Lines played cleanly come back for review after longer and longer gaps.
 use crate::app::{go, Route};
 use crate::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::icons::Ico;
 use crate::sound;
 use leptos::prelude::*;
 use review_core::course::{
@@ -201,7 +202,7 @@ pub fn courses_section() -> impl IntoView {
         <div class="crs-top">
             {(st > 0 || mastered > 0).then(|| view! {
                 <div class="crs-stats">
-                    <span class="crs-stat" class:off={st == 0}><span class="crs-flame">"🔥"</span><b>{st}</b>" day streak"</span>
+                    <span class="crs-stat" class:off={st == 0}><span class="crs-flame ico" inner_html=crate::icons::ui("flame")></span><b>{st}</b>" day streak"</span>
                     <span class="crs-stat"><b>{mastered}</b>{if mastered == 1 { " line learned" } else { " lines learned" }}</span>
                 </div>
             })}
@@ -271,7 +272,7 @@ pub fn CoursePage(index: usize) -> impl IntoView {
         .collect_view();
     view! {
         <section class="openings course-page">
-            <button class="btn ghost back" on:click=move |_| go(Route::Openings)>"← Openings"</button>
+            <button class="btn ghost back" on:click=move |_| go(Route::Openings)><Ico name="back"/>"Openings"</button>
             <div class="crs-head">
                 <h1>{c.name.clone()}</h1>
                 <p class="op-desc">{c.blurb.clone()}</p>
@@ -745,7 +746,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         if ph == Phase::Done {
             let st = streak_now.get();
             let streak_txt = if st > 1 {
-                format!(" \u{1F525} {st}-day streak.")
+                format!(" {st}-day streak.")
             } else {
                 String::new()
             };
@@ -841,24 +842,24 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
 
     let play_on = move || {
         view! {
-            <button class="pz-tool" on:click=move |_| start_play()><span class="pz-tool-ico">"\u{265E}"</span>"Play on"</button>
+            <button class="pz-tool" on:click=move |_| start_play()><span class="pz-tool-ico" inner_html=crate::icons::piece("wn")></span>"Play on"</button>
         }
     };
 
     let toolbar = move || {
         match phase.get() {
         Phase::Learn => view! {
-            <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico">"↺"</span>"Restart"</button>
-            <button class="pz-tool" on:click=move |_| start(Phase::Drill)><span class="pz-tool-ico">"⤼"</span>"Skip to memory"</button>
+            <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="restart"/></span>"Restart"</button>
+            <button class="pz-tool" on:click=move |_| start(Phase::Drill)><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip to memory"</button>
         }.into_any(),
         Phase::Drill => view! {
-            <button class="pz-tool" disabled=move || !my_turn() || hint.get() on:click=move |_| use_hint()><span class="pz-tool-ico">"💡"</span>"Hint"</button>
-            <button class="pz-tool" on:click=move |_| start(Phase::Drill)><span class="pz-tool-ico">"↺"</span>"Restart"</button>
-            <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico">"📖"</span>"Show me"</button>
+            <button class="pz-tool" disabled=move || !my_turn() || hint.get() on:click=move |_| use_hint()><span class="pz-tool-ico"><Ico name="bulb"/></span>"Hint"</button>
+            <button class="pz-tool" on:click=move |_| start(Phase::Drill)><span class="pz-tool-ico"><Ico name="restart"/></span>"Restart"</button>
+            <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="book"/></span>"Show me"</button>
         }.into_any(),
         Phase::Play => view! {
             <label class="pz-tool crs-level">
-                <span class="pz-tool-ico">"\u{2699}"</span>
+                <span class="pz-tool-ico"><Ico name="gauge"/></span>
                 <select aria-label="Stockfish strength" on:change=move |ev| {
                     if let Ok(e) = event_target_value(&ev).parse() {
                         elo.set(e);
@@ -868,8 +869,8 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                     {ELOS.iter().map(|&e| view! { <option value=e.to_string() selected=move || elo.get() == e>{level_label(e)}</option> }).collect_view()}
                 </select>
             </label>
-            <button class="pz-tool" on:click=move |_| start_play()><span class="pz-tool-ico">"↺"</span>"Restart"</button>
-            <button class="pz-tool" on:click=move |_| leave_play()><span class="pz-tool-ico">"←"</span>"Back to line"</button>
+            <button class="pz-tool" on:click=move |_| start_play()><span class="pz-tool-ico"><Ico name="restart"/></span>"Restart"</button>
+            <button class="pz-tool" on:click=move |_| leave_play()><span class="pz-tool-ico"><Ico name="back"/></span>"Back to line"</button>
         }.into_any(),
         Phase::Done => {
             let after_learn = finished.get() == Phase::Learn;
@@ -877,25 +878,25 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             let next = next_target();
             let next_label = if reviewing {
                 let left = due().len();
-                if left == 0 { "All reviewed ✓".to_string() } else { format!("Next review ({left})") }
-            } else { "Next line →".to_string() };
+                if left == 0 { "All reviewed".to_string() } else { format!("Next review ({left})") }
+            } else { "Next line".to_string() };
             if after_learn {
                 view! {
-                    <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico">"↺"</span>"Watch again"</button>
+                    <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="restart"/></span>"Watch again"</button>
                     <button class="pz-tool pz-next primary-tool" on:click=move |_| start(Phase::Drill)>"Play from memory"</button>
                 }.into_any()
             } else if clean {
                 view! {
-                    <button class="pz-tool" on:click=move |_| start(Phase::Drill)><span class="pz-tool-ico">"↺"</span>"Again"</button>
+                    <button class="pz-tool" on:click=move |_| start(Phase::Drill)><span class="pz-tool-ico"><Ico name="restart"/></span>"Again"</button>
                     {play_on()}
                     {match next {
                         Some(r) => view! { <button class="pz-tool pz-next primary-tool" on:click=move |_| go(r.clone())>{next_label.clone()}</button> }.into_any(),
-                        None => view! { <button class="pz-tool pz-next primary-tool" on:click=move |_| go(Route::Course(course))>"Course done ✓"</button> }.into_any(),
+                        None => view! { <button class="pz-tool pz-next primary-tool" on:click=move |_| go(Route::Course(course))>"Course done"<Ico name="check"/></button> }.into_any(),
                     }}
                 }.into_any()
             } else {
                 view! {
-                    <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico">"📖"</span>"Show me"</button>
+                    <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="book"/></span>"Show me"</button>
                     {play_on()}
                     <button class="pz-tool pz-next primary-tool" on:click=move |_| start(Phase::Drill)>"Try again"</button>
                 }.into_any()
@@ -936,7 +937,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
     view! {
         <section class="lesson">
             <div class="crs-lesson-head">
-                <button class="crs-back" aria-label="Back to the course" title=c.name.clone() on:click=move |_| go(Route::Course(course))>"←"</button>
+                <button class="crs-back" aria-label="Back to the course" title=c.name.clone() on:click=move |_| go(Route::Course(course))><Ico name="back"/></button>
                 <div class="crs-lesson-title">
                     <h2>{ch.name.clone()}</h2>
                     <div class="muted small">{move || match phase.get() {
@@ -948,7 +949,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 </div>
                 <div class="crs-lesson-stats">
                     {move || (phase.get() == Phase::Drill && combo.get() >= 3).then(|| view! {
-                        <span class="crs-combo">{format!("🔥 ×{}", combo.get())}</span>
+                        <span class="crs-combo"><Ico name="flame"/>{format!("×{}", combo.get())}</span>
                     })}
                     {move || (phase.get() == Phase::Drill || (phase.get() == Phase::Done && finished.get() == Phase::Drill)).then(|| {
                         let m = mistakes.get();
@@ -966,9 +967,9 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                             <div class=format!("pz-bubble {tone}")>
                                 <div class="pz-bubble-title">
                                     {match tone {
-                                        "bad" => Some(view! { <span class="pz-ico bad">"✕"</span> }.into_any()),
-                                        "good" => Some(view! { <span class="pz-ico good">"✓"</span> }.into_any()),
-                                        "learn" => Some(view! { <span class="pz-ico learn">"→"</span> }.into_any()),
+                                        "bad" => Some(view! { <span class="pz-ico bad" inner_html=crate::icons::ui("cross")></span> }.into_any()),
+                                        "good" => Some(view! { <span class="pz-ico good" inner_html=crate::icons::ui("check")></span> }.into_any()),
+                                        "learn" => Some(view! { <span class="pz-ico learn" inner_html=crate::icons::ui("next")></span> }.into_any()),
                                         _ => None,
                                     }}
                                     <span>{title}</span>

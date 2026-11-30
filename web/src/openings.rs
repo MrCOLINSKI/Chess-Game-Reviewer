@@ -2,6 +2,7 @@
 //! step through it, or practise it against the board.
 use crate::app::{go, Route};
 use crate::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::icons::Ico;
 use crate::review_view::{ICON_FIRST, ICON_FLIP, ICON_LAST, ICON_NEXT, ICON_PREV};
 use crate::sound;
 use leptos::prelude::*;
@@ -229,7 +230,7 @@ fn line_row(i: usize, done: bool) -> impl IntoView {
     view! {
         <button class="op-row" on:click=move |_| go(Route::Opening(i, false))>
             <span class="op-name">
-                {done.then(|| view! { <span class="op-check" title="Learned">"✓"</span> })}
+                {done.then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}
                 <b>{l.family().to_string()}</b>
                 {l.variation().map(|v| format!(": {v}"))}
             </span>
@@ -252,7 +253,7 @@ fn featured(
                 <button class="op-feat" on:click=move |_| go(Route::Opening(i, false))>
                     <div class="op-thumb" inner_html=thumb(l)></div>
                     <div class="op-feat-text">
-                        <span class="op-card-name">{is_done.then(|| view! { <span class="op-check">"✓"</span> })}{l.variation().unwrap_or(l.family()).to_string()}</span>
+                        <span class="op-card-name">{is_done.then(|| view! { <span class="op-check"><Ico name="check"/></span> })}{l.variation().unwrap_or(l.family()).to_string()}</span>
                         <span class="op-moves">{numbered(&l.moves)}</span>
                         <span class="op-blurb">{*text}</span>
                     </div>
@@ -386,7 +387,7 @@ pub fn Openings() -> impl IntoView {
                 <div class="muted small">{format!("{total} named lines · {done_count} practised")}</div>
             </div>
             <div class="search">
-                <span class="search-icon" aria-hidden="true">"⌕"</span>
+                <span class="search-icon" aria-hidden="true"><Ico name="search"/></span>
                 <input type="search" placeholder="Search: Sicilian, King's Gambit, B90, 1. e4 e5 2. f4…" aria-label="Search openings"
                     prop:value=move || query.get() on:input=move |ev| query.set(event_target_value(&ev))/>
             </div>
@@ -397,7 +398,7 @@ pub fn Openings() -> impl IntoView {
                 </div>
                 <div class="row">
                     {move || family.get().map(|f| view! {
-                        <button class="btn ghost" on:click=move |_| family.set(None)>{format!("← {f}")}</button>
+                        <button class="btn ghost" on:click=move |_| family.set(None)><Ico name="back"/>{f}</button>
                     })}
                     <button class="btn primary" on:click=move |_| drill()>"Practise a random line"</button>
                 </div>
@@ -900,9 +901,9 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     view! {
         <section class="opening-page">
             <div class="review-head">
-                <button class="btn ghost" on:click=move |_| go(Route::Openings)>"← Openings"</button>
+                <button class="btn ghost" on:click=move |_| go(Route::Openings)><Ico name="back"/>"Openings"</button>
                 <div class="review-title">
-                    <h2>{move || is_learned.get().then(|| view! { <span class="op-check" title="Learned">"✓"</span> })}{name}</h2>
+                    <h2>{move || is_learned.get().then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}{name}</h2>
                     <div class="muted small">{format!("{eco} · {} · {}", numbered(&line.moves), depth_label(named, n - named))}</div>
                     {desc.map(|b| view! { <p class="op-desc">{b}</p> })}
                 </div>
@@ -925,7 +926,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                         class:ok=move || note.with(|m| m.as_deref().is_some_and(|m| m.starts_with("You know") || m.ends_with("win!")))>
                         <span class="c-text">{move || match (mode.get(), note.get()) {
                             (_, Some(m)) => m,
-                            (Mode::Watch, None) => watch_note().unwrap_or_else(|| "Starting position. Press ▶ Play through, or step through the moves.".to_string()),
+                            (Mode::Watch, None) => watch_note().unwrap_or_else(|| "Starting position. Press Play through, or step through the moves.".to_string()),
                             (Mode::Practice, None) => {
                                 let p = ply.get();
                                 let mine = (p..n).filter(|&i| turn_at(i) == side.get()).count();
@@ -945,7 +946,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                     <div class="row pz-actions">
                         {move || match mode.get() {
                             Mode::Watch => view! {
-                                <button class="btn" on:click=move |_| play_through()>{move || if autoplay.get() { "Pause" } else { "▶ Play through" }}</button>
+                                <button class="btn" on:click=move |_| play_through()>{move || if autoplay.get() { view! { <Ico name="pause"/>"Pause" }.into_any() } else { view! { <Ico name="play"/>"Play through" }.into_any() }}</button>
                                 <button class="btn primary" on:click=move |_| start_practice()>{move || format!("Practise as {}", side_label())}</button>
                                 <button class="btn" on:click=move |_| side.update(|s| *s = !*s)>"Switch side"</button>
                                 {move || { let p = ply.get(); (p > 0 && p < n).then(|| view! {
@@ -958,7 +959,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                                     Some(j) => view! { <button class="btn primary" on:click=move |_| {
                                         crate::util::session_set("op_side", if side.get_untracked() == Color::Black { "b" } else { "w" });
                                         go(Route::Opening(j, true))
-                                    }>"Next line →"</button> }.into_any(),
+                                    }>"Next line"<Ico name="next"/></button> }.into_any(),
                                     None => view! { <button class="btn" on:click=move |_| watch()>"Done"</button> }.into_any(),
                                 }}
                             }.into_any(),

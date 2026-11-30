@@ -332,7 +332,7 @@ pub fn App() -> impl IntoView {
         <div inner_html=SPRITE style="position:absolute;width:0;height:0;overflow:hidden"></div>
         <header class="topbar">
             <a class="brand" href="#/">
-                <span class="brand-mark" aria-hidden="true">"♞"</span>
+                <span class="brand-mark" aria-hidden="true" inner_html=crate::icons::piece("wn")></span>
                 <span class="brand-name">"Hindsight"</span>
             </a>
             <nav class="topbar-nav">
@@ -362,7 +362,7 @@ pub fn ErrorBox(
 ) -> impl IntoView {
     view! {
         <div class="empty">
-            {icon.map(|i| view! { <div class="empty-ico">{i}</div> })}
+            {icon.map(|i| view! { <div class="empty-ico" inner_html=crate::icons::piece(i)></div> })}
             <p>{err.msg}</p>
             <div class="row center">
                 {err.retry.then(|| view! { <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button> })}

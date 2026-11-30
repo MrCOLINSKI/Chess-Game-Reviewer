@@ -4,6 +4,7 @@ use crate::board::{board_svg, graph_svg, BoardState};
 use crate::engine;
 use crate::icons::class_color;
 use crate::icons::class_icon;
+use crate::icons::Ico;
 use crate::saved;
 use crate::util::{self, format_date, game_id};
 use leptos::prelude::*;
@@ -143,7 +144,7 @@ pub fn SiteReview(site: Site, user: String, year: u32, month: u32, id: String) -
     move || {
         match state.get() {
         None => view! { <div class="loading-page"><div class="spinner"></div><p class="muted">"Loading game…"</p></div> }.into_any(),
-        Some(Err(e)) => view! { <ErrorBox err=e retry=retry icon="♛" back=("← Back", back.clone())/> }.into_any(),
+        Some(Err(e)) => view! { <ErrorBox err=e retry=retry icon="bq" back=("Back", back.clone())/> }.into_any(),
         Some(Ok(data)) => view! { <ReviewScreen data=data back=back.clone()/> }.into_any(),
     }
     }
@@ -168,7 +169,7 @@ pub fn PgnReview() -> impl IntoView {
             view! { <ReviewScreen data=data back=Route::Home/> }.into_any()
         }
         _ => view! {
-            <div class="empty"><div class="empty-ico">"♟"</div><p>"No PGN loaded. Paste one on the home page."</p>
+            <div class="empty"><div class="empty-ico" inner_html=crate::icons::piece("bp")></div><p>"No PGN loaded. Paste one on the home page."</p>
             <button class="btn primary" on:click=move |_| go(Route::Home)>"Go home"</button></div>
         }
         .into_any(),
@@ -593,7 +594,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     view! {
         <section class="review">
             <div class="review-head">
-                <button class="btn ghost" on:click=move |_| go(back.clone())>"← Back"</button>
+                <button class="btn ghost" on:click=move |_| go(back.clone())><Ico name="back"/>"Back"</button>
                 <div class="rh-title">
                     <h2>{title}<span class="result-tag">{result}</span></h2>
                     <div class="muted small">{subtitle}</div>
@@ -608,7 +609,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     </select>
                     {link.map(|l| {
                         let site = if l.contains("lichess.org") { "Lichess" } else { "chess.com" };
-                        view! { <a class="btn ghost sm" href=l target="_blank" rel="noopener">{format!("Open on {site} ↗")}</a> }
+                        view! { <a class="btn ghost sm" href=l target="_blank" rel="noopener">{format!("Open on {site}")}<Ico name="external"/></a> }
                     })}
                 </div>
             </div>

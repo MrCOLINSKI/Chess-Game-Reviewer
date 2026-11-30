@@ -1,5 +1,6 @@
 //! Tactics trainer over the bundled Lichess puzzles (CC0): tap a piece, tap where it goes.
 use crate::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::icons::Ico;
 use crate::sound;
 use crate::util;
 use leptos::prelude::*;
@@ -483,8 +484,8 @@ pub fn Puzzles() -> impl IntoView {
             <div class=format!("pz-bubble {cls}")>
                 <div class="pz-bubble-title">
                     {match cls {
-                        "bad" => view! { <span class="pz-ico bad">"✕"</span> }.into_any(),
-                        "good" => view! { <span class="pz-ico good">"✓"</span> }.into_any(),
+                        "bad" => view! { <span class="pz-ico bad" inner_html=crate::icons::ui("cross")></span> }.into_any(),
+                        "good" => view! { <span class="pz-ico good" inner_html=crate::icons::ui("check")></span> }.into_any(),
                         "hint" => view! { <span class="pz-ico hint">"!"</span> }.into_any(),
                         _ => view! { <span class=format!("sq {swatch}")></span> }.into_any(),
                     }}
@@ -513,23 +514,23 @@ pub fn Puzzles() -> impl IntoView {
     let toolbar = move || {
         match status.get() {
         Status::Wrong => view! {
-            <button class="pz-tool" on:click=move |_| reveal()><span class="pz-tool-ico">"?"</span>"Solution"</button>
-            <button class="pz-tool" on:click=move |_| next()><span class="pz-tool-ico">"→"</span>"Next"</button>
-            <button class="btn pz-retry" on:click=move |_| begin()>"↻ Retry"</button>
+            <button class="pz-tool" on:click=move |_| reveal()><span class="pz-tool-ico"><Ico name="eye"/></span>"Solution"</button>
+            <button class="pz-tool" on:click=move |_| next()><span class="pz-tool-ico"><Ico name="next"/></span>"Next"</button>
+            <button class="btn pz-retry" on:click=move |_| begin()><Ico name="restart"/>"Retry"</button>
         }
         .into_any(),
         Status::Solved | Status::Revealed => view! {
-            <button class="pz-tool" on:click=move |_| begin()><span class="pz-tool-ico">"↻"</span>"Again"</button>
+            <button class="pz-tool" on:click=move |_| begin()><span class="pz-tool-ico"><Ico name="restart"/></span>"Again"</button>
             <button class="btn primary pz-next" on:click=move |_| next()>"Next puzzle"</button>
         }
         .into_any(),
         _ => view! {
             <button class="pz-tool" disabled=move || status.get() != Status::YourMove on:click=move |_| use_hint()>
-                <span class="pz-tool-ico">{move || if hint.get() == 0 { "💡" } else { "➜" }}</span>
+                <span class="pz-tool-ico" inner_html=move || crate::icons::ui(if hint.get() == 0 { "bulb" } else { "next" })></span>
                 {move || if hint.get() == 0 { "Hint" } else { "Move" }}
             </button>
-            <button class="pz-tool" on:click=move |_| reveal()><span class="pz-tool-ico">"?"</span>"Solution"</button>
-            <button class="pz-tool" on:click=move |_| next()><span class="pz-tool-ico">"⤼"</span>"Skip"</button>
+            <button class="pz-tool" on:click=move |_| reveal()><span class="pz-tool-ico"><Ico name="eye"/></span>"Solution"</button>
+            <button class="pz-tool" on:click=move |_| next()><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip"</button>
         }
         .into_any(),
     }
@@ -555,11 +556,11 @@ pub fn Puzzles() -> impl IntoView {
                                     {move || delta.get().map(|d| view! {
                                         <span class="pz-delta" class:up={d > 0}>{if d > 0 { format!("+{d}") } else { format!("\u{2212}{}", -d) }}</span>
                                     })}
-                                    {move || (streak.get() > 0).then(|| view! { <span class="pz-streak" title="Solved in a row">"🔥"{streak.get()}</span> })}
+                                    {move || (streak.get() > 0).then(|| view! { <span class="pz-streak" title="Solved in a row"><Ico name="flame"/>{streak.get()}</span> })}
                                     <span class="pz-timer">{timer}</span>
                                 </div>
                                 <div class="pz-hist" aria-label="Recent results">
-                                    {move || history.get().into_iter().map(|w| view! { <span class="pz-dot" class:won=w>{if w { "✓" } else { "✕" }}</span> }).collect_view()}
+                                    {move || history.get().into_iter().map(|w| view! { <span class="pz-dot" class:won=w><span inner_html=crate::icons::ui(if w { "check" } else { "cross" })></span></span> }).collect_view()}
                                 </div>
                             </div>
                             <div class="pz-toolbar">{toolbar}</div>
