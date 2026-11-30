@@ -632,3 +632,8 @@ button { font: inherit; color: inherit; }
   .puzzles .pz-main, .opening-page .board-col { justify-self: center; width: min(100%, calc(100vh - 420px)); width: min(100%, calc(100svh - 420px)); max-width: none; }
   .puzzles .pz-main .pz-board, .opening-page .pz-board { max-width: none; }
 }
+
+/* Home: which site the username is on */
+.site-pick { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 10px; background: var(--surface-2); border-radius: var(--r-ctl); }
+.site-opt { border: 0; background: none; padding: 6px 14px; border-radius: 6px; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.site-opt.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(20, 30, 25, 0.12); }

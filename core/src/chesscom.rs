@@ -28,12 +28,12 @@ pub fn clean_username(input: &str) -> String {
         .unwrap_or("")
         .trim_end_matches('/');
     let t = if t.contains('/') {
-        // Only profile URLs (".../member/<name>" or ".../player/<name>") carry a username.
+        // Only profile URLs (chess.com ".../member/<name>", ".../player/<name>";
+        // Lichess ".../@/<name>") carry a username.
         let parts: Vec<&str> = t.split('/').collect();
-        match parts
-            .iter()
-            .position(|p| p.eq_ignore_ascii_case("member") || p.eq_ignore_ascii_case("player"))
-        {
+        match parts.iter().position(|p| {
+            p.eq_ignore_ascii_case("member") || p.eq_ignore_ascii_case("player") || *p == "@"
+        }) {
             Some(i) => parts.get(i + 1).copied().unwrap_or(""),
             None => "",
         }
@@ -70,6 +70,9 @@ pub const MONTH_ABBR: [&str; 12] = [
 
 impl Month {
     pub fn label(&self) -> String {
+        if self.year == 0 {
+            return "Latest games".into();
+        }
         format!(
             "{} {}",
             MONTH_ABBR.get(self.month as usize - 1).unwrap_or(&"?"),
@@ -250,9 +253,13 @@ fn outcome_for(p: &Player, other: &Player) -> Outcome {
 /// Parse a monthly games response; newest game first.
 pub fn parse_games(json: &str, username: &str) -> Result<Vec<GameSummary>, String> {
     let r: GamesResp = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    Ok(summarize(r.games, username))
+}
+
+/// Games as list rows from `username`'s side; newest first.
+pub fn summarize(games: Vec<ApiGame>, username: &str) -> Vec<GameSummary> {
     let user = clean_username(username);
-    let mut out: Vec<GameSummary> = r
-        .games
+    let mut out: Vec<GameSummary> = games
         .into_iter()
         .map(|g| {
             let user_is_white = g.white.username.eq_ignore_ascii_case(&user)
@@ -276,7 +283,7 @@ pub fn parse_games(json: &str, username: &str) -> Result<Vec<GameSummary>, Strin
         })
         .collect();
     out.sort_by_key(|g| std::cmp::Reverse(g.game.end_time));
-    Ok(out)
+    out
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]

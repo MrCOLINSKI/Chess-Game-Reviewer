@@ -3,14 +3,51 @@ use crate::board::SPRITE;
 use crate::util;
 use leptos::prelude::*;
 
+/// Where a player's games come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Site {
+    ChessCom,
+    Lichess,
+}
+
+impl Site {
+    pub fn name(self) -> &'static str {
+        match self {
+            Site::ChessCom => "chess.com",
+            Site::Lichess => "Lichess",
+        }
+    }
+    /// The site picked last on the home page.
+    pub fn remembered() -> Site {
+        if util::store_get("site").as_deref() == Some("lichess") {
+            Site::Lichess
+        } else {
+            Site::ChessCom
+        }
+    }
+    pub fn remember(self) {
+        util::store_set(
+            "site",
+            if self == Site::Lichess {
+                "lichess"
+            } else {
+                "chesscom"
+            },
+        );
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Route {
     Home,
+    /// A player's games; month (0, 0) is Lichess's "Latest games".
     Games {
+        site: Site,
         user: String,
         month: Option<(u32, u32)>,
     },
     Review {
+        site: Site,
         user: String,
         year: u32,
         month: u32,
@@ -39,24 +76,40 @@ impl Route {
                 .and_then(|v| v.as_string())
                 .unwrap_or_else(|| s.to_string())
         };
+        let site = |p: &str| {
+            if p.starts_with('l') {
+                Site::Lichess
+            } else {
+                Site::ChessCom
+            }
+        };
         match parts.as_slice() {
-            ["u", user] => Route::Games {
+            [s @ ("u" | "lu"), user] => Route::Games {
+                site: site(s),
                 user: dec(user),
                 month: None,
             },
-            ["u", user, y, m] => match (y.parse(), m.parse()) {
+            [s @ ("u" | "lu"), user, y, m] => match (y.parse(), m.parse()) {
                 (Ok(y), Ok(m)) => Route::Games {
+                    site: site(s),
                     user: dec(user),
                     month: Some((y, m)),
                 },
                 _ => Route::Games {
+                    site: site(s),
                     user: dec(user),
                     month: None,
                 },
             },
-            ["r", user, y, m, id] => match (y.parse(), m.parse()) {
+            [s @ ("r" | "lr"), user, y, m, id] => match (y.parse(), m.parse()) {
                 (Ok(year), Ok(month)) => Route::Review {
-                    user: dec(user),
+                    site: site(s),
+                    // "~": a game opened from a link, with no player.
+                    user: if *user == "~" {
+                        String::new()
+                    } else {
+                        dec(user)
+                    },
                     year,
                     month,
                     id: dec(id),
@@ -90,17 +143,32 @@ impl Route {
         let enc = |s: &str| String::from(js_sys::encode_uri_component(s));
         match self {
             Route::Home => "#/".into(),
-            Route::Games { user, month: None } => format!("#/u/{}", enc(user)),
             Route::Games {
+                site,
+                user,
+                month: None,
+            } => format!("#/{}/{}", prefix(*site, "u"), enc(user)),
+            Route::Games {
+                site,
                 user,
                 month: Some((y, m)),
-            } => format!("#/u/{}/{y}/{m:02}", enc(user)),
+            } => format!("#/{}/{}/{y}/{m:02}", prefix(*site, "u"), enc(user)),
             Route::Review {
+                site,
                 user,
                 year,
                 month,
                 id,
-            } => format!("#/r/{}/{year}/{month:02}/{}", enc(user), enc(id)),
+            } => format!(
+                "#/{}/{}/{year}/{month:02}/{}",
+                prefix(*site, "r"),
+                if user.is_empty() {
+                    "~".into()
+                } else {
+                    enc(user)
+                },
+                enc(id)
+            ),
             Route::Pgn => "#/pgn".into(),
             Route::Puzzles => "#/puzzles".into(),
             Route::Openings => "#/openings".into(),
@@ -116,6 +184,14 @@ impl Route {
             }
             Route::ReviewDue => "#/learn/review".into(),
         }
+    }
+}
+
+/// "u" / "r" for chess.com, "lu" / "lr" for Lichess.
+fn prefix(site: Site, p: &str) -> String {
+    match site {
+        Site::ChessCom => p.to_string(),
+        Site::Lichess => format!("l{p}"),
     }
 }
 
@@ -226,17 +302,19 @@ pub fn App() -> impl IntoView {
         }
     };
 
-    let page = move || match route.get() {
+    let page = move || {
+        match route.get() {
         Route::Home => view! { <crate::home::Home/> }.into_any(),
-        Route::Games { user, month } => {
-            view! { <crate::games::Games user=user month=month/> }.into_any()
+        Route::Games { site, user, month } => {
+            view! { <crate::games::Games site=site user=user month=month/> }.into_any()
         }
         Route::Review {
+            site,
             user,
             year,
             month,
             id,
-        } => view! { <crate::review_view::ChessComReview user=user year=year month=month id=id/> }
+        } => view! { <crate::review_view::SiteReview site=site user=user year=year month=month id=id/> }
             .into_any(),
         Route::Pgn => view! { <crate::review_view::PgnReview/> }.into_any(),
         Route::Puzzles => view! { <crate::puzzles::Puzzles/> }.into_any(),
@@ -247,6 +325,7 @@ pub fn App() -> impl IntoView {
             view! { <crate::learn::Lesson course=c chapter=i drill=d/> }.into_any()
         }
         Route::ReviewDue => view! { <crate::learn::Review/> }.into_any(),
+    }
     };
 
     view! {
@@ -268,7 +347,7 @@ pub fn App() -> impl IntoView {
         </header>
         <main class="page">{page}</main>
         <footer class="footer">
-            "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com public API. Puzzles and openings from Lichess open data (CC0). Pieces by Cburnett (CC BY-SA 3.0). Not affiliated with chess.com."
+            "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com and Lichess public APIs. Puzzles and openings from Lichess open data (CC0). Pieces by Cburnett (CC BY-SA 3.0). Not affiliated with chess.com or Lichess."
         </footer>
     }
 }

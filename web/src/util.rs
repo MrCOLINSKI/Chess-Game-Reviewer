@@ -106,8 +106,12 @@ pub fn format_date(unix: i64) -> String {
     format!("{month} {}, {}", d.get_date(), d.get_full_year())
 }
 
-/// chess.com game url -> short id usable in the hash ("live-123", "daily-456").
+/// Game url -> short id usable in the hash: chess.com "live-123" / "daily-456",
+/// Lichess "q7ZvsdUF".
 pub fn game_id(url: &str) -> String {
+    if let Some(id) = url.strip_prefix("https://lichess.org/") {
+        return id.trim_matches('/').to_string();
+    }
     let tail = url.split("/game/").nth(1).unwrap_or(url);
     tail.trim_matches('/').replace('/', "-")
 }

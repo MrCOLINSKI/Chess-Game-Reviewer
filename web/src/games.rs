@@ -1,5 +1,5 @@
 use crate::api;
-use crate::app::{go, ErrorBox, Route};
+use crate::app::{go, ErrorBox, Route, Site};
 use crate::engine;
 use crate::util::{self, format_date, game_id};
 use leptos::prelude::*;
@@ -9,15 +9,23 @@ use review_core::chesscom::{clean_username, GameSummary, Month, Outcome, Profile
 /// Rows rendered at a time; big months (500+ games) stay snappy.
 const PAGE: usize = 40;
 
-/// Time-control filter: label and the chess.com `time_class` it keeps (None = all).
+/// Time-control filter: label and the `time_class` it keeps (None = all).
 type Filter = (&'static str, Option<&'static str>);
-const FILTERS: [Filter; 5] = [
+const FILTERS: [Filter; 6] = [
     ("All", None),
     ("Bullet", Some("bullet")),
     ("Blitz", Some("blitz")),
     ("Rapid", Some("rapid")),
+    ("Classical", Some("classical")),
     ("Daily", Some("daily")),
 ];
+
+/// The filters a site has games for (chess.com has no classical).
+fn filters(site: Site) -> impl Iterator<Item = Filter> {
+    FILTERS
+        .into_iter()
+        .filter(move |f| site == Site::Lichess || f.0 != "Classical")
+}
 
 /// `<select>` value for a month; parsed back in `on_month`.
 fn month_key(m: &Month) -> String {
@@ -29,7 +37,7 @@ fn keeps(f: Filter, g: &GameSummary) -> bool {
 }
 
 #[component]
-pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
+pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoView {
     let user = clean_username(&user);
     let months = RwSignal::new(None::<Result<Vec<Month>, api::ApiError>>);
     let games = RwSignal::new(None::<Result<Vec<GameSummary>, api::ApiError>>);
@@ -46,7 +54,7 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
             let _ = months.try_set(None);
             let _ = games.try_set(None);
             spawn_local(async move {
-                let ms = api::archives(&user).await;
+                let ms = api::archives(site, &user).await;
                 if let Ok(list) = &ms {
                     let requested = month.and_then(|(y, m)| {
                         list.iter().find(|x| x.year == y && x.month == m).cloned()
@@ -56,6 +64,7 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                     if let (Some((_, _)), None, Some(p)) = (month, &requested, &pick) {
                         util::replace_hash(
                             &Route::Games {
+                                site,
                                 user: user.clone(),
                                 month: Some((p.year, p.month)),
                             }
@@ -67,14 +76,19 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                     let _ = months.try_set(Some(ms.clone()));
                     // chess.com can list the current month and then 404 it (read as no games);
                     // unless a month was asked for, show the newest of the last 3 that has games.
-                    let tries = if requested.is_some() { 1 } else { 3 };
+                    // (Lichess's first entry is the latest games: if that's empty, so is the rest.)
+                    let tries = if requested.is_some() || site == Site::Lichess {
+                        1
+                    } else {
+                        3
+                    };
                     let mut shown = None;
                     for m in list
                         .iter()
                         .skip_while(|m| Some(*m) != pick.as_ref())
                         .take(tries)
                     {
-                        let g = api::games(m, &user).await;
+                        let g = api::games(site, m, &user).await;
                         let found = !matches!(&g, Ok(v) if v.is_empty());
                         shown = Some((m.clone(), g));
                         if found {
@@ -94,7 +108,7 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
     {
         let user = user.clone();
         spawn_local(async move {
-            let p = api::profile(&user).await;
+            let p = api::profile(site, &user).await;
             let _ = profile.try_set(p);
         });
     }
@@ -116,6 +130,7 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
             .and_then(|(y, m)| Some((y.parse().ok()?, m.parse().ok()?)))
         {
             go(Route::Games {
+                site,
                 user: user_sel.clone(),
                 month: Some((y, m)),
             });
@@ -136,7 +151,7 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                             {move || profile.get().and_then(|p| p.title).map(|t| view! { <span class="title-tag">{t}</span> })}
                             {move || profile.get().map(|p| p.username).filter(|u| !u.is_empty()).unwrap_or_else(|| user.clone())}
                         </div>
-                        <div class="muted small">"chess.com games"</div>
+                        <div class="muted small">{format!("{} games", site.name())}</div>
                     </div>
                 </div>
             </div>
@@ -162,12 +177,12 @@ pub fn Games(user: String, month: Option<(u32, u32)>) -> impl IntoView {
                                 }).collect_view()}
                             </select>
                             <div class="chips">
-                                {FILTERS.into_iter().map(|f| view! {
+                                {filters(site).map(|f| view! {
                                     <button class="chip" class:active=move || filter.get() == f on:click=move |_| filter.set(f)>{f.0}</button>
                                 }).collect_view()}
                             </div>
                         </div>
-                        <GameList games=games retry=retry filter=filter user=user_list selected=selected/>
+                        <GameList site=site games=games retry=retry filter=filter user=user_list selected=selected/>
                     }.into_any()
                 }
             }}
@@ -182,6 +197,7 @@ fn SkeletonList() -> impl IntoView {
 
 #[component]
 fn GameList(
+    site: Site,
     games: RwSignal<Option<Result<Vec<GameSummary>, api::ApiError>>>,
     retry: RwSignal<u32>,
     filter: RwSignal<Filter>,
@@ -229,7 +245,7 @@ fn GameList(
                     <div class="game-head" aria-hidden="true">
                         <span>"Time"</span><span>"Players"</span><span class="c">"Result"</span><span></span><span class="c">"Moves"</span><span class="r">"Date"</span>
                     </div>
-                    {shown.into_iter().map(|g| game_row(g, &user, &month)).collect_view()}
+                    {shown.into_iter().map(|g| game_row(site, g, &user, &month)).collect_view()}
                 </div>
                 {(more > 0).then(|| view! {
                     <button class="btn more" on:click=move |_| visible.update(|v| *v += PAGE)>{format!("Show {} more", more.min(PAGE))}</button>
@@ -240,7 +256,7 @@ fn GameList(
     }
 }
 
-fn game_row(g: GameSummary, user: &str, month: &Month) -> impl IntoView {
+fn game_row(site: Site, g: GameSummary, user: &str, month: &Month) -> impl IntoView {
     let (cls, sign, label) = match g.outcome {
         Outcome::Win => ("win", "+", "Won"),
         Outcome::Loss => ("loss", "−", "Lost"),
@@ -254,6 +270,7 @@ fn game_row(g: GameSummary, user: &str, month: &Month) -> impl IntoView {
     let ending = g.ending();
     let unsupported = g.unsupported_reason();
     let route = Route::Review {
+        site,
         user: user.to_string(),
         year: month.year,
         month: month.month,

@@ -1,5 +1,5 @@
 use crate::api;
-use crate::app::{ctx, go, ErrorBox, Route, DEPTHS};
+use crate::app::{ctx, go, ErrorBox, Route, Site, DEPTHS};
 use crate::board::{board_svg, graph_svg, BoardState};
 use crate::engine;
 use crate::icons::class_color;
@@ -61,25 +61,35 @@ pub struct ReviewData {
 }
 
 async fn load_game(
+    site: Site,
     user: &str,
     year: u32,
     month: u32,
     id: &str,
 ) -> Result<ReviewData, api::ApiError> {
-    let m = Month {
-        year,
-        month,
-        url: month_url(user, year, month),
-    };
-    let list = api::games(&m, user).await?;
-    let s = list
-        .into_iter()
-        .find(|g| game_id(&g.game.url) == id)
-        .ok_or_else(|| {
-            api::ApiError::fatal(
-                "That game couldn\u{2019}t be found in this player\u{2019}s archive.",
-            )
-        })?;
+    let s = match site {
+        Site::ChessCom => {
+            let m = Month {
+                year,
+                month,
+                url: month_url(user, year, month),
+            };
+            api::games(site, &m, user)
+                .await?
+                .into_iter()
+                .find(|g| game_id(&g.game.url) == id)
+        }
+        // Lichess serves any game by id.
+        Site::Lichess => {
+            let g = api::lichess_game(id).await?;
+            review_core::chesscom::summarize(vec![g], user)
+                .into_iter()
+                .next()
+        }
+    }
+    .ok_or_else(|| {
+        api::ApiError::fatal("That game couldn\u{2019}t be found in this player\u{2019}s archive.")
+    })?;
     let game = pgn::parse(&s.game.pgn)
         .map_err(|e| api::ApiError::fatal(format!("Couldn\u{2019}t read this game: {e}")))?;
     Ok(ReviewData {
@@ -102,9 +112,9 @@ async fn load_game(
     })
 }
 
-/// Loads a chess.com game by route params, then shows the review.
+/// Loads a chess.com or Lichess game by route params, then shows the review.
 #[component]
-pub fn ChessComReview(user: String, year: u32, month: u32, id: String) -> impl IntoView {
+pub fn SiteReview(site: Site, user: String, year: u32, month: u32, id: String) -> impl IntoView {
     let user = clean_username(&user);
     let state = RwSignal::new(None::<Result<ReviewData, api::ApiError>>);
     let retry = RwSignal::new(0u32);
@@ -115,14 +125,20 @@ pub fn ChessComReview(user: String, year: u32, month: u32, id: String) -> impl I
             let _ = state.try_set(None);
             let (user, id) = (user.clone(), id.clone());
             spawn_local(async move {
-                let res = load_game(&user, year, month, &id).await;
+                let res = load_game(site, &user, year, month, &id).await;
                 let _ = state.try_set(Some(res));
             });
         });
     }
-    let back = Route::Games {
-        user,
-        month: Some((year, month)),
+    // A game opened from a pasted link has no player list to go back to.
+    let back = if user.is_empty() {
+        Route::Home
+    } else {
+        Route::Games {
+            site,
+            user,
+            month: Some((year, month)),
+        }
     };
     move || {
         match state.get() {
@@ -590,7 +606,10 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                             view! { <option value=d.to_string() selected=move || depth.get() == d>{l}</option> }
                         }).collect_view()}
                     </select>
-                    {link.map(|l| view! { <a class="btn ghost sm" href=l target="_blank" rel="noopener">"Open on chess.com ↗"</a> })}
+                    {link.map(|l| {
+                        let site = if l.contains("lichess.org") { "Lichess" } else { "chess.com" };
+                        view! { <a class="btn ghost sm" href=l target="_blank" rel="noopener">{format!("Open on {site} ↗")}</a> }
+                    })}
                 </div>
             </div>
 

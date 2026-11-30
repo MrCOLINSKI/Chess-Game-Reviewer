@@ -1,8 +1,10 @@
-# Hindsight — chess.com game review with Stockfish 19
+# Hindsight — chess.com and Lichess game review with Stockfish 19
 
-Enter a chess.com username, pick a game, get a full engine review:
+Enter a chess.com or Lichess username (or paste a Lichess game link), pick a game, get a full engine review:
 move labels (Brilliant, Great, Best, Excellent, Good, Book, Forced, Inaccuracy, Mistake, Miss, Blunder),
 accuracy per player, eval bar + graph, best-move arrows, opening name. Paste-a-PGN works too.
+Lichess games come from its public export API (`core/src/lichess.rs` maps them onto the chess.com models):
+"Latest games" (last 100), then any month back to the account's creation; routes `#/lu/<user>` and `#/lr/…`.
 
 **Puzzles** (`#/puzzles`): ~8,700 tactics from the [Lichess puzzle database](https://database.lichess.org/#puzzles)
 (CC0). You get a puzzle rating (Elo against each puzzle's rating) and puzzles are picked near it. A

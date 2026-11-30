@@ -1,4 +1,4 @@
-use crate::app::{go, Route};
+use crate::app::{go, Route, Site};
 use crate::util;
 use leptos::prelude::*;
 use review_core::chesscom::clean_username;
@@ -6,18 +6,49 @@ use review_core::chesscom::clean_username;
 #[component]
 pub fn Home() -> impl IntoView {
     let name = RwSignal::new(String::new());
+    let site = RwSignal::new(Site::remembered());
+    let pick = move |s: Site| {
+        site.set(s);
+        s.remember();
+    };
+    // A pasted link says which site it's from.
+    Effect::new(move |_| {
+        let n = name.get();
+        if n.contains("lichess.org") && site.get_untracked() != Site::Lichess {
+            pick(Site::Lichess);
+        } else if n.contains("chess.com") && site.get_untracked() != Site::ChessCom {
+            pick(Site::ChessCom);
+        }
+    });
     let show_pgn = RwSignal::new(false);
     let pgn = RwSignal::new(String::new());
     let pgn_err = RwSignal::new(None::<String>);
 
     let submit = move || {
-        let u = clean_username(&name.get_untracked());
+        let input = name.get_untracked();
+        // A Lichess game link goes straight to that game's review.
+        if let Some(id) = review_core::lichess::game_id_in(&input) {
+            go(Route::Review {
+                site: Site::Lichess,
+                user: String::new(),
+                year: 0,
+                month: 0,
+                id,
+            });
+            return;
+        }
+        let u = clean_username(&input);
         if !u.is_empty() {
             go(Route::Games {
+                site: site.get_untracked(),
                 user: u,
                 month: None,
             });
         }
+    };
+    let valid = move || {
+        let n = name.get();
+        !clean_username(&n).is_empty() || review_core::lichess::game_id_in(&n).is_some()
     };
 
     let review_pgn = move |_| {
@@ -34,25 +65,31 @@ pub fn Home() -> impl IntoView {
     view! {
         <div class="home-top">
         <section class="hero">
-            <h1>"Review your chess.com games"</h1>
+            <h1>"Review your chess.com and Lichess games"</h1>
             <p class="sub">"Pick any game you played and Stockfish 19 goes through it move by move: accuracy for both players, every blunder and missed chance, and the better move each time. It runs in your browser."</p>
+            <div class="site-pick" role="group" aria-label="Where you play">
+                {[Site::ChessCom, Site::Lichess].into_iter().map(|s| view! {
+                    <button type="button" class="site-opt" class:active=move || site.get() == s
+                        aria-pressed=move || (site.get() == s).to_string() on:click=move |_| pick(s)>{s.name()}</button>
+                }).collect_view()}
+            </div>
             <form class="search" on:submit=move |ev| { ev.prevent_default(); submit(); }>
                 <span class="search-icon">"@"</span>
                 <input
                     type="text"
-                    placeholder="chess.com username"
+                    placeholder=move || format!("{} username", site.get().name())
                     autocomplete="off"
                     autocapitalize="off"
                     spellcheck="false"
-                    aria-label="chess.com username"
+                    aria-label=move || format!("{} username", site.get().name())
                     on:focus=move |_| crate::engine::sf_warmup()
                     prop:value=move || name.get()
                     on:input=move |ev| name.set(event_target_value(&ev))
                 />
-                <button type="submit" class="btn primary" disabled=move || clean_username(&name.get()).is_empty()>"Find games"</button>
+                <button type="submit" class="btn primary" disabled=move || !valid()>"Find games"</button>
             </form>
-            <p class="hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && clean_username(&n).is_empty() }>
-                "Usernames only contain letters, numbers, _ and -. You can also paste your chess.com profile link."
+            <p class="hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && !valid() }>
+                "Usernames only contain letters, numbers, _ and -. You can also paste a profile link, or a Lichess game link."
             </p>
             <button class="link-btn" on:click=move |_| show_pgn.update(|v| *v = !*v)>
                 {move || if show_pgn.get() { "Hide PGN box" } else { "Or paste a PGN instead" }}

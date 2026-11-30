@@ -57,4 +57,40 @@ async function mockChessCom(page, opts = {}) {
     return json({}, 404);
   });
 }
-module.exports = { mockChessCom };
+// Lichess: user profile, NDJSON game export and single-game export.
+function lichessGames() {
+  const g = (id, pgn, white, black, winner, status, speed, at, extra = {}) => ({
+    id, rated: true, variant: "standard", speed, perf: speed, createdAt: at - 600000, lastMoveAt: at, status,
+    players: { white: { user: { name: white, id: white.toLowerCase() }, rating: 1720 }, black: { user: { name: black, id: black.toLowerCase() }, rating: 1690 } },
+    ...(winner ? { winner } : {}), pgn, clock: { initial: 300, increment: 3, totalTime: 420 }, ...extra,
+  });
+  return [
+    g("OperaGm1", OPERA, "LichessUser", "Duke_Karl", "white", "mate", "blitz", 1730200000000),
+    g("Scholar1", SCHOLAR, "foo", "LichessUser", "white", "mate", "rapid", 1730100000000),
+    g("Fools001", FOOLS, "bar", "LichessUser", "black", "mate", "classical", 1730000000000),
+    g("Zh000001", "[Variant \"Crazyhouse\"]\n1. e4", "LichessUser", "zed", "white", "resign", "blitz", 1729900000000, { variant: "crazyhouse" }),
+  ];
+}
+
+async function mockLichess(page) {
+  await page.route("https://lichess.org/**", async (route) => {
+    const url = route.request().url();
+    const send = (body, status = 200, type = "application/json") => route.fulfill({ status, contentType: type,
+      headers: { "access-control-allow-origin": "*" }, body });
+    if (/\/api\/user\/nobody/.test(url)) return send("{}", 404);
+    if (/\/api\/user\//.test(url)) return send(JSON.stringify({ id: "lichessuser", username: "LichessUser", createdAt: Date.UTC(2024, 8, 3), title: "FM" }));
+    if (/\/api\/games\/user\//.test(url)) {
+      const all = lichessGames();
+      const since = +(url.match(/since=(\d+)/) || [])[1] || 0, until = +(url.match(/until=(\d+)/) || [])[1] || Infinity;
+      const pick = all.filter((g) => g.lastMoveAt >= since && g.lastMoveAt <= until);
+      return send(pick.map((g) => JSON.stringify(g)).join("\n") + "\n", 200, "application/x-ndjson");
+    }
+    const m = url.match(/\/game\/export\/([A-Za-z0-9]+)/);
+    if (m) {
+      const g = lichessGames().find((x) => x.id === m[1]);
+      return g ? send(JSON.stringify(g)) : send("Not found", 404, "text/plain");
+    }
+    return send("{}", 404);
+  });
+}
+module.exports = { mockChessCom, mockLichess };
