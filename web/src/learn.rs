@@ -367,7 +367,7 @@ fn reply(x: Ctx) {
         return;
     }
     let t = x.token.get_untracked();
-    let ms = if x.phase.get_untracked() == Phase::Learn {
+    let ms = if x.phase.get_untracked() != Phase::Drill {
         900
     } else {
         500
@@ -502,20 +502,28 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         drawn.set_value(usize::MAX);
         auto.set(false);
         ply.set(0);
-        if p != Phase::Watch {
-            reply(x);
-        }
+        reply(x);
     };
     // Walkthrough stepping (buttons and arrow keys).
     let watch_step = move |d: i32| {
         if phase.get_untracked() != Phase::Watch {
             return;
         }
-        let p = ply.get_untracked() as i32 + d;
-        if (0..=n as i32).contains(&p) {
+        // Steps over your own moves: the opponent's replies play themselves.
+        let p = ply.get_untracked();
+        let to = if d > 0 {
+            (p < n).then_some(p + 1)
+        } else {
+            (0..p).rev().find(|&q| ch.turn(q) == side)
+        };
+        if let Some(q) = to {
+            token.update(|t| *t += 1);
             verdict.set(None);
             selected.set(None);
-            ply.set(p as usize);
+            ply.set(q);
+            if d > 0 {
+                reply(x);
+            }
         }
     };
     let toggle_auto = move || {
@@ -972,7 +980,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             <button class="pz-tool pz-next primary-tool" on:click=move |_| start(Phase::Learn)>"Play it step by step"<Ico name="next"/></button>
         }.into_any(),
         Phase::Watch => view! {
-            <button class="pz-tool" title="Previous move (←)" disabled=move || ply.get() == 0 on:click=move |_| { auto.set(false); watch_step(-1) }><span class="pz-tool-ico"><Ico name="back"/></span>"Back"</button>
+            <button class="pz-tool" title="Previous move (←)" disabled=move || { let p = ply.get(); !(0..p).any(|q| ch.turn(q) == side) } on:click=move |_| { auto.set(false); watch_step(-1) }><span class="pz-tool-ico"><Ico name="back"/></span>"Back"</button>
             <button class="pz-tool" title="Play the line by itself" aria-pressed=move || auto.get().to_string() on:click=move |_| toggle_auto()>
                 {move || if auto.get() {
                     view! { <span class="pz-tool-ico"><Ico name="pause"/></span>"Pause" }.into_any()
