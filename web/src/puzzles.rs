@@ -487,7 +487,7 @@ pub fn Puzzles() -> impl IntoView {
                         "bad" => view! { <span class="pz-ico bad" inner_html=crate::icons::ui("cross")></span> }.into_any(),
                         "good" => view! { <span class="pz-ico good" inner_html=crate::icons::ui("check")></span> }.into_any(),
                         "hint" => view! { <span class="pz-ico hint">"!"</span> }.into_any(),
-                        _ => view! { <span class=format!("sq {swatch}")></span> }.into_any(),
+                        _ => view! { <span class="pz-side" inner_html=crate::icons::piece(if swatch == "white" { "wk" } else { "bk" })></span> }.into_any(),
                     }}
                     {title}
                 </div>
@@ -552,7 +552,7 @@ pub fn Puzzles() -> impl IntoView {
                         <div class="panel pz-panel">
                             <div class="pz-status">
                                 <div class="pz-rating">
-                                    <span class="pz-rating-num">{move || rating.get()}</span>
+                                    <span><span class="pz-rating-num">{move || rating.get()}</span><span class="pz-rating-lbl">"Puzzle rating"</span></span>
                                     {move || delta.get().map(|d| view! {
                                         <span class="pz-delta" class:up={d > 0}>{if d > 0 { format!("+{d}") } else { format!("\u{2212}{}", -d) }}</span>
                                     })}

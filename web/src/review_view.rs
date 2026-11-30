@@ -368,7 +368,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         openings[ply.get()]
             .as_ref()
             .map(fmt_opening)
-            .unwrap_or_else(|| "Starting position".into())
+            .unwrap_or_default()
     };
 
     let kb = window_event_listener(leptos::ev::keydown, move |ev| {
@@ -458,7 +458,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         move || {
             let p = ply.get();
             if p == 0 {
-                return view! { <div class="comment"><span class="c-text">"Starting position. Use ← → or the buttons below, or tap a move."</span></div> }.into_any();
+                return view! { <div class="comment"><span class="c-text">"Start of the game. Step through with ← →, or tap any move."</span></div> }.into_any();
             }
             match rev.with(|r| r.moves[p - 1].clone()) {
                 None => view! { <div class="comment"><span class="spinner sm"></span><span class="c-text">{format!("Analyzing {}…", game.moves[p - 1].san)}</span></div> }.into_any(),
