@@ -101,8 +101,6 @@ fn stored<T: std::str::FromStr>(key: &str, default: T) -> T {
 
 /// Starting puzzle rating for a new player.
 const START_RATING: i32 = 800;
-/// Results kept in the strip under the board.
-const HISTORY: usize = 12;
 
 #[component]
 pub fn Puzzles() -> impl IntoView {
@@ -121,13 +119,6 @@ pub fn Puzzles() -> impl IntoView {
     let played = RwSignal::new(stored("puz_played", 0u32));
     let streak = RwSignal::new(stored("puz_streak", 0u32));
     let delta = RwSignal::new(None::<i32>);
-    let history = RwSignal::new(
-        util::store_get("puz_hist")
-            .unwrap_or_default()
-            .chars()
-            .map(|c| c == '1')
-            .collect::<Vec<bool>>(),
-    );
     let started = RwSignal::new(js_sys::Date::now());
     let now = RwSignal::new(js_sys::Date::now());
     // Last (puzzle, moves on board) drawn: a piece slides only on the first draw after a move.
@@ -197,23 +188,10 @@ pub fn Puzzles() -> impl IntoView {
         played.update(|p| *p += 1);
         delta.set(Some(d));
         streak.update(|s| *s = if won { *s + 1 } else { 0 });
-        history.update(|h| {
-            h.push(won);
-            if h.len() > HISTORY {
-                h.remove(0);
-            }
-        });
         util::store_set("puz_rating", &rating.get_untracked().to_string());
         util::store_set("puz_played", &played.get_untracked().to_string());
         util::store_set("puz_streak", &streak.get_untracked().to_string());
-        util::store_set(
-            "puz_hist",
-            &history.with_untracked(|h| {
-                h.iter()
-                    .map(|&w| if w { '1' } else { '0' })
-                    .collect::<String>()
-            }),
-        );
+        util::store_remove("puz_hist");
     };
 
     // Set up the current puzzle from its start (also used by Retry).
@@ -558,9 +536,6 @@ pub fn Puzzles() -> impl IntoView {
                                     })}
                                     {move || (streak.get() > 0).then(|| view! { <span class="pz-streak" title="Solved in a row"><Ico name="flame"/>{streak.get()}</span> })}
                                     <span class="pz-timer">{timer}</span>
-                                </div>
-                                <div class="pz-hist" aria-label="Recent results">
-                                    {move || history.get().into_iter().map(|w| view! { <span class="pz-dot" class:won=w><span inner_html=crate::icons::ui(if w { "check" } else { "cross" })></span></span> }).collect_view()}
                                 </div>
                             </div>
                             <div class="pz-toolbar">{toolbar}</div>

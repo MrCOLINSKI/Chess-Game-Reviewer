@@ -10,7 +10,7 @@ Lichess games come from its public export API (`core/src/lichess.rs` maps them o
 **Puzzles** (`#/puzzles`): ~8,700 tactics from the [Lichess puzzle database](https://database.lichess.org/#puzzles)
 (CC0). You get a puzzle rating (Elo against each puzzle's rating) and puzzles are picked near it. A
 prompt and two-step hint come from the puzzle's themes; a wrong move stays on the board with a red
-cross (Retry / Solution / Next), correct moves get a tick, with a timer, streak and recent-results strip.
+cross (Retry / Solution / Next), correct moves get a tick, with a timer and streak.
 `cargo run -p tools --release --bin pick_puzzles -- lichess_db_puzzle.csv.zst` regenerates the set.
 
 **Openings** (`#/openings`): nine courses (Italian, Ruy Lopez, London, Queen's Gambit, Sicilian, Caro-Kann,

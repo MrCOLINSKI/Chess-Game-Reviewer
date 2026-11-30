@@ -426,9 +426,6 @@ button { font: inherit; color: inherit; }
 @keyframes pz-pop { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
 .pz-streak { font-weight: 700; font-size: 14px; }
 .pz-timer { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 14px; }
-.pz-hist { display: flex; gap: 4px; min-height: 20px; flex-wrap: wrap; }
-.pz-dot { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; font-weight: 800; color: #fff; background: var(--loss); }
-.pz-dot.won { background: var(--win); }
 .pz-toolbar { display: flex; gap: 6px; align-items: stretch; }
 .pz-tool { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 0; border-radius: var(--r-ctl); background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .pz-tool:hover { background: var(--line); }
@@ -651,18 +648,18 @@ button { font: inherit; color: inherit; }
 
 /* Interface icons (icons.rs `ui`): text colour, rounded strokes */
 .ico { display: inline-grid; place-items: center; width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
-.ico svg, .pz-tool-ico svg, .pz-ico svg, .pz-dot svg, .empty-ico svg, .brand-mark svg { width: 100%; height: 100%; display: block; }
+.ico svg, .pz-tool-ico svg, .pz-ico svg, .empty-ico svg, .brand-mark svg { width: 100%; height: 100%; display: block; }
 svg.ui { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 svg.ui .f { fill: currentColor; }
 .pz-tool-ico { display: grid; place-items: center; width: 20px; height: 20px; font-size: 13px; font-weight: 800; }
-.pz-ico svg.ui, .pz-dot svg.ui { stroke-width: 3; width: 70%; height: 70%; }
+.pz-ico svg.ui { stroke-width: 3; width: 70%; height: 70%; }
 .empty-ico { width: 56px; height: 56px; margin: 0 auto; opacity: .55; }
 .brand-mark { padding: 2px; }
 .btn .ico, .link-btn .ico { width: 16px; height: 16px; }
 .crs-flame, .pz-streak .ico, .crs-combo .ico { width: 16px; height: 16px; }
 .pz-tool-ico .ico { width: 100%; height: 100%; vertical-align: 0; }
 .pz-tool-ico { width: 22px; height: 22px; }
-.pz-ico .ico, .pz-dot .ico { width: 100%; height: 100%; }
+.pz-ico .ico { width: 100%; height: 100%; }
 
 /* lesson stages: Watch → Step by step → From memory */
 .crs-stages { display: flex; gap: 6px; list-style: none; margin: 10px 0 12px; padding: 0; }
