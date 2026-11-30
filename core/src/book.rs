@@ -183,6 +183,46 @@ pub fn name_from_eco_url(url: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
+/// Folds a name or search for matching: lower case, no accents or apostrophes, hyphens as
+/// spaces, British spellings as American ("King's Gambit" and "kings gambit" agree).
+pub fn search_key(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        let c = match c {
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            'š' => 's',
+            'ž' => 'z',
+            'ł' => 'l',
+            '\'' | '\u{2019}' | '\u{2018}' | '`' | '.' | ',' | ':' | ';' | '(' | ')' => continue,
+            '-' | '/' | '_' => ' ',
+            c => c,
+        };
+        if c == ' ' && (out.is_empty() || out.ends_with(' ')) {
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim_end()
+        .replace("defence", "defense")
+        .replace("centre", "center")
+}
+
+/// Whether a search matches an opening name: every word appears (any order), or the
+/// whole search does with spaces ignored ("carokann").
+pub fn name_matches(name: &str, query: &str) -> bool {
+    let (n, q) = (search_key(name), search_key(query));
+    if q.is_empty() {
+        return true;
+    }
+    q.split(' ').all(|w| n.contains(w)) || n.replace(' ', "").contains(&q.replace(' ', ""))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -249,5 +289,18 @@ mod tests {
         assert!(g.is_some());
         let g = parse("1. h4 h5 2. Rh3 Rh6 3. Ra3 Ra6").unwrap();
         assert!(!b.contains(&g.positions[6]));
+    }
+
+    #[test]
+    fn search_is_forgiving() {
+        assert!(name_matches("King's Gambit Accepted", "kings gambit"));
+        assert!(name_matches("King's Gambit Accepted", "King’s"));
+        assert!(name_matches("King's Gambit Accepted", "gambit king"));
+        assert!(name_matches("Caro-Kann Defense: Advance Variation", "caro kann defence"));
+        assert!(name_matches("Caro-Kann Defense: Advance Variation", "carokann"));
+        assert!(name_matches("Réti Opening", "reti"));
+        assert!(name_matches("Queen's Gambit Declined", "QUEENS GAMBIT"));
+        assert!(!name_matches("Queen's Gambit Declined", "kings"));
+        assert!(name_matches("Anything", "  "));
     }
 }

@@ -338,7 +338,7 @@ pub fn Openings() -> impl IntoView {
             .filter(|(_, l)| !g || l.is_gambit())
             .filter(|(_, l)| {
                 q.is_empty()
-                    || l.name.to_lowercase().contains(&q)
+                    || review_core::book::name_matches(&l.name, &q)
                     || l.eco.to_lowercase() == q
                     || numbered(&l.moves).to_lowercase().starts_with(&q)
             })
@@ -475,6 +475,8 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     );
     let token = RwSignal::new(0u32);
     let mistakes = RwSignal::new(0u32);
+    // Where the current practice run started; only a run from move 1 marks the line learned.
+    let from = RwSignal::new(0usize);
     let is_learned = RwSignal::new(learned().contains(&index));
     let autoplay = RwSignal::new(false);
 
@@ -518,12 +520,18 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             mistakes: RwSignal<u32>,
             is_learned: RwSignal<bool>,
             index: usize,
+            from: RwSignal<usize>,
         ) {
             let t = token.get_untracked();
             let p = ply.get_untracked();
             if p >= n {
                 let m = mistakes.get_untracked();
-                if m == 0 {
+                if m == 0 && from.get_untracked() > 0 {
+                    note.set(Some(format!(
+                        "Clean from move {} to the end. Play it from move 1 without mistakes to mark it learned.",
+                        from.get_untracked() / 2 + 1
+                    )));
+                } else if m == 0 {
                     mark_learned(index);
                     is_learned.set(true);
                     note.set(Some("You know this line! Marked as learned.".into()));
@@ -543,23 +551,25 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                 move || {
                     if token.try_get_untracked() == Some(t) {
                         ply.set(p + 1);
-                        reply(ply, side, token, note, n, mistakes, is_learned, index);
+                        reply(ply, side, token, note, n, mistakes, is_learned, index, from);
                     }
                 },
                 Duration::from_millis(REPLY_MS),
             );
         }
-        reply(ply, side, token, note, n, mistakes, is_learned, index);
+        reply(ply, side, token, note, n, mistakes, is_learned, index, from);
     };
 
-    let start_practice = move || {
+    let practice_from = move |p0: usize| {
         reset_line();
         mistakes.set(0);
+        from.set(p0);
         mode.set(Mode::Practice);
         flipped.set(side.get_untracked() == Color::Black);
-        ply.set(0);
+        ply.set(p0);
         auto();
     };
+    let start_practice = move || practice_from(0);
     let watch = move || {
         reset_line();
         mode.set(Mode::Watch);
@@ -906,7 +916,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                             (Mode::Practice, None) => {
                                 let p = ply.get();
                                 let mine = (p..n).filter(|&i| turn_at(i) == side.get()).count();
-                                let total = (0..n).filter(|&i| turn_at(i) == side.get()).count();
+                                let total = (from.get()..n).filter(|&i| turn_at(i) == side.get()).count();
                                 if turn_at(p) == side.get() {
                                     format!("Move {} of {total}: play the book move as {}.", total - mine + 1, side_label())
                                 } else { "…".to_string() }
@@ -925,9 +935,12 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                                 <button class="btn" on:click=move |_| play_through()>{move || if autoplay.get() { "Pause" } else { "▶ Play through" }}</button>
                                 <button class="btn primary" on:click=move |_| start_practice()>{move || format!("Practise as {}", side_label())}</button>
                                 <button class="btn" on:click=move |_| side.update(|s| *s = !*s)>"Switch side"</button>
+                                {move || { let p = ply.get(); (p > 0 && p < n).then(|| view! {
+                                    <button class="btn" on:click=move |_| practice_from(p)>{format!("Practise from move {}", p / 2 + 1)}</button>
+                                }) }}
                             }.into_any(),
                             Mode::Practice if ply.get() >= n => view! {
-                                <button class="btn" on:click=move |_| start_practice()>"Again"</button>
+                                <button class="btn" on:click=move |_| practice_from(from.get_untracked())>"Again"</button>
                                 {match next_practice {
                                     Some(j) => view! { <button class="btn primary" on:click=move |_| {
                                         crate::util::session_set("op_side", if side.get_untracked() == Color::Black { "b" } else { "w" });
@@ -938,7 +951,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                             }.into_any(),
                             Mode::Practice => view! {
                                 <button class="btn" on:click=move |_| hint()>"Hint"</button>
-                                <button class="btn" on:click=move |_| start_practice()>"Restart"</button>
+                                <button class="btn" on:click=move |_| practice_from(from.get_untracked())>"Restart"</button>
                                 <button class="btn" on:click=move |_| watch()>"Done"</button>
                             }.into_any(),
                             Mode::Play => view! {
