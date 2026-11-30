@@ -676,12 +676,12 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             return;
         }
         let p = ply.get_untracked();
-        // In the walkthrough you can play the shown move yourself, for either side.
+        // In the walkthrough you can play your shown move yourself; the reply then plays itself.
         let watching = ph == Phase::Watch;
-        if ph == Phase::Done || p >= n || (!watching && ch.turn(p) != side) {
+        if ph == Phase::Done || p >= n || ch.turn(p) != side {
             return;
         }
-        let mover = ch.turn(p);
+        let mover = side;
         let pos = &ch.positions[p];
         let own = shakmaty::Position::board(pos)
             .piece_at(shakmaty::Square::new(sq as u32))
@@ -698,8 +698,10 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 if watching {
                     if mv == expected {
                         auto.set(false);
+                        token.update(|t| *t += 1);
                         verdict.set(None);
                         ply.set(p + 1);
+                        reply(x);
                     } else {
                         verdict.set(Some((sq, false)));
                         sound::play("wrong");
@@ -803,6 +805,12 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
     };
 
     // (title, text, tone)
+    let done_mine = move || {
+        (0..ply.get().min(n))
+            .filter(|&i| ch.turn(i) == side)
+            .count()
+    };
+
     let bubble = move || -> (String, String, &'static str) {
         let p = ply.get();
         let ph = phase.get();
@@ -850,7 +858,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             }
             let who = if ch.turn(p) == side { "You play" } else { "They play" };
             let mut text = note_for(p);
-            if p == 0 {
+            if ch.turn(p) == side && done_mine() == 0 {
                 text.push_str(" Make the move on the board, or press Next.");
             }
             return (
@@ -939,11 +947,6 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         )
     };
 
-    let done_mine = move || {
-        (0..ply.get().min(n))
-            .filter(|&i| ch.turn(i) == side)
-            .count()
-    };
 
     let next_target = move || -> Option<Route> {
         if reviewing {
