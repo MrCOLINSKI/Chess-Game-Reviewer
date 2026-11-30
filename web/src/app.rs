@@ -167,7 +167,12 @@ pub fn App() -> impl IntoView {
     let depth = util::store_get("depth")
         .and_then(|d| d.parse().ok())
         .filter(|d| DEPTHS.iter().any(|(x, _)| x == d))
-        .unwrap_or(DEFAULT_DEPTH);
+        // The JavaScript engine build is several times slower: start lighter.
+        .unwrap_or(if crate::engine::compat_engine() {
+            10
+        } else {
+            DEFAULT_DEPTH
+        });
     provide_context(Ctx {
         depth: RwSignal::new(depth),
     });

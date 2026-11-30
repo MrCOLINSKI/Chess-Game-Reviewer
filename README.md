@@ -33,6 +33,7 @@ Everything runs in the browser — no server:
   move legality (`shakmaty`), opening book, UCI parsing, classification and accuracy.
 - **Stockfish 19** (WASM build from `stockfish.js` 19.0.1, "lite" NNUE, single-threaded): one engine per spare core, each in its own Web Worker,
   splitting the game's positions between them (much faster than the multi-threaded WASM build).
+  Browsers without WebAssembly SIMD (iOS/iPadOS before 16.4) get Stockfish's plain-JavaScript build instead, with one engine and a lighter default depth; iPhones, iPads and low-memory devices run at most two engines with a smaller hash.
   The worker pool and UCI protocol are Rust too (`web/src/engine.rs`); the only JavaScript is Stockfish's own build and the wasm-bindgen loader.
 
 ## Layout

@@ -216,7 +216,11 @@ pub fn search_key(s: &str) -> String {
 /// Whether a search matches an opening name: every word appears (any order), or the
 /// whole search does with spaces ignored ("carokann").
 pub fn name_matches(name: &str, query: &str) -> bool {
-    let (n, q) = (search_key(name), search_key(query));
+    key_matches(&search_key(name), &search_key(query))
+}
+
+/// `name_matches` on keys already folded with `search_key` (for searching many names).
+pub fn key_matches(n: &str, q: &str) -> bool {
     if q.is_empty() {
         return true;
     }

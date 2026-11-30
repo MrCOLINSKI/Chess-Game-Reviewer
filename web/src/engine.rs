@@ -19,8 +19,11 @@ use std::time::Duration;
 use wasm_bindgen::prelude::*;
 use web_sys::{ErrorEvent, MessageEvent, Worker};
 
-const FILE: &str = "stockfish/stockfish-19-lite-single.js";
-const HASH_MB: u32 = 32;
+/// WASM build (needs WebAssembly SIMD: Safari 16.4+, Chrome 91+, Firefox 89+).
+const FILE_WASM: &str = "stockfish/stockfish-19-lite-single.js";
+/// Plain JavaScript build for browsers without WASM SIMD (older iPads and iPhones):
+/// several times slower, but it runs anywhere.
+const FILE_ASM: &str = "stockfish/stockfish-19-asm.js";
 const BOOT_MS: u64 = 30_000;
 
 enum Msg {
@@ -55,17 +58,78 @@ thread_local! {
     static SLOTS: Vec<Rc<Slot>> = (0..slot_count()).map(|_| Rc::new(Slot::default())).collect();
 }
 
-/// Engines to run: one per core but one, at most 4 (2 on low-memory devices).
+/// What the device can take, worked out once.
+#[derive(Clone, Copy)]
+struct Device {
+    /// WebAssembly SIMD available (else the JavaScript engine build is used).
+    simd: bool,
+    /// iPhone/iPad: Safari kills tabs that use much memory.
+    ios: bool,
+    cores: u32,
+    /// GB, when the browser says (Chrome); Safari doesn't.
+    memory: Option<f64>,
+}
+
+fn device() -> Device {
+    thread_local! {
+        static D: Device = {
+            let nav = crate::util::window().navigator();
+            // A module using one SIMD instruction (from wasm-feature-detect).
+            const SIMD: [u8; 31] = [
+                0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0,
+                65, 0, 253, 15, 253, 98, 11,
+            ];
+            let forced_js = crate::util::store_get("sf_build").as_deref() == Some("js");
+            let simd = !forced_js
+                && js_sys::WebAssembly::validate(&js_sys::Uint8Array::from(&SIMD[..]).into())
+                    .unwrap_or(false);
+            let ua = nav.user_agent().unwrap_or_default();
+            let touch_mac = ua.contains("Macintosh") && nav.max_touch_points() > 1;
+            Device {
+                simd,
+                ios: ua.contains("iPhone") || ua.contains("iPad") || ua.contains("iPod") || touch_mac,
+                cores: (nav.hardware_concurrency() as u32).max(1),
+                memory: js_sys::Reflect::get(&nav, &"deviceMemory".into())
+                    .ok()
+                    .and_then(|v| v.as_f64()),
+            }
+        };
+    }
+    D.with(|d| *d)
+}
+
+/// Weak or memory-tight device: fewer engines, smaller hash, lighter defaults.
+pub fn low_end() -> bool {
+    let d = device();
+    !d.simd || d.ios || d.cores <= 4 || d.memory.is_some_and(|m| m <= 4.0)
+}
+
+/// Using the slow JavaScript engine build.
+pub fn compat_engine() -> bool {
+    !device().simd
+}
+
+fn hash_mb() -> u32 {
+    if low_end() {
+        16
+    } else {
+        32
+    }
+}
+
+/// Engines to run: one per core but one, at most 4; 2 on iPhones, iPads and
+/// low-memory devices; 1 for the JavaScript build.
 fn slot_count() -> u32 {
-    let w = crate::util::window();
-    let nav = w.navigator();
-    let cores = (nav.hardware_concurrency() as u32).max(2);
-    let memory = js_sys::Reflect::get(&nav, &"deviceMemory".into())
-        .ok()
-        .and_then(|v| v.as_f64())
-        .unwrap_or(8.0);
-    let max = if memory <= 4.0 { 2 } else { 4 };
-    (cores - 1).clamp(1, max)
+    let d = device();
+    if !d.simd {
+        return 1;
+    }
+    let max = if d.ios || d.memory.is_some_and(|m| m <= 4.0) {
+        2
+    } else {
+        4
+    };
+    d.cores.saturating_sub(1).clamp(1, max)
 }
 
 fn slot(i: u32) -> Rc<Slot> {
@@ -132,7 +196,8 @@ async fn boot(s: &Slot) -> Result<(), String> {
     if s.running.borrow().is_some() {
         return Ok(());
     }
-    let worker = Worker::new(FILE).map_err(|e| format!("Engine failed to start: {e:?}"))?;
+    let file = if device().simd { FILE_WASM } else { FILE_ASM };
+    let worker = Worker::new(file).map_err(|e| format!("Engine failed to start: {e:?}"))?;
     let (tx, mut rx) = mpsc::unbounded();
     let t = tx.clone();
     let on_msg = Closure::<dyn FnMut(MessageEvent)>::new(move |ev: MessageEvent| {
@@ -153,7 +218,7 @@ async fn boot(s: &Slot) -> Result<(), String> {
     worker.set_onerror(Some(on_err.as_ref().unchecked_ref()));
     for c in [
         "uci",
-        &format!("setoption name Hash value {HASH_MB}"),
+        &format!("setoption name Hash value {}", hash_mb()),
         "isready",
     ] {
         post(&worker, c);
@@ -294,6 +359,7 @@ pub async fn play(fen: &str, elo: u32) -> Result<String, String> {
 pub fn label(started: bool) -> String {
     match sf_slots() {
         _ if !started => "Loading Stockfish 19…".into(),
+        _ if compat_engine() => "Stockfish 19 (compatibility mode)".into(),
         1 => "Stockfish 19".into(),
         n => format!("Stockfish 19 · {n} engines"),
     }

@@ -135,6 +135,17 @@ fn blurb(name: &str) -> Option<&'static str> {
 }
 
 /// Lines practised start to finish without a mistake (indices into `lines()`).
+/// Every line's name folded for search, computed once.
+fn name_keys() -> &'static [String] {
+    static KEYS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    KEYS.get_or_init(|| {
+        lines()
+            .iter()
+            .map(|l| review_core::book::search_key(&l.name))
+            .collect()
+    })
+}
+
 fn learned() -> std::collections::HashSet<usize> {
     crate::util::store_get("op_learned")
         .map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect())
@@ -301,6 +312,7 @@ pub fn Openings() -> impl IntoView {
 
     let body = move || {
         let q = query.get().trim().to_lowercase();
+        let qk = review_core::book::search_key(&q);
         let g = gambits.get();
         if q.is_empty() && !g && family.get().is_none() {
             return done.with_value(|d| view! {
@@ -336,11 +348,12 @@ pub fn Openings() -> impl IntoView {
             .enumerate()
             .filter(|(_, l)| fam.is_none_or(|f| l.family() == f))
             .filter(|(_, l)| !g || l.is_gambit())
-            .filter(|(_, l)| {
+            .filter(|(i, l)| {
                 q.is_empty()
-                    || review_core::book::name_matches(&l.name, &q)
+                    || review_core::book::key_matches(&name_keys()[*i], &qk)
                     || l.eco.to_lowercase() == q
-                    || numbered(&l.moves).to_lowercase().starts_with(&q)
+                    || (q.starts_with(|c: char| c.is_ascii_digit())
+                        && numbered(&l.moves).to_lowercase().starts_with(&q))
             })
             .map(|(i, _)| i)
             .collect();

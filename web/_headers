@@ -1,5 +1,4 @@
-# Only content-hashed files (Trunk's web-*/style-*) and the pinned engine are immutable.
-# snippets/*/engine.js keeps the same path across changes, so it gets the default (revalidate).
+# Only content-hashed files (Trunk's web-*/style-*) and the pinned engine builds are immutable.
 /web-*
   Cache-Control: public, max-age=31536000, immutable
 /style-*

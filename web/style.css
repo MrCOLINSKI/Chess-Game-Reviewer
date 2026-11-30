@@ -254,7 +254,7 @@ button { font: inherit; color: inherit; }
 }
 .c-ico { flex: none; width: 30px; height: 30px; }
 .c-text { flex: 1; font-weight: 600; }
-.c-text b { color: color-mix(in srgb, var(--c) 82%, #000); }
+.c-text b { color: var(--c); color: color-mix(in srgb, var(--c) 82%, #000); }
 .c-eval { font-weight: 700; font-size: 13px; background: var(--surface-2); padding: 2px 8px; border-radius: var(--r-sm); }
 .graph { padding: 0; overflow: hidden; cursor: pointer; }
 .graph-inner { position: relative; height: 92px; }
@@ -276,7 +276,7 @@ button { font: inherit; color: inherit; }
 .mico { flex: none; width: 18px; height: 18px; }
 /* (current move overrides the class colour; see below) */
 /* notable moves take their class colour (set as --c on the cell), darkened for contrast on white */
-.mv:is([data-class="blunder"], [data-class="mistake"], [data-class="miss"], [data-class="brilliant"]) .san { color: color-mix(in srgb, var(--c) 78%, #000); font-weight: 700; }
+.mv:is([data-class="blunder"], [data-class="mistake"], [data-class="miss"], [data-class="brilliant"]) .san { color: var(--c); color: color-mix(in srgb, var(--c) 78%, #000); font-weight: 700; }
 
 .acc-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-bottom: 8px; }
 .acc { border-radius: var(--r-ctl); padding: 10px; text-align: center; min-width: 0; }
@@ -357,7 +357,7 @@ button { font: inherit; color: inherit; }
   .topbar { padding-top: 6px; padding-bottom: 6px; }
   .review-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; }
   .panel { display: flex; }
-  .board-col { width: min(100%, calc(100svh - 90px)); max-width: none; }
+  .board-col { width: min(100%, calc(100vh - 90px)); width: min(100%, calc(100svh - 90px)); max-width: none; }
   .pname { display: none; }
 }
 
@@ -377,7 +377,7 @@ button { font: inherit; color: inherit; }
 .pz-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .pz-head h1 { margin: 0; font-size: 22px; }
 .pz-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
-.pz-board { width: 100%; max-width: min(640px, calc(100svh - 300px)); min-width: 280px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.pz-board { width: 100%; max-width: min(640px, calc(100vh - 300px)); max-width: min(640px, calc(100svh - 300px)); min-width: 280px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .pz-msg { min-height: 52px; }
 .pz-msg.wrong { --c: var(--loss); } .pz-msg.wrong .c-text { color: var(--loss); font-weight: 600; }
 .pz-msg.ok .c-text { color: var(--win); font-weight: 600; }
@@ -394,16 +394,16 @@ button { font: inherit; color: inherit; }
 .drag-ghost { position: absolute; pointer-events: none; z-index: 5; filter: drop-shadow(0 4px 6px rgba(0,0,0,.25)); transform: scale(1.12); }
 
 /* puzzle trainer */
-.pz-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%; max-width: min(640px, calc(100svh - 300px)); }
+.pz-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%; max-width: min(640px, calc(100vh - 300px)); max-width: min(640px, calc(100svh - 300px)); }
 .pz-main .pz-board { max-width: none; min-width: 0; }
 .pz-bubble { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; min-height: 76px; }
 .pz-bubble-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; }
 .pz-bubble-text { margin-top: 4px; font-size: 14px; line-height: 1.4; }
-.pz-bubble.bad { border-color: color-mix(in srgb, var(--loss) 45%, var(--line)); }
+.pz-bubble.bad { border-color: #d49892; border-color: color-mix(in srgb, var(--loss) 45%, var(--line)); }
 .pz-bubble.bad .pz-bubble-title { color: var(--loss); }
-.pz-bubble.good { border-color: color-mix(in srgb, var(--win) 45%, var(--line)); }
+.pz-bubble.good { border-color: #9dc097; border-color: color-mix(in srgb, var(--win) 45%, var(--line)); }
 .pz-bubble.good .pz-bubble-title { color: var(--win); }
-.pz-bubble.hint { border-color: color-mix(in srgb, #d9a22a 55%, var(--line)); }
+.pz-bubble.hint { border-color: #dbbe79; border-color: color-mix(in srgb, #d9a22a 55%, var(--line)); }
 .pz-bubble .sq { width: 16px; height: 16px; border-radius: 3px; }
 .pz-ico { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 800; }
 .pz-ico.bad { background: var(--loss); } .pz-ico.good { background: var(--win); } .pz-ico.hint { background: #d9a22a; }
@@ -429,7 +429,7 @@ button { font: inherit; color: inherit; }
 .verdict { animation: pz-badge .25s ease-out; transform-box: fill-box; transform-origin: center; }
 @keyframes pz-badge { from { opacity: 0; } to { opacity: 1; } }
 
-.puzzles .pz-layout { grid-template-columns: minmax(0, min(640px, calc(100svh - 300px))) 320px; justify-content: center; }
+.puzzles .pz-layout { grid-template-columns: minmax(0, min(640px, calc(100vh - 300px))) 320px; grid-template-columns: minmax(0, min(640px, calc(100svh - 300px))) 320px; justify-content: center; }
 @media (max-width: 760px) { .puzzles .pz-layout { grid-template-columns: minmax(0, 1fr); } }
 
 /* openings */
@@ -474,7 +474,7 @@ button { font: inherit; color: inherit; }
 .op-alt { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 12px; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; font-size: 13.5px; text-align: left; color: var(--text); cursor: pointer; }
 .op-alt:first-child { border-top: 0; }
 .op-alt:hover { background: var(--surface-2); }
-.op-alt.mine { background: color-mix(in srgb, var(--win) 10%, var(--surface)); }
+.op-alt.mine { background: #edf5ec; background: color-mix(in srgb, var(--win) 10%, var(--surface)); }
 .op-alt-move { font-weight: 700; font-variant-numeric: tabular-nums; }
 .op-alt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-alt-n { color: var(--muted); font-size: 12px; }
@@ -508,9 +508,9 @@ button { font: inherit; color: inherit; }
 .crs-side.black { background: #2b2b2b; border-color: #2b2b2b; color: #fff; }
 .crs-side.both { background: linear-gradient(90deg, #fff 50%, #e4e4e4 50%); }
 .crs-pill { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
-.crs-pill.due { background: color-mix(in srgb, #d9a22a 22%, var(--surface)); color: #8a5d00; }
-.crs-pill.done { background: color-mix(in srgb, var(--win) 14%, var(--surface)); color: var(--win); }
-.crs-pill.seen { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); }
+.crs-pill.due { background: #f7ebd0; background: color-mix(in srgb, #d9a22a 22%, var(--surface)); color: #8a5d00; }
+.crs-pill.done { background: #e6f1e5; background: color-mix(in srgb, var(--win) 14%, var(--surface)); color: var(--win); }
+.crs-pill.seen { background: #e6edea; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); }
 .crs-progress { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
 .crs-progress .op-bar { flex: 1; margin: 0; }
 .course-page .back { align-self: flex-start; }
@@ -533,7 +533,7 @@ button { font: inherit; color: inherit; }
 .crs-feed:empty { display: none; }
 .crs-feed-row { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.4; }
 .crs-feed-row:first-child { border-top: 0; }
-.crs-feed-row.latest { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); animation: pz-pop .3s ease-out; }
+.crs-feed-row.latest { background: #eef3f1; background: color-mix(in srgb, var(--accent) 8%, var(--surface)); animation: pz-pop .3s ease-out; }
 .crs-feed-mv { font-weight: 700; font-variant-numeric: tabular-nums; }
 .crs-feed-row:not(.mine) .crs-feed-mv { color: var(--muted); }
 .crs-feed-note { color: var(--text); }
@@ -548,7 +548,7 @@ button { font: inherit; color: inherit; }
   .crs-card .op-thumb { width: 76px; height: 76px; }
 }
 .lesson { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; }
-.pz-bubble.learn { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.pz-bubble.learn { border-color: #8fab9b; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .pz-ico.learn { background: var(--accent); }
 .crs-how { margin: 0; flex: 1 1 300px; align-self: center; line-height: 1.45; }
 .op-explorer-head { scroll-margin-top: 72px; }
@@ -563,11 +563,12 @@ button { font: inherit; color: inherit; }
 .crs-lesson-title .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crs-lesson-stats { flex: none; display: flex; align-items: center; gap: 8px; }
 .crs-count { font-size: 15px; font-variant-numeric: tabular-nums; }
-.crs-combo { font-size: 13px; font-weight: 800; color: #b5530f; background: color-mix(in srgb, #f08a24 16%, var(--surface)); padding: 2px 8px; border-radius: 99px; animation: crs-pop .3s ease-out; }
+.crs-combo { font-size: 13px; font-weight: 800; color: #b5530f; background: #fdecdc; background: color-mix(in srgb, #f08a24 16%, var(--surface)); padding: 2px 8px; border-radius: 99px; animation: crs-pop .3s ease-out; }
 @keyframes crs-pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.15); } 100% { transform: none; opacity: 1; } }
 .crs-lesson-bar { height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin: 10px 0 12px; }
 .crs-lesson-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s ease; }
 .lesson .pz-layout {
+  grid-template-columns: minmax(0, min(640px, calc(100vh - 230px))) 340px;
   grid-template-columns: minmax(0, min(640px, calc(100svh - 230px))) 340px; justify-content: center;
   grid-template-areas: "board bubble" "board tools" "board intro" "board feed";
   grid-template-rows: auto auto auto minmax(0, 1fr); column-gap: 20px; row-gap: 10px;
@@ -580,8 +581,8 @@ button { font: inherit; color: inherit; }
 .crs-feed-wrap { grid-area: feed; position: relative; min-height: 160px; }
 .lesson .crs-feed { position: absolute; top: 0; left: 0; right: 0; max-height: 100%; overflow-y: auto; }
 .confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 6; }
-.confetti i { position: absolute; top: -14px; height: 9px; border-radius: 2px; opacity: 0; animation: crs-fall 1.7s cubic-bezier(.25,.6,.5,1) forwards; }
-@keyframes crs-fall { 0% { top: -14px; opacity: 1; transform: translateX(0) rotate(0); } 85% { opacity: 1; } 100% { top: 100%; opacity: 0; transform: translateX(var(--dx)) rotate(var(--rot)); } }
+.confetti i { position: absolute; top: -14px; height: 9px; border-radius: 2px; opacity: 0; will-change: transform; animation: crs-fall 1.7s cubic-bezier(.25,.6,.5,1) forwards; }
+@keyframes crs-fall { 0% { opacity: 1; transform: translate(0, 0) rotate(0); } 85% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), 640px) rotate(var(--rot)); } }
 @media (prefers-reduced-motion: reduce) { .confetti { display: none; } .crs-combo { animation: none; } }
 .crs-stats { flex: 1 1 100%; display: flex; gap: 8px; flex-wrap: wrap; }
 .crs-stat { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
@@ -590,7 +591,7 @@ button { font: inherit; color: inherit; }
 @media (max-width: 760px) {
   .lesson .pz-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "bubble" "board" "tools" "intro" "feed"; grid-template-rows: none; row-gap: 8px; }
   /* Board, coach and buttons on one screen without scrolling. */
-  .crs-board-wrap { justify-self: center; width: min(100%, calc(100svh - 330px)); min-width: 260px; }
+  .crs-board-wrap { justify-self: center; width: min(100%, calc(100vh - 330px)); width: min(100%, calc(100svh - 330px)); min-width: 260px; }
   .lesson .pz-bubble { height: 104px; min-height: 0; overflow: hidden; padding: 10px 12px; }
   .lesson .pz-bubble-title { font-size: 15px; }
   .lesson .pz-bubble-text { font-size: 13.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -611,7 +612,7 @@ button { font: inherit; color: inherit; }
 .crs-level { position: relative; }
 .crs-level select { appearance: none; -webkit-appearance: none; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--text); text-align: center; text-align-last: center; cursor: pointer; padding: 0 4px; max-width: 100%; }
 /* Opening move list: named moves, then the master-game main line, then engine moves */
-.mv.cont .san { color: color-mix(in srgb, var(--accent) 80%, var(--text)); }
+.mv.cont .san { color: #2b5c45; color: color-mix(in srgb, var(--accent) 80%, var(--text)); }
 .mv.enginemv .san { color: var(--muted); font-style: italic; }
 .op-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0 2px; }
 .op-legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -620,3 +621,14 @@ button { font: inherit; color: inherit; }
 .lg.enginemv { background: var(--muted); }
 .op-play .select { flex: 0 0 auto; width: auto; min-width: 140px; max-width: 48%; }
 .end-badge { animation: pz-badge .3s ease-out; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.3)); }
+
+/* Tablets held upright (iPad portrait): stack board and panel like on phones, with a big board. */
+@media (orientation: portrait) and (min-width: 761px) and (max-width: 1100px) {
+  .pz-layout, .puzzles .pz-layout, .lesson .pz-layout { grid-template-columns: minmax(0, 1fr); }
+  .lesson .pz-layout { grid-template-areas: "bubble" "board" "tools" "intro" "feed"; grid-template-rows: none; }
+  .crs-board-wrap { justify-self: center; width: min(100%, calc(100vh - 400px)); width: min(100%, calc(100svh - 400px)); }
+  .crs-feed-wrap { min-height: 0; }
+  .lesson .crs-feed { position: static; max-height: none; }
+  .puzzles .pz-main, .opening-page .board-col { justify-self: center; width: min(100%, calc(100vh - 420px)); width: min(100%, calc(100svh - 420px)); max-width: none; }
+  .puzzles .pz-main .pz-board, .opening-page .pz-board { max-width: none; }
+}
