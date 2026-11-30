@@ -426,12 +426,19 @@ pub fn Puzzles() -> impl IntoView {
                 "Here\u{2019}s how it goes. On to the next one.".to_string(),
                 "",
             ),
-            _ if hint.get() > 0 => (
+            _ if hint.get() == 1 => (
                 "Hint".to_string(),
                 format!(
-                    "{} Don\u{2019}t move until you see it!",
+                    "{} The highlighted piece makes the move.",
                     coach_text().map(|c| c.1).unwrap_or("")
-                ),
+                )
+                .trim_start()
+                .to_string(),
+                "hint",
+            ),
+            _ if hint.get() > 1 => (
+                "Hint".to_string(),
+                "The arrow shows the move. Play it to carry on.".to_string(),
                 "hint",
             ),
             _ => {
@@ -464,7 +471,7 @@ pub fn Puzzles() -> impl IntoView {
                     {match cls {
                         "bad" => view! { <span class="pz-ico bad" inner_html=crate::icons::ui("cross")></span> }.into_any(),
                         "good" => view! { <span class="pz-ico good" inner_html=crate::icons::ui("check")></span> }.into_any(),
-                        "hint" => view! { <span class="pz-ico hint">"!"</span> }.into_any(),
+                        "hint" => view! { <span class="pz-ico hint" inner_html=crate::icons::ui("bulb")></span> }.into_any(),
                         _ => view! { <span class="pz-side" inner_html=crate::icons::piece(if swatch == "white" { "wk" } else { "bk" })></span> }.into_any(),
                     }}
                     {title}
@@ -503,9 +510,9 @@ pub fn Puzzles() -> impl IntoView {
         }
         .into_any(),
         _ => view! {
-            <button class="pz-tool" disabled=move || status.get() != Status::YourMove on:click=move |_| use_hint()>
-                <span class="pz-tool-ico" inner_html=move || crate::icons::ui(if hint.get() == 0 { "bulb" } else { "next" })></span>
-                {move || if hint.get() == 0 { "Hint" } else { "Move" }}
+            <button class="pz-tool" disabled={move || status.get() != Status::YourMove || hint.get() >= 2} on:click=move |_| use_hint()>
+                <span class="pz-tool-ico" inner_html=crate::icons::ui("bulb")></span>
+                {move || match hint.get() { 0 => "Hint", 1 => "Show move", _ => "Hint used" }}
             </button>
             <button class="pz-tool" on:click=move |_| reveal()><span class="pz-tool-ico"><Ico name="eye"/></span>"Solution"</button>
             <button class="pz-tool" on:click=move |_| next()><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip"</button>

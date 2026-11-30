@@ -136,8 +136,8 @@ button { font: inherit; color: inherit; }
 .search-icon { color: var(--muted); font-weight: 600; }
 .search input { flex: 1; min-width: 0; background: transparent; border: none; outline: none; color: var(--text); font: inherit; font-size: 16px; padding: 8px 2px; }
 .search .btn { padding: 10px 18px; }
-.hint { color: var(--loss); font-size: 13px; margin: 8px 2px 0; display: none; }
-.hint.show { display: block; }
+.form-hint { color: var(--loss); font-size: 13px; margin: 8px 2px 0; display: none; }
+.form-hint.show { display: block; }
 .pgn-box { margin-top: 12px; }
 .pgn-box textarea { width: 100%; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; resize: vertical; margin-bottom: 8px; }
 .pgn-box textarea:focus { outline: none; border-color: var(--accent); }

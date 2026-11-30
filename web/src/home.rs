@@ -88,7 +88,7 @@ pub fn Home() -> impl IntoView {
                 />
                 <button type="submit" class="btn primary" disabled=move || !valid()>"Find games"</button>
             </form>
-            <p class="hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && !valid() }>
+            <p class="form-hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && !valid() }>
                 "Usernames only contain letters, numbers, _ and -. You can also paste a profile link, or a Lichess game link."
             </p>
             <button class="link-btn" on:click=move |_| show_pgn.update(|v| *v = !*v)>
