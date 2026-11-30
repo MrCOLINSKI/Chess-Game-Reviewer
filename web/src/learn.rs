@@ -867,7 +867,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             let who = if ch.turn(p) == side { "You play" } else { "They play" };
             let mut text = note_for(p);
             if ch.turn(p) == side && done_mine() == 0 {
-                text.push_str(" Make the move on the board, or press Next.");
+                text.push_str(" Make the move on the board.");
             }
             return (
                 format!("{who} {} {}", move_label(p), ch.steps[p].san),
@@ -989,7 +989,6 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                 }}
             </button>
             <button class="pz-tool" title="Skip the walkthrough" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip"</button>
-            <button class="pz-tool pz-next primary-tool" title="Next move (→)" on:click=move |_| { auto.set(false); watch_step(1) }>"Next"<Ico name="next"/></button>
         }.into_any(),
         Phase::Learn => view! {
             <button class="pz-tool" on:click=move |_| start(Phase::Watch)><span class="pz-tool-ico"><Ico name="book"/></span>"Watch"</button>
