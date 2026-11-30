@@ -19,7 +19,7 @@ memory (hints and mistakes count); clean runs come back for review after 1, 3, 7
 (develops, pins, attacks, eyes f7, offers the gambit pawn, sacrifices…, from `core/src/teach.rs`), see
 which named opening you're in at each move, and branch into the book's other moves from any position; practise it as either side against the book (a clean run marks it learned; progress shows per
 family), drill random lines, then play on from the
-end of the line against Stockfish limited to ~1350–2500 Elo (`UCI_LimitStrength`).
+end of the line against Stockfish from ~400 Elo to full strength (below 1320 a shallow multi-line search with a weighted random pick, so weak levels blunder like beginners and fall for gambits; 1350–2500 via `UCI_LimitStrength`). Every line continues past its name with the main line from master-game opening books (gm2001/komodo polyglot books, each move checked with Stockfish), then Stockfish fills short lines to at least ten moves; the move list colours named, book and engine moves differently.
 
 **Sound:** move, capture, castle, check, promotion, wrong-move and solved sounds are synthesized with
 Web Audio (`web/sound.js`, no audio files); the speaker button in the top bar mutes them.

@@ -619,3 +619,4 @@ button { font: inherit; color: inherit; }
 .lg { width: 10px; height: 10px; border-radius: 2px; background: var(--text); }
 .lg.cont { background: var(--accent); }
 .lg.enginemv { background: var(--muted); }
+.op-play .select { flex: 0 0 auto; width: auto; min-width: 140px; max-width: 48%; }
