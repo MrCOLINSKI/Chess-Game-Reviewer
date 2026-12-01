@@ -66,6 +66,9 @@ pub enum Route {
     BookLesson(usize, bool),
     /// The next line due for review.
     ReviewDue,
+    /// Play a friend: the lobby, and a room by code ("local": one device).
+    Play,
+    PlayRoom(String),
 }
 
 impl Route {
@@ -138,6 +141,17 @@ impl Route {
                 .map(|i| Route::Opening(i, true))
                 .unwrap_or(Route::Openings),
             ["learn", "review"] => Route::ReviewDue,
+            ["play"] => Route::Play,
+            ["play", c] => {
+                let c = c.to_ascii_uppercase();
+                if c == "LOCAL" {
+                    Route::PlayRoom(crate::play::LOCAL.into())
+                } else if crate::play::valid_code(&c) {
+                    Route::PlayRoom(c)
+                } else {
+                    Route::Play
+                }
+            }
             ["learn", slug] => crate::learn::course_index(slug)
                 .map(Route::Course)
                 .unwrap_or(Route::Openings),
@@ -194,6 +208,8 @@ impl Route {
             }
             Route::ReviewDue => "#/learn/review".into(),
             Route::BookLesson(i, d) => format!("#/openings/{i}/learn{}", if *d { "/drill" } else { "" }),
+            Route::Play => "#/play".into(),
+            Route::PlayRoom(c) => format!("#/play/{c}"),
         }
     }
 }
@@ -337,6 +353,8 @@ pub fn App() -> impl IntoView {
         }
         Route::ReviewDue => view! { <crate::learn::Review/> }.into_any(),
         Route::BookLesson(i, d) => view! { <crate::learn::BookLesson index=i drill=d/> }.into_any(),
+        Route::Play => view! { <crate::play::PlayLobby/> }.into_any(),
+        Route::PlayRoom(c) => view! { <crate::play::PlayRoom code=c/> }.into_any(),
     }
     };
 
@@ -348,9 +366,10 @@ pub fn App() -> impl IntoView {
                 <span class="brand-name">"Hindsight"</span>
             </a>
             <nav class="topbar-nav">
-                <a href="#/" class:active=move || !matches!(route.get(), Route::Puzzles | Route::Openings | Route::Opening(..) | Route::Course(..) | Route::Lesson(..) | Route::BookLesson(..) | Route::ReviewDue)>"Review"</a>
+                <a href="#/" class:active=move || !matches!(route.get(), Route::Play | Route::PlayRoom(..) | Route::Puzzles | Route::Openings | Route::Opening(..) | Route::Course(..) | Route::Lesson(..) | Route::BookLesson(..) | Route::ReviewDue)>"Review"</a>
                 <a href="#/puzzles" class:active=move || route.get() == Route::Puzzles>"Puzzles"</a>
                 <a href="#/openings" class:active=move || matches!(route.get(), Route::Openings | Route::Opening(..) | Route::Course(..) | Route::Lesson(..) | Route::BookLesson(..) | Route::ReviewDue)>"Openings"</a>
+                <a href="#/play" class:active=move || matches!(route.get(), Route::Play | Route::PlayRoom(..))>"Play"</a>
                 <button class="sound-btn" on:click=toggle_sound
                     aria-label=move || if muted.get() { "Turn sound on" } else { "Turn sound off" }
                     title=move || if muted.get() { "Sound off" } else { "Sound on" }

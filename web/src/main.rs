@@ -7,6 +7,7 @@ mod home;
 mod icons;
 mod learn;
 mod openings;
+mod play;
 mod puzzles;
 mod review_view;
 mod samples;
