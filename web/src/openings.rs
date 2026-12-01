@@ -359,8 +359,12 @@ pub fn Openings() -> impl IntoView {
             })
             .map(|(i, _)| i)
             .collect();
-        // Main lines before deep sidelines.
-        hits.sort_by_key(|&i| lines()[i].moves.len());
+        // The opening named first, then main lines before deep sidelines.
+        hits.sort_by_key(|&i| {
+            let l = &lines()[i];
+            let r = if qk.is_empty() { 0 } else { review_core::book::search_rank(&l.name, &qk) };
+            (r, l.moves.len())
+        });
         let limit = visible.get();
         let more = hits.len().saturating_sub(limit);
         view! {

@@ -227,6 +227,29 @@ pub fn key_matches(n: &str, q: &str) -> bool {
     q.split(' ').all(|w| n.contains(w)) || n.replace(' ', "").contains(&q.replace(' ', ""))
 }
 
+/// How well a line's name answers a search (lower is better), so the opening someone
+/// named comes before lines that only mention it: the family itself, then families
+/// starting with the words, then variations starting with them, then any other match.
+pub fn search_rank(name: &str, q: &str) -> u8 {
+    let squash = |s: &str| s.replace(' ', "");
+    let starts = |k: &str| k.starts_with(q) || squash(k).starts_with(&squash(q));
+    let (fam, var) = match name.split_once(':') {
+        Some((f, v)) => (search_key(f), search_key(v)),
+        None => (search_key(name), String::new()),
+    };
+    if fam == q || squash(&fam) == squash(q) {
+        0
+    } else if starts(&fam) {
+        1
+    } else if key_matches(&fam, q) {
+        2
+    } else if starts(&var) {
+        3
+    } else {
+        4
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -312,5 +335,24 @@ mod tests {
         assert!(name_matches("Queen's Gambit Declined", "QUEENS GAMBIT"));
         assert!(!name_matches("Queen's Gambit Declined", "kings"));
         assert!(name_matches("Anything", "  "));
+    }
+
+    #[test]
+    fn search_puts_the_named_opening_first() {
+        let top = |q: &str| {
+            let qk = super::search_key(q);
+            let mut hits: Vec<&super::Line> = super::lines()
+                .iter()
+                .filter(|l| super::key_matches(&super::search_key(&l.name), &qk))
+                .collect();
+            hits.sort_by_key(|l| (super::search_rank(&l.name, &qk), l.moves.len()));
+            hits[0].name.clone()
+        };
+        assert!(top("Caro-Kann").starts_with("Caro-Kann Defense"), "{}", top("Caro-Kann"));
+        assert!(!top("London").contains("Accelerated"), "{}", top("London"));
+        assert_eq!(top("kings gambit"), "King's Gambit");
+        assert!(top("Sicilian").starts_with("Sicilian Defense"));
+        assert!(top("najdorf").contains("Najdorf"));
+        assert!(top("smith morra").contains("Smith-Morra"));
     }
 }
