@@ -647,7 +647,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     <div class="board-wrap">
                         <div class="evalbar" class:white-top=move || flipped.get() class:white-ahead=move || { white_pct.get() >= 50.0 } title="Evaluation">
                             <div class="eb-white" style:height=move || format!("{:.1}%", white_pct.get())></div>
-                            <span class="eb-label">{move || cur_eval.get().map(|s| s.label()).unwrap_or_else(|| "…".into())}</span>
+                            <span class="eb-label">{move || cur_eval.get().map(bar_label).unwrap_or_else(|| "…".into())}</span>
                         </div>
                         <div class="board" inner_html=board_html></div>
                     </div>
@@ -723,5 +723,16 @@ fn grade_words(comment: &str, class: Class) -> AnyView {
             view! { {a.to_string()}<b>{w.to_string()}</b>{b.to_string()} }.into_any()
         }
         None => comment.to_string().into_any(),
+    }
+}
+
+/// The evaluation in the bar: no sign (the side it sits on says who is better), and whole
+/// pawns from 10 up, so it always fits the narrow bar.
+fn bar_label(s: Score) -> String {
+    let l = s.label();
+    let l = l.trim_start_matches(['+', '-']);
+    match l.parse::<f64>() {
+        Ok(v) if v >= 9.95 => format!("{v:.0}"),
+        _ => l.to_string(),
     }
 }
