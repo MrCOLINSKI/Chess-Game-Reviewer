@@ -1,0 +1,9 @@
+# Cloudflare Pages config (used by `wrangler pages deploy` in CI).
+name = "hindsight"
+pages_build_output_dir = "web/dist"
+compatibility_date = "2025-09-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+script_name = "hindsight-relay"
