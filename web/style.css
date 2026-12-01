@@ -386,7 +386,7 @@ button { font: inherit; color: inherit; }
 .pz-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .pz-head h1 { margin: 0; font-size: 22px; }
 .pz-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
-.pz-board { width: 100%; max-width: min(640px, calc(100vh - 300px)); max-width: min(640px, calc(100svh - 300px)); min-width: 280px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.pz-board { width: 100%; max-width: min(640px, calc(100vh - 300px)); max-width: min(640px, calc(100svh - 300px)); min-width: 280px; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .pz-msg { min-height: 52px; }
 .pz-msg.wrong { --c: var(--loss); } .pz-msg.wrong .c-text { color: var(--loss); font-weight: 600; }
 .pz-msg.ok .c-text { color: var(--win); font-weight: 600; }
@@ -400,6 +400,9 @@ button { font: inherit; color: inherit; }
 
 /* draggable board */
 .play-board { position: relative; width: 100%; }
+.pz-board { position: relative; }
+.board-face { width: 100%; height: 100%; }
+.board-hit { position: absolute; inset: 0; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
 .drag-ghost { position: absolute; pointer-events: none; z-index: 5; filter: drop-shadow(0 4px 6px rgba(0,0,0,.25)); transform: scale(1.12); }
 
 /* puzzle trainer */

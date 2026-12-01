@@ -88,6 +88,8 @@ pub fn piece_id_at(pos: &Chess, sq: u8) -> Option<String> {
 
 /// A board you can play on by tapping (piece, then square) or dragging.
 /// `on_square` gets tap semantics: it selects, deselects or moves using `selected`.
+/// A touch that starts on one of `side`'s pieces grabs it; any other touch can
+/// scroll the page, and only counts as a tap if it ends without scrolling.
 #[component]
 pub fn PlayBoard(
     #[prop(into)] html: Signal<String>,
@@ -97,15 +99,25 @@ pub fn PlayBoard(
     lifted: RwSignal<Option<u8>>,
     #[prop(into)] piece_at: Callback<u8, Option<String>>,
     #[prop(into)] on_square: Callback<u8>,
+    /// The player's colour: only their pieces can be picked up.
+    #[prop(into)] side: Signal<Color>,
 ) -> impl IntoView {
     use leptos::ev::PointerEvent;
     use wasm_bindgen::JsCast;
     // (square picked up, start x, start y, deselect on release if not dragged)
     let press = StoredValue::new(None::<(u8, f64, f64, bool)>);
+    // A touch on a square without a grabbable piece: (square, start x, start y).
+    let tap = StoredValue::new(None::<(u8, f64, f64)>);
+    // The current touch grabbed a piece, so it must not scroll the page.
+    let grabbing = StoredValue::new(false);
     let ghost = RwSignal::new(None::<(String, f64, f64, f64)>);
     let board_el = |ev: &PointerEvent| {
         ev.current_target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+    };
+    let grabbable = move |sq: u8| {
+        let c = if side.get_untracked() == Color::White { 'w' } else { 'b' };
+        piece_at.run(sq).is_some_and(|id| id.starts_with(c))
     };
 
     let down = move |ev: PointerEvent| {
@@ -117,6 +129,15 @@ pub fn PlayBoard(
         let Some(sq) = square_from(&el, x, y, flipped.get_untracked()) else {
             return;
         };
+        tap.set_value(None);
+        press.set_value(None);
+        if !grabbable(sq) {
+            // Decide on release, so a swipe that starts here can scroll instead.
+            grabbing.set_value(false);
+            tap.set_value(Some((sq, x, y)));
+            return;
+        }
+        grabbing.set_value(true);
         ev.prevent_default();
         let _ = el.set_pointer_capture(ev.pointer_id());
         let was_selected = selected.get_untracked() == Some(sq);
@@ -149,6 +170,15 @@ pub fn PlayBoard(
         }
     };
     let up = move |ev: PointerEvent| {
+        grabbing.set_value(false);
+        if let Some((sq, sx, sy)) = tap.get_value() {
+            tap.set_value(None);
+            let (x, y) = (ev.client_x() as f64, ev.client_y() as f64);
+            if (x - sx).hypot(y - sy) < 12.0 {
+                on_square.run(sq);
+            }
+            return;
+        }
         let Some((from, _, _, deselect)) = press.get_value() else {
             return;
         };
@@ -171,15 +201,46 @@ pub fn PlayBoard(
         }
     };
     let cancel = move |_: PointerEvent| {
+        grabbing.set_value(false);
+        tap.set_value(None);
         press.set_value(None);
         lifted.set(None);
         ghost.set(None);
     };
 
+    // Touch events follow the pointer events: cancelling the touch that grabbed a
+    // piece stops the page from scrolling under the drag. Needs a non-passive listener.
+    let node = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        let Some(el) = node.get() else { return };
+        let f = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::TouchEvent)>::new(
+            move |ev: web_sys::TouchEvent| {
+                if grabbing.try_get_value().unwrap_or(false) && ev.cancelable() {
+                    ev.prevent_default();
+                }
+            },
+        );
+        let opts = web_sys::AddEventListenerOptions::new();
+        opts.set_passive(false);
+        for name in ["touchstart", "touchmove"] {
+            let _ = el.add_event_listener_with_callback_and_add_event_listener_options(
+                name,
+                f.as_ref().unchecked_ref(),
+                &opts,
+            );
+        }
+        f.forget();
+    });
+
     view! {
         <div class="play-board">
-            <div class="board pz-board" inner_html=move || html.get()
-                on:pointerdown=down on:pointermove=moved on:pointerup=up on:pointercancel=cancel></div>
+            // Input goes to a layer that is never redrawn: a touch whose target is replaced
+            // mid-gesture loses its later touch events, so it could not stop the scroll.
+            <div class="board pz-board">
+                <div class="board-face" inner_html=move || html.get()></div>
+                <div class="board-hit" node_ref=node
+                    on:pointerdown=down on:pointermove=moved on:pointerup=up on:pointercancel=cancel></div>
+            </div>
             {move || ghost.get().map(|(id, x, y, size)| view! {
                 <svg class="drag-ghost" viewBox="0 0 40 40" style=format!("left:{x}px;top:{y}px;width:{size}px;height:{size}px")
                     inner_html=format!(r##"<use href="#{id}"/>"##)></svg>

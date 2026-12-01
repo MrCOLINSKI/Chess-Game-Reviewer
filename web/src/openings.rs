@@ -914,7 +914,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             </div>
             <div class="pz-layout">
                 <div class="board-col">
-                    <PlayBoard html=Signal::derive(board_html) flipped=flipped selected=selected lifted=lifted piece_at=move |sq: u8| positions.with_untracked(|ps| piece_id_at(&ps[ply.get_untracked()], sq)) on_square=on_square/>
+                    <PlayBoard html=Signal::derive(board_html) flipped=flipped selected=selected lifted=lifted piece_at=move |sq: u8| positions.with_untracked(|ps| piece_id_at(&ps[ply.get_untracked()], sq)) on_square=on_square side=side/>
                     <div class="controls op-controls">
                         <button class="btn icon" aria-label="Start" disabled=locked on:click=move |_| goto(0) inner_html=ICON_FIRST></button>
                         <button class="btn icon" aria-label="Previous move" disabled=locked on:click=move |_| step(-1) inner_html=ICON_PREV></button>

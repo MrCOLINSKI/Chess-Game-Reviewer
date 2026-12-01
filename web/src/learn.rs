@@ -1144,7 +1144,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                         }
                     }}
                     <div class="crs-board-wrap">
-                        <PlayBoard html=Signal::derive(board) flipped=flipped selected=selected lifted=lifted piece_at=piece_at on_square=on_square/>
+                        <PlayBoard html=Signal::derive(board) flipped=flipped selected=selected lifted=lifted piece_at=piece_at on_square=on_square side=side/>
                         {move || perfect().then(confetti)}
                     </div>
                     <div class="pz-toolbar crs-toolbar">{toolbar}</div>

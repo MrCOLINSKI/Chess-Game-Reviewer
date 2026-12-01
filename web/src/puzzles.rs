@@ -523,7 +523,7 @@ pub fn Puzzles() -> impl IntoView {
                     <div class="pz-layout">
                         <div class="pz-main">
                             {bubble}
-                            <PlayBoard html=Signal::derive(board) flipped=black selected=selected lifted=lifted piece_at=piece_at on_square=tap/>
+                            <PlayBoard html=Signal::derive(board) flipped=black selected=selected lifted=lifted piece_at=piece_at on_square=tap side=Signal::derive(side)/>
                         </div>
                         <div class="panel pz-panel">
                             <div class="pz-status">

@@ -12,6 +12,32 @@
   <link data-trunk rel="copy-file" href="_headers" />
   <link data-trunk rel="copy-file" href="assets/puzzles.tsv" />
   <link data-trunk rel="rust" data-wasm-opt="z" data-bin="web" data-integrity="none" />
+  <script>
+    // A tab left open keeps running the build it loaded, since moving between pages never
+    // reloads. When a newer build is live, reload at the next page change or tab return.
+    (function () {
+      var mine = function () {
+        var s = document.querySelector('script[type="module"]');
+        var m = s && s.textContent.match(/web-[0-9a-f]+\.js/);
+        return m && m[0];
+      };
+      var last = 0, stale = false;
+      var check = function () {
+        if (stale || Date.now() - last < 60000) return Promise.resolve();
+        last = Date.now();
+        return fetch("/", { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (t) {
+          var m = t.match(/web-[0-9a-f]+\.js/), cur = mine();
+          if (m && cur && m[0] !== cur) stale = true;
+        }).catch(function () {});
+      };
+      addEventListener("hashchange", function () { if (stale) location.reload(); else check(); });
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState !== "visible") return;
+        check().then(function () { if (stale) location.reload(); });
+      });
+      setTimeout(check, 5000);
+    })();
+  </script>
 </head>
 <body></body>
 </html>
