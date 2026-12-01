@@ -229,3 +229,65 @@ mod tests {
         assert!(parse_memory("").is_empty() && parse_memory("junk").is_empty());
     }
 }
+
+/// A lesson for any line of the opening book: its named moves plus the usual
+/// continuation, each with a generated note. Built on first use and kept.
+pub fn book_chapter(index: usize) -> Option<&'static Chapter> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static CACHE: OnceLock<Mutex<HashMap<usize, &'static Chapter>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(c) = cache.lock().ok()?.get(&index) {
+        return Some(c);
+    }
+    let line = crate::book::lines().get(index)?;
+    let (positions, played) =
+        replay(Chess::default(), CastlingMode::Standard, &line.full_moves()).ok()?;
+    if played.is_empty() {
+        return None;
+    }
+    let gambit = line.is_gambit();
+    let moves: Vec<Move> = played.iter().map(|p| p.mv).collect();
+    let steps = played
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| Step {
+            note: crate::teach::move_note(&positions[i], &p.mv, moves.get(i + 1), gambit),
+            san: p.san,
+            mv: p.mv,
+        })
+        .collect();
+    let named = line.moves.len();
+    let intro = if line.full_moves().len() > named {
+        format!(
+            "The {} named moves, then how strong players usually carry on. Each move comes with a short reason.",
+            named
+        )
+    } else {
+        "Each move comes with a short reason.".to_string()
+    };
+    let ch: &'static Chapter = Box::leak(Box::new(Chapter {
+        name: line.name.clone(),
+        intro,
+        side: line.side(),
+        steps,
+        positions,
+    }));
+    cache.lock().ok()?.insert(index, ch);
+    Some(ch)
+}
+
+#[cfg(test)]
+mod book_tests {
+    #[test]
+    fn every_book_line_makes_a_lesson() {
+        let n = crate::book::lines().len();
+        assert!(n > 1000);
+        for i in 0..n {
+            let ch = super::book_chapter(i).unwrap_or_else(|| panic!("line {i}"));
+            assert_eq!(ch.positions.len(), ch.steps.len() + 1);
+            assert!(ch.steps.iter().all(|s| !s.note.is_empty()), "line {i}");
+            assert!(ch.my_moves() > 0);
+        }
+    }
+}

@@ -343,8 +343,7 @@ use crate::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
 #[derive(Clone, Copy)]
 struct Ctx {
     ch: &'static Chapter,
-    course: usize,
-    chapter: usize,
+    src: Src,
     ply: RwSignal<usize>,
     phase: RwSignal<Phase>,
     /// Phase the lesson finished from.
@@ -385,7 +384,7 @@ fn reply(x: Ctx) {
 }
 
 fn finish(x: Ctx) {
-    let key = chapter_key(&courses()[x.course], x.chapter);
+    let key = x.src.key();
     let ph = x.phase.get_untracked();
     match ph {
         Phase::Learn => {
@@ -399,6 +398,11 @@ fn finish(x: Ctx) {
                 .unwrap_or_default()
                 .after_drill(x.mistakes.get_untracked(), today());
             save(&key, m);
+            if let Src::Book(i) = x.src {
+                if x.mistakes.get_untracked() == 0 {
+                    crate::openings::mark_learned(i);
+                }
+            }
             x.result.set(Some(m));
             x.streak.set(bump_streak());
         }
@@ -434,6 +438,35 @@ fn auto_step(x: Ctx, auto: RwSignal<bool>) {
     );
 }
 
+/// Where a lesson's line comes from: a chapter of a hand-written course, or any book line.
+#[derive(Clone, Copy, PartialEq)]
+enum Src {
+    Course(usize, usize),
+    Book(usize),
+}
+
+impl Src {
+    fn key(self) -> String {
+        match self {
+            Src::Course(c, i) => chapter_key(&courses()[c], i),
+            Src::Book(i) => format!("book/{i}"),
+        }
+    }
+    /// Title line above the lesson: the course, or the opening family.
+    fn label(self) -> String {
+        match self {
+            Src::Course(c, _) => courses()[c].name.clone(),
+            Src::Book(i) => review_core::book::lines()[i].family().to_string(),
+        }
+    }
+    fn back(self) -> Route {
+        match self {
+            Src::Course(c, _) => Route::Course(c),
+            Src::Book(i) => Route::Opening(i, false),
+        }
+    }
+}
+
 #[component]
 pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
     let Some(c) = courses().get(course) else {
@@ -445,7 +478,25 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             .into_any();
     };
     crate::util::store_set("crs_last", &chapter_key(c, chapter));
-    let reviewing = crate::util::session_get("crs_review").is_some_and(|v| v == "1");
+    lesson(Src::Course(course, chapter), ch, drill)
+}
+
+/// A guided lesson for any opening of the book.
+#[component]
+pub fn BookLesson(index: usize, drill: bool) -> impl IntoView {
+    match review_core::course::book_chapter(index) {
+        Some(ch) => lesson(Src::Book(index), ch, drill),
+        None => view! {
+            <div class="empty"><p>"That opening doesn\u{2019}t exist."</p>
+            <button class="btn primary" on:click=move |_| go(Route::Openings)>"All openings"</button></div>
+        }
+        .into_any(),
+    }
+}
+
+fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
+    let reviewing = matches!(src, Src::Course(..))
+        && crate::util::session_get("crs_review").is_some_and(|v| v == "1");
     let n = ch.steps.len();
     let side = ch.side;
     let total_mine = ch.my_moves();
@@ -479,8 +530,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
     );
     let x = Ctx {
         ch,
-        course,
-        chapter,
+        src,
         ply,
         phase,
         finished,
@@ -962,10 +1012,11 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
         if reviewing {
             return Some(Route::ReviewDue);
         }
-        if chapter + 1 < c.chapters.len() {
-            Some(Route::Lesson(course, chapter + 1, false))
-        } else {
-            None
+        match src {
+            Src::Course(course, chapter) if chapter + 1 < courses()[course].chapters.len() => {
+                Some(Route::Lesson(course, chapter + 1, false))
+            }
+            _ => None,
         }
     };
 
@@ -1037,7 +1088,7 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
                     {play_on()}
                     {match next {
                         Some(r) => view! { <button class="pz-tool pz-next primary-tool" on:click=move |_| go(r.clone())>{next_label.clone()}</button> }.into_any(),
-                        None => view! { <button class="pz-tool pz-next primary-tool" on:click=move |_| go(Route::Course(course))>"Course done"<Ico name="check"/></button> }.into_any(),
+                        None => view! { <button class="pz-tool pz-next primary-tool" on:click=move |_| go(src.back())>{if matches!(src, Src::Book(_)) { "Done" } else { "Course done" }}<Ico name="check"/></button> }.into_any(),
                     }}
                 }.into_any()
             } else {
@@ -1083,15 +1134,18 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
     view! {
         <section class="lesson">
             <div class="crs-lesson-head">
-                <button class="crs-back" aria-label="Back to the course" title=c.name.clone() on:click=move |_| go(Route::Course(course))><Ico name="back"/></button>
+                <button class="crs-back" aria-label="Back" title=src.label() on:click=move |_| go(src.back())><Ico name="back"/></button>
                 <div class="crs-lesson-title">
                     <h2>{ch.name.clone()}</h2>
                     <div class="muted small">{move || match phase.get() {
-                        Phase::Watch => format!("{} · walkthrough · you play {}", c.name, side_name(side)),
-                        Phase::Learn => format!("{} · step by step · you play {}", c.name, side_name(side)),
-                        Phase::Drill => format!("{} · from memory · you play {}", c.name, side_name(side)),
-                        Phase::Play => format!("{} · vs Stockfish · you play {}", c.name, side_name(side)),
-                        Phase::Done => format!("{} · line {} of {}", c.name, chapter + 1, c.chapters.len()),
+                        Phase::Watch => format!("{} · walkthrough · you play {}", src.label(), side_name(side)),
+                        Phase::Learn => format!("{} · step by step · you play {}", src.label(), side_name(side)),
+                        Phase::Drill => format!("{} · from memory · you play {}", src.label(), side_name(side)),
+                        Phase::Play => format!("{} · vs Stockfish · you play {}", src.label(), side_name(side)),
+                        Phase::Done => match src {
+                            Src::Course(course, chapter) => format!("{} · line {} of {}", src.label(), chapter + 1, courses()[course].chapters.len()),
+                            Src::Book(_) => format!("{} · you play {}", src.label(), side_name(side)),
+                        },
                     }}</div>
                 </div>
                 <div class="crs-lesson-stats">

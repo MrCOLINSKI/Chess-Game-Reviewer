@@ -153,7 +153,7 @@ fn learned() -> std::collections::HashSet<usize> {
         .unwrap_or_default()
 }
 
-fn mark_learned(i: usize) {
+pub fn mark_learned(i: usize) {
     let mut all: Vec<usize> = learned().into_iter().collect();
     if !all.contains(&i) {
         all.push(i);
@@ -951,7 +951,8 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                         {move || match mode.get() {
                             Mode::Watch => view! {
                                 <button class="btn" on:click=move |_| play_through()>{move || if autoplay.get() { view! { <Ico name="pause"/>"Pause" }.into_any() } else { view! { <Ico name="play"/>"Play through" }.into_any() }}</button>
-                                <button class="btn primary" on:click=move |_| start_practice()>{move || format!("Practise as {}", side_label())}</button>
+                                <button class="btn primary" on:click=move |_| go(Route::BookLesson(index, false))><Ico name="book"/>"Guided lesson"</button>
+                                <button class="btn" on:click=move |_| start_practice()>{move || format!("Quick practice as {}", side_label())}</button>
                                 <button class="btn" on:click=move |_| side.update(|s| *s = !*s)>"Switch side"</button>
                                 {move || { let p = ply.get(); (p > 0 && p < n).then(|| view! {
                                     <button class="btn" on:click=move |_| practice_from(p)>{format!("Practise from move {}", p / 2 + 1)}</button>
