@@ -150,6 +150,9 @@ pub fn play(kind: &str) {
 
 /// The sound for `m` played from `before`.
 pub fn play_move(before: &Chess, m: &Move) {
+    if muted() {
+        return;
+    }
     let check = before.clone().play(*m).is_ok_and(|p| p.is_check());
     play(if check {
         "check"

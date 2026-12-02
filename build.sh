@@ -3,5 +3,11 @@
 set -euo pipefail
 curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --target wasm32-unknown-unknown
 . "$HOME/.cargo/env"
-curl -sSL https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C "$HOME/.cargo/bin"
+# Trunk, checked against the SHA-256 published with the release.
+TRUNK_URL=https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz
+TRUNK_SHA256=26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f
+TRUNK_TGZ="$(mktemp)"
+curl -sSfL -o "$TRUNK_TGZ" "$TRUNK_URL"
+echo "$TRUNK_SHA256  $TRUNK_TGZ" | sha256sum -c --quiet -
+tar -xzf "$TRUNK_TGZ" -C "$HOME/.cargo/bin"
 cd web && trunk build --release

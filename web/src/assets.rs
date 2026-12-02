@@ -57,6 +57,13 @@ pub async fn opening_book() -> Result<(), String> {
     result
 }
 
+/// Starts loading the opening book without waiting for it (a review is likely next).
+pub fn prefetch_book() {
+    leptos::task::spawn_local(async {
+        let _ = opening_book().await;
+    });
+}
+
 /// Shows `children` once the opening book is loaded: a spinner until then, Retry on failure.
 #[component]
 pub fn WithBook(children: ChildrenFn) -> impl IntoView {

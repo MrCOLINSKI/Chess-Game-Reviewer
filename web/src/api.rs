@@ -1,16 +1,63 @@
 //! chess.com and Lichess fetches with an in-memory cache (avoids refetching on navigation).
 use crate::app::Site;
+use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use gloo_net::http::Request;
 use review_core::chesscom::{self, ApiGame, GameSummary, Month, Profile};
 use review_core::lichess;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
+/// Responses kept: a busy month's JSON can be megabytes, and WebAssembly memory never
+/// shrinks, so the oldest go once the cache holds this much.
+const CACHE_MAX_BYTES: usize = 24 << 20;
+/// A request with no answer by then is given up (a Lichess month streams ~20 games a second).
+const TIMEOUT_MS: u64 = 45_000;
+const TIMEOUT_LIST_MS: u64 = 120_000;
+
+/// Response bodies by URL, oldest first, with when they were fetched (ms) so changing
+/// data can expire. Shared, not copied.
+#[derive(Default)]
+struct Cache {
+    entries: HashMap<String, (Rc<str>, f64)>,
+    order: VecDeque<String>,
+    bytes: usize,
+}
+
+impl Cache {
+    fn get(&self, url: &str, fresh: impl Fn(f64) -> bool) -> Option<Rc<str>> {
+        self.entries
+            .get(url)
+            .filter(|(_, at)| fresh(*at))
+            .map(|(t, _)| t.clone())
+    }
+
+    fn insert(&mut self, url: &str, text: Rc<str>, at: f64) {
+        if let Some((old, _)) = self.entries.remove(url) {
+            self.bytes -= old.len();
+            self.order.retain(|u| u != url);
+        }
+        self.bytes += text.len();
+        self.entries.insert(url.to_string(), (text, at));
+        self.order.push_back(url.to_string());
+        // Keep at least the newest entry, however big.
+        while self.bytes > CACHE_MAX_BYTES && self.order.len() > 1 {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some((t, _)) = self.entries.remove(&oldest) {
+                self.bytes -= t.len();
+            }
+        }
+    }
+}
+
+type Pending = Shared<LocalBoxFuture<'static, Result<Rc<str>, FetchError>>>;
+
 thread_local! {
-    // Shared, not copied: a busy month's JSON can be megabytes.
-    // Value: (body, fetched-at ms) so changing data can expire.
-    static CACHE: RefCell<HashMap<String, (Rc<str>, f64)>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
+    /// Requests on their way, so two parts of a page asking for the same URL share one.
+    static PENDING: RefCell<HashMap<String, Pending>> = RefCell::new(HashMap::new());
 }
 
 /// An error to show the user; `retry` says whether trying again can help.
@@ -35,6 +82,7 @@ impl ApiError {
     }
 }
 
+#[derive(Clone)]
 enum FetchError {
     NotFound,
     Other(String),
@@ -49,44 +97,64 @@ enum Ttl {
 
 /// GET `url` from `site` (for messages), cached for `ttl`.
 async fn get_text(site: Site, url: &str, ttl: Ttl) -> Result<Rc<str>, FetchError> {
-    let name = site.name();
     let now = js_sys::Date::now();
     let fresh = |at: f64| match ttl {
         Ttl::Forever => true,
         Ttl::Minutes(m) => now - at < m * 60_000.0,
     };
-    if let Some(hit) = CACHE.with(|c| {
-        c.borrow()
-            .get(url)
-            .filter(|(_, at)| fresh(*at))
-            .map(|(t, _)| t.clone())
-    }) {
+    if let Some(hit) = CACHE.with(|c| c.borrow().get(url, fresh)) {
         return Ok(hit);
     }
-    let mut req = Request::get(url);
+    let pending = PENDING.with(|p| {
+        p.borrow_mut()
+            .entry(url.to_string())
+            .or_insert_with(|| fetch(site, url.to_string()).boxed_local().shared())
+            .clone()
+    });
+    let result = pending.await;
+    PENDING.with(|p| p.borrow_mut().remove(url));
+    result
+}
+
+async fn fetch(site: Site, url: String) -> Result<Rc<str>, FetchError> {
+    let name = site.name();
+    let unreachable = || {
+        FetchError::Other(format!(
+            "Couldn\u{2019}t reach {name}. Check your connection and try again."
+        ))
+    };
+    let list = site == Site::Lichess && url.contains("/api/games/user/");
+    let mut req = Request::get(&url);
     if site == Site::Lichess {
         // Game lists stream one JSON game a line; a single game is plain JSON
         // (without this it would come back as PGN).
-        let accept = if url.contains("/api/games/user/") {
-            "application/x-ndjson"
-        } else {
-            "application/json"
-        };
-        req = req.header("Accept", accept);
+        req = req.header(
+            "Accept",
+            if list {
+                "application/x-ndjson"
+            } else {
+                "application/json"
+            },
+        );
     }
-    let resp = req.send().await.map_err(|_| {
-        FetchError::Other(format!(
-            "Couldn't reach {name}. Check your connection and try again."
-        ))
-    })?;
+    // Give up on a request that hangs, so the page can offer Retry.
+    let abort = web_sys::AbortController::new().ok();
+    if let Some(a) = &abort {
+        req = req.abort_signal(Some(&a.signal()));
+        let a = a.clone();
+        leptos::prelude::set_timeout(
+            move || a.abort(),
+            std::time::Duration::from_millis(if list { TIMEOUT_LIST_MS } else { TIMEOUT_MS }),
+        );
+    }
+    let resp = req.send().await.map_err(|_| unreachable())?;
     match resp.status() {
         200 => {
-            let text: Rc<str> = resp
-                .text()
-                .await
-                .map_err(|e| FetchError::Other(e.to_string()))?
-                .into();
-            CACHE.with(|c| c.borrow_mut().insert(url.to_string(), (text.clone(), now)));
+            let text: Rc<str> = resp.text().await.map_err(|_| unreachable())?.into();
+            CACHE.with(|c| {
+                c.borrow_mut()
+                    .insert(&url, text.clone(), js_sys::Date::now())
+            });
             Ok(text)
         }
         404 | 410 => Err(FetchError::NotFound),
@@ -144,9 +212,11 @@ pub async fn archives(site: Site, user: &str) -> Result<Vec<Month>, ApiError> {
 
 pub async fn games(site: Site, month: &Month, user: &str) -> Result<Vec<GameSummary>, ApiError> {
     // Past months never change; the current one (and Lichess's latest games) gets
-    // new games, so keep it briefly.
+    // new games, so keep it briefly. Archives are by UTC month; near midnight on the
+    // 1st the local month can differ, so either counts as current.
     let now = js_sys::Date::new_0();
     let is_current = month.year == 0
+        || (month.year == now.get_utc_full_year() && month.month == now.get_utc_month() + 1)
         || (month.year == now.get_full_year() && month.month == now.get_month() + 1);
     let ttl = if is_current {
         Ttl::Minutes(2.0)
@@ -190,6 +260,10 @@ pub async fn profile(site: Site, user: &str) -> Option<Profile> {
 
 /// One Lichess game by id.
 pub async fn lichess_game(id: &str) -> Result<ApiGame, ApiError> {
+    // Ids come from the address bar: only a real game id goes into the request URL.
+    if id.len() != 8 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(ApiError::fatal("That Lichess game doesn\u{2019}t exist."));
+    }
     match get_text(Site::Lichess, &lichess::game_url(id), Ttl::Forever).await {
         Ok(t) => lichess::parse_game(t.lines().next().unwrap_or(""))
             .ok_or_else(|| ApiError::retryable("Unexpected response from Lichess.")),

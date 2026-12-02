@@ -249,7 +249,11 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
     let n = game.moves.len();
     let mut moves: Vec<Option<MoveReview>> = Vec::with_capacity(n);
     let mut prev_class: Option<Class> = None;
-    let rating = |key| game.header(key).and_then(|r| r.trim().parse::<u32>().ok()).filter(|&r| r > 0);
+    let rating = |key| {
+        game.header(key)
+            .and_then(|r| r.trim().parse::<u32>().ok())
+            .filter(|&r| r > 0)
+    };
     let (white_elo, black_elo) = (rating("WhiteElo"), rating("BlackElo"));
 
     #[allow(clippy::needless_range_loop)] // i indexes moves, positions and evals
@@ -266,7 +270,11 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         };
 
         // Classes use expected points scaled to the mover's rating (accuracy stays on the plain curve).
-        let elo = if color == Color::White { white_elo } else { black_elo };
+        let elo = if color == Color::White {
+            white_elo
+        } else {
+            black_elo
+        };
         let wp_before = eb.score.expected_pct_for(color, elo);
         let wp_after = ea.score.expected_pct_for(color, elo);
         let loss = (wp_before - wp_after).max(0.0);
@@ -404,7 +412,12 @@ mod tests {
     fn miss_vs_blunder() {
         let g = parse("[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]\n\n1. e4 Kd7 2. Kd2 *").unwrap();
         let run = |after: i32| {
-            let evals = vec![ev(0, "e2e4"), ev(0, "e8f7"), ev(600, "e1f2"), ev(after, "d7e6")];
+            let evals = vec![
+                ev(0, "e2e4"),
+                ev(0, "e8f7"),
+                ev(600, "e1f2"),
+                ev(after, "d7e6"),
+            ];
             review(&g, &evals).moves[2].as_ref().unwrap().class
         };
         // Lets the win go but stays about level: a miss.

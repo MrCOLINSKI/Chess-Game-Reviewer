@@ -42,7 +42,6 @@ pub fn current_hash() -> String {
     window().location().hash().unwrap_or_default()
 }
 
-/// Change the hash without adding a history entry (for correcting the URL).
 /// Remembers the page's scroll position in the current history entry.
 pub fn save_scroll() {
     let w = window();
@@ -88,6 +87,7 @@ pub fn restore_scroll(y: f64) {
     leptos::prelude::request_animation_frame(move || attempt(y, 10));
 }
 
+/// Change the hash without adding a history entry (for correcting the URL).
 pub fn replace_hash(h: &str) {
     let _ = window().location().replace(h);
 }

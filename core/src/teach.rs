@@ -259,7 +259,10 @@ mod tests {
         );
         let bg5 = lines()
             .iter()
-            .find(|l| l.moves.starts_with(&["d4", "d5", "c4", "e6", "Nc3", "Nf6", "Bg5"]))
+            .find(|l| {
+                l.moves
+                    .starts_with(&["d4", "d5", "c4", "e6", "Nc3", "Nf6", "Bg5"])
+            })
             .unwrap();
         let (ps, ms) = bg5.play();
         assert_eq!(
@@ -291,8 +294,8 @@ mod tests {
         assert_eq!(lines()[*i].name, "King's Gambit");
         assert_eq!(
             named_so_far(&["e4", "e5", "Nf3", "Nc6", "Bc4"])
-            .unwrap()
-            .name,
+                .unwrap()
+                .name,
             "Italian Game"
         );
     }

@@ -9,6 +9,13 @@ pub enum Score {
     Mate { white_wins: bool, moves: u32 },
 }
 
+/// Winning chances in percent for the side an eval of `cp` favours: the lichess curve,
+/// made steeper by `scale` (1.0 is the plain curve).
+fn win_curve(cp: i32, scale: f64) -> f64 {
+    let cp = cp.clamp(-1000, 1000) as f64;
+    50.0 + 50.0 * (2.0 / (1.0 + (-0.00368208 * scale * cp).exp()) - 1.0)
+}
+
 impl Score {
     /// Convert a side-to-move relative UCI score into White POV.
     pub fn from_uci(raw: RawScore, turn: Color) -> Score {
@@ -30,10 +37,7 @@ impl Score {
     /// Winning chances for White in percent (0..=100), lichess model.
     pub fn white_win_pct(self) -> f64 {
         match self {
-            Score::Cp(cp) => {
-                let cp = cp.clamp(-1000, 1000) as f64;
-                50.0 + 50.0 * (2.0 / (1.0 + (-0.00368208 * cp).exp()) - 1.0)
-            }
+            Score::Cp(cp) => win_curve(cp, 1.0),
             Score::Mate { white_wins, .. } => {
                 if white_wins {
                     100.0
@@ -50,9 +54,9 @@ impl Score {
     pub fn expected_pct_for(self, color: Color, rating: Option<u32>) -> f64 {
         let w = match self {
             Score::Cp(cp) => {
-                let scale = rating.map_or(1.0, |r| (0.6 + 0.4 * r as f64 / 1500.0).clamp(0.75, 1.35));
-                let cp = cp.clamp(-1000, 1000) as f64;
-                50.0 + 50.0 * (2.0 / (1.0 + (-0.00368208 * scale * cp).exp()) - 1.0)
+                let scale =
+                    rating.map_or(1.0, |r| (0.6 + 0.4 * r as f64 / 1500.0).clamp(0.75, 1.35));
+                win_curve(cp, scale)
             }
             Score::Mate { .. } => self.white_win_pct(),
         };

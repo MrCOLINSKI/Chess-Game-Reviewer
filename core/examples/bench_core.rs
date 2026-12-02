@@ -44,12 +44,22 @@ fn main() {
     let pgn = sans.join(" ");
     let g = parse(&pgn).unwrap();
     let evals: Vec<Option<PosEval>> = (0..g.positions.len())
-        .map(|i| Some(PosEval { score: Score::Cp(((i as i32 * 37) % 300) - 150), best: Some(g.moves.get(i).map(|m| m.uci.clone()).unwrap_or_default()), second: Some(Score::Cp(-200)) }))
+        .map(|i| {
+            Some(PosEval {
+                score: Score::Cp(((i as i32 * 37) % 300) - 150),
+                best: Some(g.moves.get(i).map(|m| m.uci.clone()).unwrap_or_default()),
+                second: Some(Score::Cp(-200)),
+            })
+        })
         .collect();
     let t = Instant::now();
     let reps = 200;
     for _ in 0..reps {
         std::hint::black_box(review(&g, &evals));
     }
-    println!("review() {} plies: {:?} each", g.moves.len(), t.elapsed() / reps);
+    println!(
+        "review() {} plies: {:?} each",
+        g.moves.len(),
+        t.elapsed() / reps
+    );
 }

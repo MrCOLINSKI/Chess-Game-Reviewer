@@ -202,7 +202,9 @@ pub struct Line {
 
 /// The SAN moves of a book column ("1. e4 c5 2. Nf3" or "Nf3 d6"), move numbers dropped.
 fn sans(column: &'static str) -> impl Iterator<Item = &'static str> {
-    column.split_ascii_whitespace().filter(|t| !t.ends_with('.'))
+    column
+        .split_ascii_whitespace()
+        .filter(|t| !t.ends_with('.'))
 }
 
 impl Line {
@@ -435,7 +437,9 @@ mod tests {
             .unwrap();
         assert_eq!(najdorf.family(), "Sicilian Defense");
         assert_eq!(najdorf.side(), Color::Black);
-        assert!(all.iter().any(|l| l.is_gambit() && l.side() == Color::White));
+        assert!(all
+            .iter()
+            .any(|l| l.is_gambit() && l.side() == Color::White));
     }
 
     /// The quick column split agrees with the PGN tokenizer on every line.
@@ -557,7 +561,11 @@ mod tests {
             hits.sort_by_key(|&i| (keys[i].rank(&qk), lines()[i].moves.len()));
             lines()[hits[0]].name
         };
-        assert!(top("Caro-Kann").starts_with("Caro-Kann Defense"), "{}", top("Caro-Kann"));
+        assert!(
+            top("Caro-Kann").starts_with("Caro-Kann Defense"),
+            "{}",
+            top("Caro-Kann")
+        );
         assert!(!top("London").contains("Accelerated"), "{}", top("London"));
         assert_eq!(top("kings gambit"), "King's Gambit");
         assert!(top("Sicilian").starts_with("Sicilian Defense"));

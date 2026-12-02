@@ -247,17 +247,23 @@ pub fn parse_game(json: &str) -> Option<ApiGame> {
 }
 
 /// A user's games as NDJSON (one game per line), as `parse_games` summaries; newest first.
+/// A game that can't be read is left out rather than losing the whole list; it's an error
+/// only when nothing can be read.
 pub fn parse_games(ndjson: &str, username: &str) -> Result<Vec<GameSummary>, String> {
-    let games = ndjson
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| {
-            serde_json::from_str::<LGame>(l)
-                .map(convert)
-                .map_err(|e| e.to_string())
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(crate::chesscom::summarize(games, username))
+    let mut games = Vec::new();
+    let mut first_error = None;
+    for line in ndjson.lines().filter(|l| !l.trim().is_empty()) {
+        match serde_json::from_str::<LGame>(line) {
+            Ok(g) => games.push(convert(g)),
+            Err(e) => {
+                first_error.get_or_insert_with(|| e.to_string());
+            }
+        }
+    }
+    match first_error {
+        Some(e) if games.is_empty() => Err(e),
+        _ => Ok(crate::chesscom::summarize(games, username)),
+    }
 }
 
 #[cfg(test)]
@@ -289,6 +295,11 @@ mod tests {
         assert_eq!(parse_game(&ai).unwrap().black.username, "Stockfish level 3");
         let zh = LINE.replace(r#""variant":"standard""#, r#""variant":"crazyhouse""#);
         assert!(!parse_games(&zh, "x").unwrap()[0].reviewable);
+        // One unreadable game doesn't lose the others; nothing readable is an error.
+        let mixed = format!("{LINE}\n{{\"id\":5}}\n");
+        assert_eq!(parse_games(&mixed, "x").unwrap().len(), 1);
+        assert!(parse_games("{\"id\":5}\n", "x").is_err());
+        assert!(parse_games("", "x").unwrap().is_empty());
     }
 
     #[test]

@@ -188,7 +188,6 @@ pub fn Puzzles() -> impl IntoView {
         util::store_set("puz_rating", &rating.get_untracked().to_string());
         util::store_set("puz_played", &played.get_untracked().to_string());
         util::store_set("puz_streak", &streak.get_untracked().to_string());
-        util::store_remove("puz_hist");
     };
 
     // Set up the current puzzle from its start (also used by Retry).
@@ -356,7 +355,8 @@ pub fn Puzzles() -> impl IntoView {
             let sel = selected.get();
             let tg = sel.map(|f| targets(pos, f)).unwrap_or_default();
             // First hint: ring the piece that moves (the second adds the arrow).
-            let hint_sq = (hint.get() > 0 && !r.at_end()).then(|| move_squares(&r.line[r.step].1).0);
+            let hint_sq =
+                (hint.get() > 0 && !r.at_end()).then(|| move_squares(&r.line[r.step].1).0);
             let arrow = (hint.get() == 2 && !r.at_end()).then(|| move_squares(&r.line[r.step].1));
             board_svg(&BoardState {
                 pos,

@@ -80,7 +80,6 @@ fn find_header<'a>(headers: &'a [(String, String)], key: &str) -> Option<&'a str
         .map(|(_, v)| v.as_str())
 }
 
-/// Split header section from movetext.
 /// Split the first game's headers from its movetext. A header line after the
 /// moves starts the next game, so only the first game of a multi-game paste is kept.
 fn parse_headers(pgn: &str) -> (Vec<(String, String)>, String) {
@@ -92,11 +91,14 @@ fn parse_headers(pgn: &str) -> (Vec<(String, String)>, String) {
         let t = line.trim();
         // A "[%clk ...]" line inside a wrapped {comment} is not a header.
         let is_header = !in_comment && t.starts_with('[') && t.ends_with(']');
-        for c in t.chars() {
-            match c {
-                '{' => in_comment = true,
-                '}' => in_comment = false,
-                _ => {}
+        // Braces in a header value ([Event "{x"]) don't start a comment.
+        if !is_header {
+            for c in t.chars() {
+                match c {
+                    '{' => in_comment = true,
+                    '}' => in_comment = false,
+                    _ => {}
+                }
             }
         }
         if is_header && !body.trim().is_empty() {
@@ -252,6 +254,24 @@ pub fn replay<S: AsRef<str>>(
         positions.push(next);
     }
     Ok((positions, moves))
+}
+
+/// Side to move before ply `ply` (0-based) of a game from the standard start.
+pub fn turn_at(ply: usize) -> shakmaty::Color {
+    if ply.is_multiple_of(2) {
+        shakmaty::Color::White
+    } else {
+        shakmaty::Color::Black
+    }
+}
+
+/// Move number before the move at `ply` (0-based): "3." for White, "3..." for Black.
+pub fn move_number(ply: usize) -> String {
+    format!(
+        "{}{}",
+        ply / 2 + 1,
+        if ply.is_multiple_of(2) { "." } else { "..." }
+    )
 }
 
 /// Squares to highlight for a move (king's destination square for castling).
@@ -424,6 +444,9 @@ mod tests {
         assert_eq!(parse(&lichess).unwrap().moves.len(), 2);
         let (h, _) = parse_headers("[Event \"a \\\"b\\\"\"]\n\n1. e4");
         assert_eq!(h[0].1, "a \"b\"");
+        // A brace in a header value doesn't hide the headers after it.
+        let g = parse("[Event \"Club {blitz\"]\n[White \"x\"]\n\n1. e4 *").unwrap();
+        assert_eq!(g.header("White"), Some("x"));
     }
 
     #[test]

@@ -7,7 +7,7 @@ use crate::review_view::{ICON_FIRST, ICON_FLIP, ICON_LAST, ICON_NEXT, ICON_PREV}
 use crate::sound;
 use leptos::prelude::*;
 use review_core::book::{lines, name_keys, Line};
-use review_core::pgn::move_squares;
+use review_core::pgn::{move_number as move_no, move_squares, turn_at};
 use review_core::puzzle::move_between;
 use shakmaty::{Chess, Color, Move, Position};
 use std::time::Duration;
@@ -155,15 +155,6 @@ pub fn mark_learned(i: usize) {
                 .join(","),
         );
     }
-}
-
-/// Move number before the move at `ply` (0-based): "3." for White, "3..." for Black.
-fn move_no(ply: usize) -> String {
-    format!(
-        "{}{}",
-        ply / 2 + 1,
-        if ply.is_multiple_of(2) { "." } else { "..." }
-    )
 }
 
 /// "1. e4 c5 2. Nf3" from SAN moves.
@@ -439,14 +430,6 @@ enum Mode {
 }
 
 use crate::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
-
-fn turn_at(ply: usize) -> Color {
-    if ply.is_multiple_of(2) {
-        Color::White
-    } else {
-        Color::Black
-    }
-}
 
 #[component]
 pub fn Opening(index: usize, practice: bool) -> impl IntoView {

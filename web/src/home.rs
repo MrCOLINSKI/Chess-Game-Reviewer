@@ -82,7 +82,11 @@ pub fn Home() -> impl IntoView {
                     autocapitalize="off"
                     spellcheck="false"
                     aria-label=move || format!("{} username", site.get().name())
-                    on:focus=move |_| crate::engine::sf_warmup()
+                    on:focus=move |_| {
+                        // A review is likely next: start the engine and the opening book.
+                        crate::engine::sf_warmup();
+                        crate::assets::prefetch_book();
+                    }
                     prop:value=move || name.get()
                     on:input=move |ev| name.set(event_target_value(&ev))
                 />
@@ -91,7 +95,7 @@ pub fn Home() -> impl IntoView {
             <p class="form-hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && !valid() }>
                 "Usernames only contain letters, numbers, _ and -. You can also paste a profile link, or a Lichess game link."
             </p>
-            <button class="link-btn" on:click=move |_| show_pgn.update(|v| *v = !*v)>
+            <button class="link-btn" on:click=move |_| { crate::assets::prefetch_book(); show_pgn.update(|v| *v = !*v) }>
                 {move || if show_pgn.get() { "Hide PGN box" } else { "Or paste a PGN instead" }}
             </button>
             <Show when=move || show_pgn.get()>

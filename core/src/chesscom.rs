@@ -73,11 +73,11 @@ impl Month {
         if self.year == 0 {
             return "Latest games".into();
         }
-        format!(
-            "{} {}",
-            MONTH_ABBR.get(self.month as usize - 1).unwrap_or(&"?"),
-            self.year
-        )
+        let abbr = (self.month as usize)
+            .checked_sub(1)
+            .and_then(|i| MONTH_ABBR.get(i))
+            .unwrap_or(&"?");
+        format!("{abbr} {}", self.year)
     }
 }
 
@@ -332,6 +332,18 @@ mod tests {
         assert_eq!(m.len(), 2);
         assert_eq!((m[0].year, m[0].month), (2024, 2));
         assert_eq!(m[0].label(), "Feb 2024");
+        let odd = |month| {
+            Month {
+                year: 2024,
+                month,
+                url: String::new(),
+            }
+            .label()
+        };
+        assert_eq!(
+            (odd(0), odd(13)),
+            ("? 2024".to_string(), "? 2024".to_string())
+        );
         assert!(parse_archives("{}").is_err());
     }
 

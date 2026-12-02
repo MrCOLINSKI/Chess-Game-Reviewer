@@ -247,6 +247,10 @@ async fn boot(s: &Slot) -> Result<(), String> {
 async fn search(i: u32, cmds: &[String], movetime_ms: u32) -> Result<Vec<String>, String> {
     let s = slot(i);
     let _turn = s.turn.lock().await;
+    // A search dropped midway takes the reply channel with it: start that engine afresh.
+    if s.running.borrow().as_ref().is_some_and(|r| r.rx.is_none()) {
+        drop(s.running.borrow_mut().take());
+    }
     boot(&s).await?;
     let (mut rx, worker) = {
         let mut r = s.running.borrow_mut();

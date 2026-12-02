@@ -17,7 +17,8 @@ mod util;
 
 fn main() {
     console_error_panic_hook::set_once();
-    // Searched usernames are no longer remembered; drop the old list.
+    // Keys earlier versions kept that nothing reads any more.
     util::store_remove("recent_users");
+    util::store_remove("puz_hist");
     leptos::mount::mount_to_body(app::App);
 }

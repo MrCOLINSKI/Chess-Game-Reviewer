@@ -194,7 +194,9 @@ impl Route {
                 )
             }
             Route::ReviewDue => "#/learn/review".into(),
-            Route::BookLesson(i, d) => format!("#/openings/{i}/learn{}", if *d { "/drill" } else { "" }),
+            Route::BookLesson(i, d) => {
+                format!("#/openings/{i}/learn{}", if *d { "/drill" } else { "" })
+            }
         }
     }
 }

@@ -8,7 +8,7 @@ use leptos::prelude::*;
 use review_core::course::{
     courses, format_memory, parse_memory, Chapter, Course, Memory, MAX_LEVEL,
 };
-use review_core::pgn::move_squares;
+use review_core::pgn::{move_number as move_label, move_squares};
 use review_core::puzzle::move_between;
 use shakmaty::fen::Fen;
 use shakmaty::{Chess, Color, EnPassantMode, Move, Position};
@@ -104,14 +104,6 @@ fn side_name(c: Color) -> &'static str {
     } else {
         "Black"
     }
-}
-
-fn move_label(ply: usize) -> String {
-    format!(
-        "{}{}",
-        ply / 2 + 1,
-        if ply.is_multiple_of(2) { "." } else { "..." }
-    )
 }
 
 /// Where the chapter ends, as a small board.
@@ -905,18 +897,21 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
             if p >= n {
                 return (
                     "That\u{2019}s the whole line".into(),
-                    format!("Now play it yourself as {}, one move at a time. Arrows show the way.", side_name(side)),
+                    format!(
+                        "Now play it yourself as {}, one move at a time. Arrows show the way.",
+                        side_name(side)
+                    ),
                     "good",
                 );
             }
             if verdict.get().is_some() {
-                return (
-                    "Not that one. Follow the arrow.".into(),
-                    note_for(p),
-                    "bad",
-                );
+                return ("Not that one. Follow the arrow.".into(), note_for(p), "bad");
             }
-            let who = if ch.turn(p) == side { "You play" } else { "They play" };
+            let who = if ch.turn(p) == side {
+                "You play"
+            } else {
+                "They play"
+            };
             let mut text = note_for(p);
             if ch.turn(p) == side && done_mine() == 0 {
                 text.push_str(" Make the move on the board.");
@@ -1006,7 +1001,6 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
             "",
         )
     };
-
 
     let next_target = move || -> Option<Route> {
         if reviewing {

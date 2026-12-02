@@ -38,11 +38,7 @@ impl Chapter {
             .count()
     }
     pub fn turn(&self, ply: usize) -> Color {
-        if ply.is_multiple_of(2) {
-            Color::White
-        } else {
-            Color::Black
-        }
+        crate::pgn::turn_at(ply)
     }
 }
 

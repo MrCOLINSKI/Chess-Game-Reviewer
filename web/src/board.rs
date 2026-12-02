@@ -100,7 +100,8 @@ pub fn PlayBoard(
     #[prop(into)] piece_at: Callback<u8, Option<String>>,
     #[prop(into)] on_square: Callback<u8>,
     /// The player's colour: only their pieces can be picked up.
-    #[prop(into)] side: Signal<Color>,
+    #[prop(into)]
+    side: Signal<Color>,
 ) -> impl IntoView {
     use leptos::ev::PointerEvent;
     use wasm_bindgen::JsCast;
@@ -116,7 +117,11 @@ pub fn PlayBoard(
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
     };
     let grabbable = move |sq: u8| {
-        let c = if side.get_untracked() == Color::White { 'w' } else { 'b' };
+        let c = if side.get_untracked() == Color::White {
+            'w'
+        } else {
+            'b'
+        };
         piece_at.run(sq).is_some_and(|id| id.starts_with(c))
     };
 
@@ -209,8 +214,10 @@ pub fn PlayBoard(
     };
 
     // Touch events follow the pointer events: cancelling the touch that grabbed a
-    // piece stops the page from scrolling under the drag. Needs a non-passive listener.
+    // piece stops the page from scrolling under the drag. Needs a non-passive listener,
+    // removed again (and its closure freed) when the board goes away.
     let node = NodeRef::<leptos::html::Div>::new();
+    let listener = StoredValue::new_local(None::<TouchGuard>);
     Effect::new(move |_| {
         let Some(el) = node.get() else { return };
         let f = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::TouchEvent)>::new(
@@ -222,14 +229,17 @@ pub fn PlayBoard(
         );
         let opts = web_sys::AddEventListenerOptions::new();
         opts.set_passive(false);
-        for name in ["touchstart", "touchmove"] {
+        for name in TouchGuard::EVENTS {
             let _ = el.add_event_listener_with_callback_and_add_event_listener_options(
                 name,
                 f.as_ref().unchecked_ref(),
                 &opts,
             );
         }
-        f.forget();
+        listener.set_value(Some(TouchGuard {
+            target: el.unchecked_into(),
+            f,
+        }));
     });
 
     view! {
@@ -246,6 +256,27 @@ pub fn PlayBoard(
                     inner_html=format!(r##"<use href="#{id}"/>"##)></svg>
             })}
         </div>
+    }
+}
+
+/// The board's touch listener: removed from its element when dropped.
+struct TouchGuard {
+    target: web_sys::EventTarget,
+    f: wasm_bindgen::closure::Closure<dyn Fn(web_sys::TouchEvent)>,
+}
+
+impl TouchGuard {
+    const EVENTS: [&'static str; 2] = ["touchstart", "touchmove"];
+}
+
+impl Drop for TouchGuard {
+    fn drop(&mut self) {
+        use wasm_bindgen::JsCast;
+        for name in Self::EVENTS {
+            let _ = self
+                .target
+                .remove_event_listener_with_callback(name, self.f.as_ref().unchecked_ref());
+        }
     }
 }
 
