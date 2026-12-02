@@ -23,7 +23,7 @@ async fn load() -> Result<Arc<Vec<Puzzle<'static>>>, String> {
     if let Some(all) = ALL.with(|a| a.borrow().clone()) {
         return Ok(all);
     }
-    let all = crate::assets::fetch_text(crate::assets::PUZZLES_URL)
+    let all = crate::assets::fetch_text(crate::assets::PUZZLES)
         .await
         // Kept for the life of the page: the puzzles borrow their text from it.
         .map(|text| parse_all(Box::leak(text.into_boxed_str())))

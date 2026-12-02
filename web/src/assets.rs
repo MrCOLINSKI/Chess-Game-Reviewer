@@ -7,15 +7,20 @@ use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use leptos::prelude::*;
 use std::cell::RefCell;
 
-const OPENINGS_URL: &str = concat!("openings.txt?v=", env!("OPENINGS_VERSION"));
-pub const PUZZLES_URL: &str = concat!("puzzles.txt?v=", env!("PUZZLES_VERSION"));
+/// (file, version): fetched as `file?v=version`.
+const OPENINGS: (&str, &str) = ("openings.txt", env!("OPENINGS_VERSION"));
+pub const PUZZLES: (&str, &str) = ("puzzles.txt", env!("PUZZLES_VERSION"));
 
 const BOOK_ERROR: &str =
     "Couldn\u{2019}t load the opening book. Check your connection and try again.";
 
-/// A file from this site as text; `None` on a network error or any status but 200.
-pub async fn fetch_text(url: &str) -> Option<String> {
-    let resp = gloo_net::http::Request::get(url).send().await.ok()?;
+/// A versioned file from this site as text; `None` on a network error or any status but 200.
+pub async fn fetch_text((file, version): (&str, &str)) -> Option<String> {
+    let resp = gloo_net::http::Request::get(file)
+        .query([("v", version)])
+        .send()
+        .await
+        .ok()?;
     if resp.status() != 200 {
         return None;
     }
@@ -39,7 +44,7 @@ pub async fn opening_book() -> Result<(), String> {
         b.borrow_mut()
             .get_or_insert_with(|| {
                 async {
-                    let text = fetch_text(OPENINGS_URL).await;
+                    let text = fetch_text(OPENINGS).await;
                     match text.map(review_core::book::set_data) {
                         Some(true) => Ok(()),
                         _ => Err(BOOK_ERROR.to_string()),
