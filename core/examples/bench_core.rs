@@ -62,4 +62,12 @@ fn main() {
         g.moves.len(),
         t.elapsed() / reps
     );
+    puzzles();
+}
+
+fn puzzles() {
+    let text = std::fs::read_to_string("web/assets/puzzles.txt").unwrap();
+    let t = Instant::now();
+    let all = review_core::puzzle::parse_all(&text);
+    println!("puzzles: {} parsed in {:?}", all.len(), t.elapsed());
 }

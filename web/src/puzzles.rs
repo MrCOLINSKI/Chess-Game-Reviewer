@@ -16,16 +16,17 @@ use std::time::Duration;
 const REPLY_MS: u64 = 450;
 
 thread_local! {
-    static ALL: RefCell<Option<Arc<Vec<Puzzle>>>> = const { RefCell::new(None) };
+    static ALL: RefCell<Option<Arc<Vec<Puzzle<'static>>>>> = const { RefCell::new(None) };
 }
 
-async fn load() -> Result<Arc<Vec<Puzzle>>, String> {
+async fn load() -> Result<Arc<Vec<Puzzle<'static>>>, String> {
     if let Some(all) = ALL.with(|a| a.borrow().clone()) {
         return Ok(all);
     }
     let all = crate::assets::fetch_text(crate::assets::PUZZLES_URL)
         .await
-        .map(|text| parse_all(&text))
+        // Kept for the life of the page: the puzzles borrow their text from it.
+        .map(|text| parse_all(Box::leak(text.into_boxed_str())))
         // An empty set (an error page served in its place) is a failed load too.
         .filter(|all| !all.is_empty())
         .ok_or("Couldn\u{2019}t load the puzzles. Check your connection and try again.")?;
@@ -50,7 +51,7 @@ enum Status {
 /// One puzzle being played: its full line and how far into it the board is.
 #[derive(Clone)]
 struct Run {
-    puzzle: Arc<Puzzle>,
+    puzzle: Arc<Puzzle<'static>>,
     start: Chess,
     line: Arc<Vec<(Chess, Move)>>,
     solver: Color,
@@ -61,7 +62,7 @@ struct Run {
 }
 
 impl Run {
-    fn new(p: &Puzzle) -> Option<Run> {
+    fn new(p: &Puzzle<'static>) -> Option<Run> {
         Some(Run {
             start: p.initial()?,
             line: Arc::new(p.line()?),
@@ -101,7 +102,7 @@ const START_RATING: i32 = 800;
 
 #[component]
 pub fn Puzzles() -> impl IntoView {
-    let all = RwSignal::new(None::<Result<Arc<Vec<Puzzle>>, String>>);
+    let all = RwSignal::new(None::<Result<Arc<Vec<Puzzle<'static>>>, String>>);
     let run = RwSignal::new(None::<Run>);
     let status = RwSignal::new(Status::Waiting);
     let selected = RwSignal::new(None::<u8>);
@@ -119,11 +120,11 @@ pub fn Puzzles() -> impl IntoView {
     let started = RwSignal::new(js_sys::Date::now());
     let now = RwSignal::new(js_sys::Date::now());
     // Last (puzzle, moves on board) drawn: a piece slides only on the first draw after a move.
-    let drawn = StoredValue::new((String::new(), usize::MAX));
+    let drawn = StoredValue::new(("", usize::MAX));
     // Timers from an earlier puzzle or attempt must not touch the current one.
     let token = RwSignal::new(0u32);
     // Recently seen puzzle ids, so they don't come back straight away.
-    let recent = StoredValue::new(Vec::<String>::new());
+    let recent = StoredValue::new(Vec::<&'static str>::new());
 
     let clock = set_interval_with_handle(
         move || {
@@ -226,7 +227,7 @@ pub fn Puzzles() -> impl IntoView {
         let r = rating.get_untracked();
         let seen = recent.get_value();
         let pick = [75, 150, 300, 600, 5000].iter().find_map(|&w| {
-            let pool: Vec<&Puzzle> = list
+            let pool: Vec<&Puzzle<'static>> = list
                 .iter()
                 .filter(|p| (p.rating as i32 - r).abs() <= w && !seen.contains(&p.id))
                 .collect();
@@ -235,7 +236,7 @@ pub fn Puzzles() -> impl IntoView {
         });
         let Some(pick) = pick else { return };
         recent.update_value(|v| {
-            v.push(pick.id.clone());
+            v.push(pick.id);
             if v.len() > 50 {
                 v.remove(0);
             }
@@ -349,7 +350,7 @@ pub fn Puzzles() -> impl IntoView {
             let Some(r) = r else { return String::new() };
             let (pos, last) = r.current();
             // Moves on the board, counting a move off the line as one more.
-            let key = (r.puzzle.id.clone(), r.step + usize::from(r.extra.is_some()));
+            let key = (r.puzzle.id, r.step + usize::from(r.extra.is_some()));
             let slide = drawn.with_value(|(id, n)| *id == key.0 && n.wrapping_add(1) == key.1);
             drawn.set_value(key);
             let sel = selected.get();
@@ -476,7 +477,7 @@ pub fn Puzzles() -> impl IntoView {
                 view! {
                     <div class="pz-meta">
                         <span>"Puzzle rated "<b>{p.rating}</b></span>
-                        <a href=format!("https://lichess.org/training/{}", p.id) target="_blank" rel="noopener">"Lichess #"{p.id.clone()}</a>
+                        <a href=format!("https://lichess.org/training/{}", p.id) target="_blank" rel="noopener">"Lichess #"{p.id}</a>
                     </div>
                     {done().then(|| view! { <div class="muted small">{p.themes.iter().map(|t| theme_label(t)).collect::<Vec<_>>().join(" · ")}</div> })}
                 }

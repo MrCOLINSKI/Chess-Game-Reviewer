@@ -6,37 +6,33 @@ use crate::review::uci_to_move;
 use shakmaty::fen::Fen;
 use shakmaty::{CastlingMode, Chess, Color, Move, Position};
 
+/// One puzzle, borrowing its text from the puzzle file.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Puzzle {
-    pub id: String,
-    pub fen: String,
-    pub moves: Vec<String>,
+pub struct Puzzle<'a> {
+    pub id: &'a str,
+    pub fen: &'a str,
+    pub moves: Vec<&'a str>,
     pub rating: u16,
-    pub themes: Vec<String>,
+    pub themes: Vec<&'a str>,
 }
 
-pub fn parse_all(text: &str) -> Vec<Puzzle> {
+pub fn parse_all(text: &str) -> Vec<Puzzle<'_>> {
     text.lines().filter_map(parse_line).collect()
 }
 
-fn parse_line(line: &str) -> Option<Puzzle> {
+fn parse_line(line: &str) -> Option<Puzzle<'_>> {
     let mut f = line.split('\t');
     let (id, fen, moves, rating) = (f.next()?, f.next()?, f.next()?, f.next()?);
     Some(Puzzle {
-        id: id.into(),
-        fen: fen.into(),
-        moves: moves.split(' ').map(String::from).collect(),
+        id,
+        fen,
+        moves: moves.split(' ').collect(),
         rating: rating.parse().ok()?,
-        themes: f
-            .next()
-            .unwrap_or("")
-            .split(' ')
-            .map(String::from)
-            .collect(),
+        themes: f.next().unwrap_or("").split(' ').collect(),
     })
 }
 
-impl Puzzle {
+impl Puzzle<'_> {
     /// Position before the opponent's first move.
     pub fn initial(&self) -> Option<Chess> {
         self.fen
@@ -98,8 +94,8 @@ pub fn move_between(pos: &Chess, from: u8, to: u8, expected: Option<&Move>) -> O
 }
 
 /// What to say before the solver moves, and the hint, from the puzzle's themes.
-pub fn coach(themes: &[String]) -> (String, &'static str) {
-    let has = |t: &str| themes.iter().any(|x| x == t);
+pub fn coach(themes: &[&str]) -> (String, &'static str) {
+    let has = |t: &str| themes.contains(&t);
     let mate_in = (1..=5).find(|n| has(&format!("mateIn{n}")));
     let prompt = match mate_in {
         Some(1) => "There\u{2019}s checkmate in one. Find it.".to_string(),
@@ -177,7 +173,7 @@ mod tests {
     fn plays_the_line() {
         let p = &parse_all(SAMPLE)[0];
         assert_eq!(p.rating, 633);
-        assert!(p.themes.iter().any(|t| t == "mateIn2"));
+        assert!(p.themes.contains(&"mateIn2"));
         assert_eq!(p.solver(), Some(Color::Black));
         let line = p.line().unwrap();
         assert_eq!(line.len(), 4);
@@ -192,7 +188,7 @@ mod tests {
 
     #[test]
     fn coaching_and_rating() {
-        let t = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let t = |s: &'static str| s.split(' ').collect::<Vec<_>>();
         assert!(coach(&t("endgame mate mateIn2 short")).0.contains("in 2"));
         assert!(coach(&t("fork middlegame")).1.contains("fork"));
         assert_eq!(coach(&t("middlegame")).0, "Find the best move.");
