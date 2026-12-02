@@ -193,9 +193,41 @@ pub fn preconnect(site: Site) {
     let _ = head.append_child(&link);
 }
 
-/// Starts fetching the month a player's list most likely opens on (chess.com: the current
-/// month; Lichess: the latest games) while the month list itself loads. The list's own
-/// request for it then joins this one instead of waiting for the month list first.
+/// chess.com players with the newest month their archive listed when last loaded
+/// ("name:2026-12,…", most recent last), so a return visit can fetch that month early.
+const NEWEST_KEY: &str = "cc_newest";
+const NEWEST_KEEP: usize = 30;
+
+fn newest_seen() -> Vec<(String, u32, u32)> {
+    crate::util::store_get(NEWEST_KEY)
+        .map(|s| {
+            s.split(',')
+                .filter_map(|e| {
+                    let (name, ym) = e.split_once(':')?;
+                    let (y, m) = ym.split_once('-')?;
+                    Some((name.to_string(), y.parse().ok()?, m.parse().ok()?))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn remember_newest(name: &str, year: u32, month: u32) {
+    let mut all = newest_seen();
+    all.retain(|(n, _, _)| n != name);
+    all.push((name.to_string(), year, month));
+    let keep = &all[all.len().saturating_sub(NEWEST_KEEP)..];
+    let text: Vec<String> = keep
+        .iter()
+        .map(|(n, y, m)| format!("{n}:{y}-{m}"))
+        .collect();
+    crate::util::store_set(NEWEST_KEY, &text.join(","));
+}
+
+/// Starts fetching the month a player's list most likely opens on while the month list
+/// itself loads; the list's own request for it then joins this one instead of waiting for
+/// the month list first. Lichess: the latest games (always there). chess.com: the current
+/// month, but only when the player's archive had it last time, since a wrong guess is a 404.
 pub fn prefetch_newest(site: Site, user: &str) {
     let name = chesscom::clean_username(user);
     if name.is_empty() {
@@ -204,7 +236,14 @@ pub fn prefetch_newest(site: Site, user: &str) {
     let url = match site {
         Site::ChessCom => {
             let now = js_sys::Date::new_0();
-            chesscom::month_url(&name, now.get_utc_full_year(), now.get_utc_month() + 1)
+            let (y, m) = (now.get_utc_full_year(), now.get_utc_month() + 1);
+            let known = newest_seen()
+                .iter()
+                .any(|(n, ny, nm)| *n == name && (*ny, *nm) == (y, m));
+            if !known {
+                return;
+            }
+            chesscom::month_url(&name, y, m)
         }
         Site::Lichess => lichess::latest(&name).url,
     };
@@ -248,6 +287,11 @@ pub async fn archives(site: Site, user: &str) -> Result<Vec<Month>, ApiError> {
     // New months appear over time; refresh the list now and then.
     match get_text(site, &chesscom::archives_url(&name), Ttl::Minutes(30.0)).await {
         Ok(t) => chesscom::parse_archives(&t)
+            .inspect(|months| {
+                if let Some(m) = months.first() {
+                    remember_newest(&name, m.year, m.month);
+                }
+            })
             .map_err(|_| ApiError::retryable("Unexpected response from chess.com.")),
         Err(FetchError::NotFound) => Err(ApiError::fatal(format!(
             "No chess.com player named \u{201c}{name}\u{201d}."
