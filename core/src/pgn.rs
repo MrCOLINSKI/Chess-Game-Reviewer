@@ -212,18 +212,20 @@ fn clean_token(tok: &str) -> Option<String> {
 }
 
 /// Play a list of SAN tokens from `start`, recording every position.
-pub fn replay(
+pub fn replay<S: AsRef<str>>(
     start: Chess,
     mode: CastlingMode,
-    tokens: &[String],
+    tokens: &[S],
 ) -> Result<(Vec<Chess>, Vec<PlayedMove>), PgnError> {
-    let mut positions = vec![start];
+    let mut positions = Vec::with_capacity(tokens.len() + 1);
+    positions.push(start);
     let mut moves = Vec::with_capacity(tokens.len());
     for (ply, tok) in tokens.iter().enumerate() {
+        let tok = tok.as_ref();
         let pos = positions.last().unwrap();
         let illegal = || PgnError::IllegalMove {
             ply,
-            san: tok.clone(),
+            san: tok.to_string(),
             label: format!(
                 "{}{}",
                 pos.fullmoves(),

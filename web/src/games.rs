@@ -117,7 +117,10 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
     // Get the engine and opening book ready while the user picks a game.
     engine::sf_warmup();
     spawn_local(async {
-        review_core::book::Book::get();
+        if crate::assets::opening_book().await.is_ok() {
+            // Build it now rather than when a review opens.
+            review_core::book::Book::get();
+        }
     });
 
     let user_hdr = user.clone();

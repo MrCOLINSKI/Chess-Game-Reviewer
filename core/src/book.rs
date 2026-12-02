@@ -1,57 +1,160 @@
 //! Opening book built from the lichess `chess-openings` dataset (CC0).
-use crate::pgn::{replay, san_tokens};
-use shakmaty::{zobrist::Zobrist64, CastlingMode, Chess, Color, EnPassantMode, Position};
+//!
+//! `data/openings.txt` has one opening per line, tab-separated: ECO code, name, the named
+//! moves ("1. e4 c5 2. Nf3"), then how the line usually goes on (master-game books, then
+//! Stockfish), as plain SAN. Native builds compile the file in. The web app leaves it out of
+//! its WebAssembly, where it would be a third of the download, and fetches it instead: it
+//! hands the text over with [`set_data`] before showing anything that needs the book.
+use crate::pgn::replay;
+use shakmaty::{san::San, zobrist::Zobrist64, CastlingMode, Chess, Color, EnPassantMode, Position};
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
 
-const DATA: &str = include_str!("../data/openings.tsv");
+static DATA: OnceLock<&'static str> = OnceLock::new();
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Opening {
-    pub eco: String,
-    pub name: String,
+/// Supplies the opening data: the text of `data/openings.txt`. Returns false, keeping
+/// nothing, when the text isn't the book (an HTML error page, say). The first copy stays.
+pub fn set_data(text: String) -> bool {
+    if !looks_like_book(&text) {
+        return false;
+    }
+    if DATA.get().is_none() {
+        // Kept for the life of the page: every line borrows its moves from it.
+        let _ = DATA.set(Box::leak(text.into_boxed_str()));
+    }
+    true
 }
 
+/// Whether the opening data is there (always, in native builds).
+pub fn is_loaded() -> bool {
+    data().is_some()
+}
+
+/// First line shaped like "A00<TAB>Name<TAB>moves".
+fn looks_like_book(text: &str) -> bool {
+    let Some(first) = text.lines().next() else {
+        return false;
+    };
+    let mut fields = first.split('\t');
+    let eco_ok = fields.next().is_some_and(|eco| {
+        let b = eco.as_bytes();
+        b.len() == 3 && b[0].is_ascii_uppercase() && b[1..].iter().all(u8::is_ascii_digit)
+    });
+    eco_ok && fields.next().is_some_and(|name| !name.is_empty()) && fields.next().is_some()
+}
+
+fn data() -> Option<&'static str> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Some(DATA.get_or_init(|| include_str!("../data/openings.txt")))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        DATA.get().copied()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opening {
+    pub eco: &'static str,
+    pub name: &'static str,
+}
+
+/// Zobrist keys are random already: use them as their own hash.
+#[derive(Default)]
+struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = self.0.rotate_left(8) ^ u64::from(b);
+        }
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = n;
+    }
+}
+
+type ByKey = BuildHasherDefault<KeyHasher>;
+
 pub struct Book {
-    known: HashSet<u64>,
-    named: HashMap<u64, Opening>,
+    known: HashSet<u64, ByKey>,
+    named: HashMap<u64, Opening, ByKey>,
 }
 
 fn key(pos: &Chess) -> u64 {
     pos.zobrist_hash::<Zobrist64>(EnPassantMode::Legal).0
 }
 
+/// The position after `san`, if it's a legal move in `pos`.
+fn play_san(pos: &Chess, san: &str) -> Option<Chess> {
+    let m = San::from_ascii(san.as_bytes()).ok()?.to_move(pos).ok()?;
+    let mut next = pos.clone();
+    next.play_unchecked(m);
+    Some(next)
+}
+
 impl Book {
-    fn build() -> Book {
-        let mut known = HashSet::new();
-        let mut named = HashMap::new();
-        for line in DATA.lines() {
-            let mut parts = line.split('\t');
-            let (Some(eco), Some(name), Some(pgn)) = (parts.next(), parts.next(), parts.next())
-            else {
-                continue;
-            };
-            let toks = san_tokens(pgn);
-            let Ok((positions, _)) = replay(Chess::default(), CastlingMode::Standard, &toks) else {
-                continue;
-            };
-            for p in &positions[1..] {
-                known.insert(key(p));
+    fn build(lines: &[Line]) -> Book {
+        // Lines share long beginnings (every Sicilian starts 1. e4 c5): visit them in move
+        // order and replay only the moves after the part shared with the line before.
+        let mut order: Vec<usize> = (0..lines.len()).collect();
+        order.sort_unstable_by(|&a, &b| lines[a].moves.cmp(&lines[b].moves));
+        let start = Chess::default();
+        let mut known = HashSet::with_capacity_and_hasher(16_384, ByKey::default());
+        let mut end_key: Vec<Option<u64>> = vec![None; lines.len()];
+        // The previous line's moves, with the position after each.
+        let mut path: Vec<(&str, Chess)> = Vec::new();
+        for &i in &order {
+            let moves = &lines[i].moves;
+            let shared = path
+                .iter()
+                .zip(moves)
+                .take_while(|((a, _), b)| a == *b)
+                .count();
+            path.truncate(shared);
+            let mut complete = true;
+            for &san in &moves[shared..] {
+                let pos = path.last().map_or(&start, |(_, p)| p);
+                let Some(next) = play_san(pos, san) else {
+                    complete = false;
+                    break;
+                };
+                known.insert(key(&next));
+                path.push((san, next));
             }
-            if let Some(last) = positions.last() {
-                // Shorter (more general) names win only if nothing set yet.
-                named.entry(key(last)).or_insert_with(|| Opening {
-                    eco: eco.to_string(),
-                    name: name.to_string(),
+            if complete {
+                end_key[i] = Some(key(path.last().map_or(&start, |(_, p)| p)));
+            }
+        }
+        // A position takes the name of the first line (in ECO order) that ends there.
+        let mut named = HashMap::with_capacity_and_hasher(lines.len(), ByKey::default());
+        for (l, k) in lines.iter().zip(&end_key) {
+            if let Some(k) = *k {
+                named.entry(k).or_insert(Opening {
+                    eco: l.eco,
+                    name: l.name,
                 });
             }
         }
         Book { known, named }
     }
 
+    /// The book, built on first use. Empty (and not kept) while the data isn't loaded.
     pub fn get() -> &'static Book {
         static BOOK: OnceLock<Book> = OnceLock::new();
-        BOOK.get_or_init(Book::build)
+        static EMPTY: OnceLock<Book> = OnceLock::new();
+        if !is_loaded() {
+            return EMPTY.get_or_init(|| Book {
+                known: HashSet::default(),
+                named: HashMap::default(),
+            });
+        }
+        BOOK.get_or_init(|| Book::build(lines()))
     }
 
     pub fn contains(&self, pos: &Chess) -> bool {
@@ -65,7 +168,7 @@ impl Book {
     /// For every position of a game, the opening reached so far: the deepest
     /// named book position up to that point (kept after the game leaves book).
     pub fn openings_along(&self, positions: &[Chess]) -> Vec<Option<Opening>> {
-        let mut cur: Option<&Opening> = None;
+        let mut cur: Option<Opening> = None;
         // Only games from the standard start can be in book.
         let mut in_book = positions.first() == Some(&Chess::default());
         positions
@@ -75,40 +178,53 @@ impl Book {
                 if i > 0 && in_book {
                     in_book = self.contains(p);
                     if in_book {
-                        cur = self.name(p).or(cur);
+                        cur = self.name(p).copied().or(cur);
                     }
                 }
-                cur.cloned()
+                cur
             })
             .collect()
     }
 }
 
-/// One named line of the book, for the openings trainer.
+/// One named line of the book, for the openings trainer. Borrows from the book's text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
-    pub eco: String,
-    pub name: String,
+    pub eco: &'static str,
+    pub name: &'static str,
     /// SAN moves from the start position.
-    pub moves: Vec<String>,
-    /// How the line usually goes on after its named moves, from master-game opening books
-    /// (each move checked with Stockfish).
-    pub book: Vec<String>,
-    /// Stockfish's moves after that, filling short lines out to ten moves.
-    pub engine: Vec<String>,
+    pub moves: Vec<&'static str>,
+    /// The usual continuation (space-separated SAN), split on demand by [`Line::book`].
+    book_text: &'static str,
+    /// Stockfish's moves after that (space-separated SAN), see [`Line::engine`].
+    engine_text: &'static str,
+}
+
+/// The SAN moves of a book column ("1. e4 c5 2. Nf3" or "Nf3 d6"), move numbers dropped.
+fn sans(column: &'static str) -> impl Iterator<Item = &'static str> {
+    column.split_ascii_whitespace().filter(|t| !t.ends_with('.'))
 }
 
 impl Line {
     /// "Sicilian Defense" for "Sicilian Defense: Najdorf Variation".
-    pub fn family(&self) -> &str {
-        self.name.split(':').next().unwrap_or(&self.name).trim()
+    pub fn family(&self) -> &'static str {
+        self.name.split(':').next().unwrap_or(self.name).trim()
     }
     /// The part after the family, if any.
-    pub fn variation(&self) -> Option<&str> {
+    pub fn variation(&self) -> Option<&'static str> {
         self.name.split_once(':').map(|(_, v)| v.trim())
     }
     pub fn is_gambit(&self) -> bool {
         self.name.contains("Gambit")
+    }
+    /// How the line usually goes on after its named moves, from master-game opening books
+    /// (each move checked with Stockfish).
+    pub fn book(&self) -> Vec<&'static str> {
+        sans(self.book_text).collect()
+    }
+    /// Stockfish's moves after the book continuation, filling short lines out.
+    pub fn engine(&self) -> Vec<&'static str> {
+        sans(self.engine_text).collect()
     }
     /// The side the line is named for, judged from the most specific part of the name:
     /// defences and counterattacks are Black's; an attack or gambit belongs to whoever
@@ -125,7 +241,7 @@ impl Line {
             .iter()
             .any(|w| s.contains(w))
         };
-        let last = self.name.rsplit([':', ',']).next().unwrap_or(&self.name);
+        let last = self.name.rsplit([':', ',']).next().unwrap_or(self.name);
         if black_word(last) {
             Color::Black
         } else if last.contains("Attack") || last.contains("Gambit") {
@@ -141,8 +257,13 @@ impl Line {
         }
     }
     /// The named moves, then the book continuation, then the engine's.
-    pub fn full_moves(&self) -> Vec<String> {
-        [&self.moves[..], &self.book, &self.engine].concat()
+    pub fn full_moves(&self) -> Vec<&'static str> {
+        self.moves
+            .iter()
+            .copied()
+            .chain(sans(self.book_text))
+            .chain(sans(self.engine_text))
+            .collect()
     }
     /// Start position plus the position after each move of `full_moves`, and the moves.
     pub fn play(&self) -> (Vec<Chess>, Vec<shakmaty::Move>) {
@@ -153,22 +274,28 @@ impl Line {
 }
 
 /// Every line of the book, in ECO order (the index is stable for a given dataset).
+/// Empty while the data isn't loaded.
 pub fn lines() -> &'static [Line] {
     static LINES: OnceLock<Vec<Line>> = OnceLock::new();
-    LINES.get_or_init(|| {
-        DATA.lines()
-            .filter_map(|l| {
-                let mut p = l.split('\t');
-                Some(Line {
-                    eco: p.next()?.into(),
-                    name: p.next()?.into(),
-                    moves: san_tokens(p.next()?),
-                    book: san_tokens(p.next().unwrap_or("")),
-                    engine: san_tokens(p.next().unwrap_or("")),
-                })
+    match data() {
+        Some(d) => LINES.get_or_init(|| parse_lines(d)),
+        None => &[],
+    }
+}
+
+fn parse_lines(data: &'static str) -> Vec<Line> {
+    data.lines()
+        .filter_map(|l| {
+            let mut p = l.split('\t');
+            Some(Line {
+                eco: p.next()?,
+                name: p.next()?,
+                moves: sans(p.next()?).collect(),
+                book_text: p.next().unwrap_or(""),
+                engine_text: p.next().unwrap_or(""),
             })
-            .collect()
-    })
+        })
+        .collect()
 }
 
 /// Opening name from a chess.com `ECOUrl` header, e.g.
@@ -213,13 +340,8 @@ pub fn search_key(s: &str) -> String {
         .replace("centre", "center")
 }
 
-/// Whether a search matches an opening name: every word appears (any order), or the
-/// whole search does with spaces ignored ("carokann").
-pub fn name_matches(name: &str, query: &str) -> bool {
-    key_matches(&search_key(name), &search_key(query))
-}
-
-/// `name_matches` on keys already folded with `search_key` (for searching many names).
+/// Whether a search matches a name, both folded with `search_key`: every word appears (any
+/// order), or the whole search does with spaces ignored ("carokann").
 pub fn key_matches(n: &str, q: &str) -> bool {
     if q.is_empty() {
         return true;
@@ -227,34 +349,82 @@ pub fn key_matches(n: &str, q: &str) -> bool {
     q.split(' ').all(|w| n.contains(w)) || n.replace(' ', "").contains(&q.replace(' ', ""))
 }
 
-/// How well a line's name answers a search (lower is better), so the opening someone
-/// named comes before lines that only mention it: the family itself, then families
-/// starting with the words, then variations starting with them, then any other match.
-pub fn search_rank(name: &str, q: &str) -> u8 {
-    let squash = |s: &str| s.replace(' ', "");
-    let starts = |k: &str| k.starts_with(q) || squash(k).starts_with(&squash(q));
-    let (fam, var) = match name.split_once(':') {
-        Some((f, v)) => (search_key(f), search_key(v)),
-        None => (search_key(name), String::new()),
-    };
-    if fam == q || squash(&fam) == squash(q) {
-        0
-    } else if starts(&fam) {
-        1
-    } else if key_matches(&fam, q) {
-        2
-    } else if starts(&var) {
-        3
-    } else {
-        4
+fn no_spaces(s: &str) -> impl Iterator<Item = char> + '_ {
+    s.chars().filter(|&c| c != ' ')
+}
+
+/// `k` starts with `q`, or does once spaces are ignored in both.
+fn starts_loosely(k: &str, q: &str) -> bool {
+    if k.starts_with(q) {
+        return true;
     }
+    let mut k = no_spaces(k);
+    no_spaces(q).all(|c| k.next() == Some(c))
+}
+
+/// A line's name folded for searching (see [`search_key`]): the whole name, plus its
+/// family and variation parts for ranking results.
+pub struct NameKey {
+    full: String,
+    family: String,
+    variation: String,
+}
+
+impl NameKey {
+    pub fn new(name: &str) -> NameKey {
+        let (family, variation) = name.split_once(':').unwrap_or((name, ""));
+        NameKey {
+            full: search_key(name),
+            family: search_key(family),
+            variation: search_key(variation),
+        }
+    }
+
+    /// Whether a search, folded with `search_key`, matches the name.
+    pub fn matches(&self, q: &str) -> bool {
+        key_matches(&self.full, q)
+    }
+
+    /// How well the name answers a folded search (lower is better), so the opening someone
+    /// named comes before lines that only mention it: the family itself, then families
+    /// starting with the words, then variations starting with them, then any other match.
+    pub fn rank(&self, q: &str) -> u8 {
+        let fam = self.family.as_str();
+        if fam == q || no_spaces(fam).eq(no_spaces(q)) {
+            0
+        } else if starts_loosely(fam, q) {
+            1
+        } else if key_matches(fam, q) {
+            2
+        } else if starts_loosely(&self.variation, q) {
+            3
+        } else {
+            4
+        }
+    }
+}
+
+/// Every line's [`NameKey`], in `lines()` order, worked out once.
+pub fn name_keys() -> &'static [NameKey] {
+    static KEYS: OnceLock<Vec<NameKey>> = OnceLock::new();
+    if !is_loaded() {
+        return &[];
+    }
+    KEYS.get_or_init(|| lines().iter().map(|l| NameKey::new(l.name)).collect())
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::pgn::{parse, san_tokens};
+
+    fn name_matches(name: &str, query: &str) -> bool {
+        NameKey::new(name).matches(&search_key(query))
+    }
+
     #[test]
     fn every_line_plays() {
-        let all = super::lines();
+        let all = lines();
         assert!(all.len() > 3000);
         for l in all {
             assert_eq!(l.play().1.len(), l.full_moves().len(), "{}", l.name);
@@ -264,14 +434,53 @@ mod tests {
             .find(|l| l.name == "Sicilian Defense: Najdorf Variation")
             .unwrap();
         assert_eq!(najdorf.family(), "Sicilian Defense");
-        assert_eq!(najdorf.side(), shakmaty::Color::Black);
-        assert!(all
-            .iter()
-            .any(|l| l.is_gambit() && l.side() == shakmaty::Color::White));
+        assert_eq!(najdorf.side(), Color::Black);
+        assert!(all.iter().any(|l| l.is_gambit() && l.side() == Color::White));
     }
 
-    use super::*;
-    use crate::pgn::parse;
+    /// The quick column split agrees with the PGN tokenizer on every line.
+    #[test]
+    fn columns_split_like_pgn() {
+        let raw: Vec<&str> = data().unwrap().lines().collect();
+        assert_eq!(raw.len(), lines().len());
+        for (text, l) in raw.iter().zip(lines()) {
+            let cols: Vec<&str> = text.split('\t').collect();
+            assert_eq!(l.moves, san_tokens(cols[2]), "{}", l.name);
+            assert_eq!(l.book(), san_tokens(cols[3]), "{}", l.name);
+            assert_eq!(l.engine(), san_tokens(cols[4]), "{}", l.name);
+        }
+    }
+
+    /// The shared-prefix build gives exactly what replaying every line from scratch does.
+    #[test]
+    fn build_matches_full_replay() {
+        let (mut known, mut named) = (HashSet::new(), HashMap::new());
+        for l in lines() {
+            let (positions, _) =
+                replay(Chess::default(), CastlingMode::Standard, &l.moves).unwrap();
+            for p in &positions[1..] {
+                known.insert(key(p));
+            }
+            named
+                .entry(key(positions.last().unwrap()))
+                .or_insert((l.eco, l.name));
+        }
+        let b = Book::get();
+        assert_eq!(b.known.len(), known.len());
+        assert!(known.iter().all(|k| b.known.contains(k)));
+        assert_eq!(b.named.len(), named.len());
+        for (k, (eco, name)) in named {
+            assert_eq!(b.named[&k], Opening { eco, name });
+        }
+    }
+
+    #[test]
+    fn rejects_other_text() {
+        assert!(!looks_like_book("<!doctype html><html>"));
+        assert!(!looks_like_book(""));
+        assert!(looks_like_book("A00\tAmar Opening\t1. Nh3\tNf6\td4"));
+        assert!(!set_data("<html>not the book</html>".into()));
+    }
 
     #[test]
     fn knows_main_lines() {
@@ -340,13 +549,13 @@ mod tests {
     #[test]
     fn search_puts_the_named_opening_first() {
         let top = |q: &str| {
-            let qk = super::search_key(q);
-            let mut hits: Vec<&super::Line> = super::lines()
-                .iter()
-                .filter(|l| super::key_matches(&super::search_key(&l.name), &qk))
+            let qk = search_key(q);
+            let keys = name_keys();
+            let mut hits: Vec<usize> = (0..lines().len())
+                .filter(|&i| keys[i].matches(&qk))
                 .collect();
-            hits.sort_by_key(|l| (super::search_rank(&l.name, &qk), l.moves.len()));
-            hits[0].name.clone()
+            hits.sort_by_key(|&i| (keys[i].rank(&qk), lines()[i].moves.len()));
+            lines()[hits[0]].name
         };
         assert!(top("Caro-Kann").starts_with("Caro-Kann Defense"), "{}", top("Caro-Kann"));
         assert!(!top("London").contains("Accelerated"), "{}", top("London"));
@@ -354,5 +563,25 @@ mod tests {
         assert!(top("Sicilian").starts_with("Sicilian Defense"));
         assert!(top("najdorf").contains("Najdorf"));
         assert!(top("smith morra").contains("Smith-Morra"));
+    }
+
+    /// The cheap ranking gives what squashing both strings would.
+    #[test]
+    fn loose_prefix_matches_squashed_strings() {
+        let squash = |s: &str| s.replace(' ', "");
+        for (k, q) in [
+            ("caro kann defense", "carokann"),
+            ("caro kann defense", "caro k"),
+            ("kings gambit", "king s"),
+            ("kings gambit", "queens"),
+            ("", "a"),
+            ("abc", ""),
+        ] {
+            assert_eq!(
+                starts_loosely(k, q),
+                k.starts_with(q) || squash(k).starts_with(&squash(q)),
+                "{k:?} {q:?}"
+            );
+        }
     }
 }

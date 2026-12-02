@@ -1,4 +1,4 @@
-//! Regenerates `web/assets/puzzles.tsv` from the Lichess puzzle database
+//! Regenerates `web/assets/puzzles.txt` from the Lichess puzzle database
 //! (https://database.lichess.org/lichess_db_puzzle.csv.zst, CC0).
 //!
 //! `cargo run -p tools --release --bin pick_puzzles -- lichess_db_puzzle.csv.zst`
@@ -90,7 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .flat_map(|(s, _)| s.drain(..))
         .collect();
     all.sort_by_key(|p| p.rating);
-    let mut out = BufWriter::new(File::create("web/assets/puzzles.tsv")?);
+    let mut out = BufWriter::new(File::create("web/assets/puzzles.txt")?);
     for p in &all {
         writeln!(
             out,

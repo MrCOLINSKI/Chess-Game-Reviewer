@@ -1,4 +1,5 @@
 //! Top-level app: hash routing, shared state and the page shell.
+use crate::assets::WithBook;
 use crate::board::SPRITE;
 use crate::util;
 use leptos::prelude::*;
@@ -329,14 +330,15 @@ pub fn App() -> impl IntoView {
             .into_any(),
         Route::Pgn => view! { <crate::review_view::PgnReview/> }.into_any(),
         Route::Puzzles => view! { <crate::puzzles::Puzzles/> }.into_any(),
-        Route::Openings => view! { <crate::openings::Openings/> }.into_any(),
-        Route::Opening(i, p) => view! { <crate::openings::Opening index=i practice=p/> }.into_any(),
+        // The openings pages need the opening book, which is fetched on first use.
+        Route::Openings => view! { <WithBook><crate::openings::Openings/></WithBook> }.into_any(),
+        Route::Opening(i, p) => view! { <WithBook><crate::openings::Opening index=i practice=p/></WithBook> }.into_any(),
         Route::Course(c) => view! { <crate::learn::CoursePage index=c/> }.into_any(),
         Route::Lesson(c, i, d) => {
             view! { <crate::learn::Lesson course=c chapter=i drill=d/> }.into_any()
         }
         Route::ReviewDue => view! { <crate::learn::Review/> }.into_any(),
-        Route::BookLesson(i, d) => view! { <crate::learn::BookLesson index=i drill=d/> }.into_any(),
+        Route::BookLesson(i, d) => view! { <WithBook><crate::learn::BookLesson index=i drill=d/></WithBook> }.into_any(),
     }
     };
 

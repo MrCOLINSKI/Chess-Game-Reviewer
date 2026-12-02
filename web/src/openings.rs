@@ -6,7 +6,7 @@ use crate::icons::Ico;
 use crate::review_view::{ICON_FIRST, ICON_FLIP, ICON_LAST, ICON_NEXT, ICON_PREV};
 use crate::sound;
 use leptos::prelude::*;
-use review_core::book::{lines, Line};
+use review_core::book::{lines, name_keys, Line};
 use review_core::pgn::move_squares;
 use review_core::puzzle::move_between;
 use shakmaty::{Chess, Color, Move, Position};
@@ -136,17 +136,6 @@ fn blurb(name: &str) -> Option<&'static str> {
 }
 
 /// Lines practised start to finish without a mistake (indices into `lines()`).
-/// Every line's name folded for search, computed once.
-fn name_keys() -> &'static [String] {
-    static KEYS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    KEYS.get_or_init(|| {
-        lines()
-            .iter()
-            .map(|l| review_core::book::search_key(&l.name))
-            .collect()
-    })
-}
-
 fn learned() -> std::collections::HashSet<usize> {
     crate::util::store_get("op_learned")
         .map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect())
@@ -178,32 +167,40 @@ fn move_no(ply: usize) -> String {
 }
 
 /// "1. e4 c5 2. Nf3" from SAN moves.
-fn numbered(moves: &[String]) -> String {
-    moves
-        .iter()
-        .enumerate()
-        .map(|(i, m)| {
-            if i % 2 == 0 {
-                format!("{}. {m}", i / 2 + 1)
-            } else {
-                m.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+fn numbered<S: AsRef<str>>(moves: &[S]) -> String {
+    let mut out = String::new();
+    for (i, m) in moves.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        if i % 2 == 0 {
+            out.push_str(&format!("{}. ", i / 2 + 1));
+        }
+        out.push_str(m.as_ref());
+    }
+    out
 }
 
-/// Index of every line, grouped by family, biggest families first.
-fn families() -> Vec<(&'static str, Vec<usize>)> {
-    let mut out: Vec<(&'static str, Vec<usize>)> = Vec::new();
-    for (i, l) in lines().iter().enumerate() {
-        match out.iter_mut().find(|(f, _)| *f == l.family()) {
-            Some((_, v)) => v.push(i),
-            None => out.push((l.family(), vec![i])),
-        }
+/// Index of every line, grouped by family, biggest families first. Worked out once.
+fn families() -> &'static [(&'static str, Vec<usize>)] {
+    static FAMILIES: std::sync::OnceLock<Vec<(&'static str, Vec<usize>)>> =
+        std::sync::OnceLock::new();
+    if lines().is_empty() {
+        return &[];
     }
-    out.sort_by_key(|(f, v)| (std::cmp::Reverse(v.len()), *f));
-    out
+    FAMILIES.get_or_init(|| {
+        let mut out: Vec<(&'static str, Vec<usize>)> = Vec::new();
+        let mut index: std::collections::HashMap<&'static str, usize> = Default::default();
+        for (i, l) in lines().iter().enumerate() {
+            let slot = *index.entry(l.family()).or_insert_with(|| {
+                out.push((l.family(), Vec::new()));
+                out.len() - 1
+            });
+            out[slot].1.push(i);
+        }
+        out.sort_by_key(|(f, v)| (std::cmp::Reverse(v.len()), *f));
+        out
+    })
 }
 
 /// Small static board showing where a line ends.
@@ -236,7 +233,7 @@ fn line_row(i: usize, done: bool) -> impl IntoView {
                 {l.variation().map(|v| format!(": {v}"))}
             </span>
             <span class="op-moves">{preview}</span>
-            <span class="op-eco">{l.eco.clone()}</span>
+            <span class="op-eco">{l.eco}</span>
         </button>
     }
 }
@@ -345,6 +342,8 @@ pub fn Openings() -> impl IntoView {
             .into_any());
         }
         let fam = family.get();
+        let keys = name_keys();
+        let by_moves = q.starts_with(|c: char| c.is_ascii_digit());
         let mut hits: Vec<usize> = lines()
             .iter()
             .enumerate()
@@ -352,18 +351,21 @@ pub fn Openings() -> impl IntoView {
             .filter(|(_, l)| !g || l.is_gambit())
             .filter(|(i, l)| {
                 q.is_empty()
-                    || review_core::book::key_matches(&name_keys()[*i], &qk)
-                    || l.eco.to_lowercase() == q
-                    || (q.starts_with(|c: char| c.is_ascii_digit())
-                        && numbered(&l.moves).to_lowercase().starts_with(&q))
+                    || keys[*i].matches(&qk)
+                    || l.eco.eq_ignore_ascii_case(&q)
+                    // Every move adds at least two characters, so the first q.len() moves
+                    // are enough to compare against.
+                    || (by_moves
+                        && numbered(&l.moves[..l.moves.len().min(q.len())])
+                            .to_lowercase()
+                            .starts_with(&q))
             })
             .map(|(i, _)| i)
             .collect();
         // The opening named first, then main lines before deep sidelines.
         hits.sort_by_key(|&i| {
-            let l = &lines()[i];
-            let r = if qk.is_empty() { 0 } else { review_core::book::search_rank(&l.name, &qk) };
-            (r, l.moves.len())
+            let r = if qk.is_empty() { 0 } else { keys[i].rank(&qk) };
+            (r, lines()[i].moves.len())
         });
         let limit = visible.get();
         let more = hits.len().saturating_sub(limit);
@@ -460,11 +462,11 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let positions = RwSignal::new(ps);
     let moves: RwSignal<Vec<Move>> = RwSignal::new(ms);
     let full = line.full_moves();
-    let sans = RwSignal::new(full.clone());
+    let sans = RwSignal::new(full.iter().map(|m| m.to_string()).collect::<Vec<String>>());
     // Practice and watching cover the named moves plus the main-line continuation.
     let n = full.len();
     let named = line.moves.len();
-    let from_engine = named + line.book.len();
+    let from_engine = named + line.book().len();
     let line_gambit = line.is_gambit();
     let len = move || moves.with(Vec::len);
     // Arriving from "Other moves here" starts at the move that was picked.
@@ -884,7 +886,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             return None;
         }
         let here: Vec<String> = sans.with(|s| s[..p].to_vec());
-        review_core::teach::named_so_far(&here).map(|l| l.name.clone())
+        review_core::teach::named_so_far(&here).map(|l| l.name)
     };
 
     let side_label = move || {
@@ -894,8 +896,8 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             "Black"
         }
     };
-    let Line { eco, name, .. } = line.clone();
-    let desc = blurb(&name);
+    let (eco, name) = (line.eco, line.name);
+    let desc = blurb(name);
     let elo_picker = move || {
         view! {
             <select class="select" aria-label="Stockfish strength" on:change=move |ev| {
@@ -1005,12 +1007,12 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                                 <div class="muted small">{if p == 0 { "First moves".to_string() } else { format!("Other moves here ({} in the book)", alts.len()) }}</div>
                                 <div class="op-alts">
                                     {alts.into_iter().take(10).map(|(san, idx, count)| {
-                                        let mine = this_next.as_deref() == Some(san.as_str());
+                                        let mine = this_next.as_deref() == Some(san);
                                         let l = &lines()[idx];
                                         let label = l.variation().unwrap_or(l.family()).to_string();
                                         let num = move_no(p);
                                         view! {
-                                            <button class="op-alt" class:mine=mine title=l.name.clone() on:click=move |_| {
+                                            <button class="op-alt" class:mine=mine title=l.name on:click=move |_| {
                                                 if mine { step(1); } else {
                                                     crate::util::session_set("op_ply", &(p + 1).to_string());
                                                     go(Route::Opening(idx, false));

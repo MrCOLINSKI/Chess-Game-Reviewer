@@ -126,7 +126,16 @@ pub fn SiteReview(site: Site, user: String, year: u32, month: u32, id: String) -
             let _ = state.try_set(None);
             let (user, id) = (user.clone(), id.clone());
             spawn_local(async move {
-                let res = load_game(site, &user, year, month, &id).await;
+                // The review grades book moves, so the opening book loads alongside the game.
+                let (game, book) = futures::join!(
+                    load_game(site, &user, year, month, &id),
+                    crate::assets::opening_book()
+                );
+                let res = match (game, book) {
+                    (Err(e), _) => Err(e),
+                    (Ok(_), Err(e)) => Err(api::ApiError::retryable(e)),
+                    (Ok(data), Ok(())) => Ok(data),
+                };
                 let _ = state.try_set(Some(res));
             });
         });
@@ -166,7 +175,8 @@ pub fn PgnReview() -> impl IntoView {
                 link: None,
                         game: Arc::new(game),
             };
-            view! { <ReviewScreen data=data back=Route::Home/> }.into_any()
+            // The review grades book moves: wait for the opening book.
+            view! { <crate::assets::WithBook><ReviewScreen data=data.clone() back=Route::Home/></crate::assets::WithBook> }.into_any()
         }
         _ => view! {
             <div class="empty"><div class="empty-ico" inner_html=crate::icons::piece("bp")></div><p>"No PGN loaded. Paste one on the home page."</p>

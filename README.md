@@ -37,6 +37,10 @@ Everything runs in the browser — no server:
   splitting the game's positions between them (much faster than the multi-threaded WASM build).
   Browsers without WebAssembly SIMD (iOS/iPadOS before 16.4) get Stockfish's plain-JavaScript build instead, with one engine and a lighter default depth; iPhones, iPads and low-memory devices run at most two engines with a smaller hash.
   The worker pool and UCI protocol are Rust too (`web/src/engine.rs`); the only JavaScript is Stockfish's own build and the wasm-bindgen loader.
+- **Data on demand:** the opening book (`core/data/openings.txt`, 3,865 lines) and the puzzle set
+  (`web/assets/puzzles.txt`) aren't compiled into the app; it fetches them the first time a page
+  needs them (`web/src/assets.rs`), with a hash of each file in the URL (`web/build.rs`) so browsers
+  keep them until they change. Native builds and tests compile the book in.
 
 ## Layout
 
@@ -65,7 +69,8 @@ Every push to `main` runs `.github/workflows/deploy.yml`: `build.sh` installs Ru
 builds into `web/dist`, and `wrangler pages deploy` uploads it to the `hindsight` Pages project.
 It needs the repo secret `CLOUDFLARE_API_TOKEN` (a token with *Account → Cloudflare Pages → Edit*).
 
-`web/_headers` (copied into `dist`) sets long cache lifetimes for the engine and assets.
+`web/_headers` (copied into `dist`) sets long cache lifetimes for the engine and assets, and
+security headers (no framing, no plugins); `web/_redirects` maps old file names.
 
 ## Tests
 

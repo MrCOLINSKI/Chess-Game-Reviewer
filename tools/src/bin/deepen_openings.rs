@@ -1,4 +1,4 @@
-//! Extends every line of `core/data/openings.tsv` past its named moves.
+//! Extends every line of `core/data/openings.txt` past its named moves.
 //!
 //! `cargo run -p tools --release --bin deepen_openings -- BOOK.bin [BOOK.bin…]`
 //! from the repo root, with `stockfish` on PATH (or `STOCKFISH=/path`).
@@ -22,7 +22,7 @@ const MIN_PLIES: usize = 40;
 const MAX_LOSS_CP: i32 = 60;
 const CHECK_NODES: u32 = 40_000;
 const FILL_DEPTH: u32 = 12;
-const DATA: &str = "core/data/openings.tsv";
+const DATA: &str = "core/data/openings.txt";
 
 /// A Polyglot book: position key -> (raw move, weight).
 struct Book(HashMap<u64, Vec<(u16, u16)>>);

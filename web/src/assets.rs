@@ -1,0 +1,81 @@
+//! Data files fetched when first needed instead of being compiled into the app: the opening
+//! book (reviews and the openings pages) and the puzzle set. Each URL carries a hash of its
+//! file (see `build.rs`), so browsers can keep them for good and still see a new version.
+use crate::api::ApiError;
+use crate::app::ErrorBox;
+use futures::future::{FutureExt, LocalBoxFuture, Shared};
+use leptos::prelude::*;
+use std::cell::RefCell;
+
+const OPENINGS_URL: &str = concat!("openings.txt?v=", env!("OPENINGS_VERSION"));
+pub const PUZZLES_URL: &str = concat!("puzzles.txt?v=", env!("PUZZLES_VERSION"));
+
+const BOOK_ERROR: &str =
+    "Couldn\u{2019}t load the opening book. Check your connection and try again.";
+
+/// A file from this site as text; `None` on a network error or any status but 200.
+pub async fn fetch_text(url: &str) -> Option<String> {
+    let resp = gloo_net::http::Request::get(url).send().await.ok()?;
+    if resp.status() != 200 {
+        return None;
+    }
+    resp.text().await.ok()
+}
+
+type Load = Shared<LocalBoxFuture<'static, Result<(), String>>>;
+
+thread_local! {
+    /// The opening book request, shared by everyone who needs it while it runs.
+    static BOOK: RefCell<Option<Load>> = const { RefCell::new(None) };
+}
+
+/// Loads the opening book into the core once; later calls return straight away. Callers at
+/// the same time share one request, and a failed load is tried again on the next call.
+pub async fn opening_book() -> Result<(), String> {
+    if review_core::book::is_loaded() {
+        return Ok(());
+    }
+    let load = BOOK.with(|b| {
+        b.borrow_mut()
+            .get_or_insert_with(|| {
+                async {
+                    let text = fetch_text(OPENINGS_URL).await;
+                    match text.map(review_core::book::set_data) {
+                        Some(true) => Ok(()),
+                        _ => Err(BOOK_ERROR.to_string()),
+                    }
+                }
+                .boxed_local()
+                .shared()
+            })
+            .clone()
+    });
+    let result = load.await;
+    if result.is_err() {
+        BOOK.with(|b| *b.borrow_mut() = None);
+    }
+    result
+}
+
+/// Shows `children` once the opening book is loaded: a spinner until then, Retry on failure.
+#[component]
+pub fn WithBook(children: ChildrenFn) -> impl IntoView {
+    let state = RwSignal::new(review_core::book::is_loaded().then_some(Ok::<(), String>(())));
+    let retry = RwSignal::new(0u32);
+    Effect::new(move |_| {
+        retry.track();
+        if review_core::book::is_loaded() {
+            return;
+        }
+        state.set(None);
+        leptos::task::spawn_local(async move {
+            let result = opening_book().await;
+            let _ = state.try_set(Some(result));
+        });
+    });
+    move || match state.get() {
+        None => view! { <div class="loading-page"><div class="spinner"></div></div> }.into_any(),
+        Some(Err(e)) => view! { <ErrorBox err=ApiError::retryable(e) retry=retry/> }.into_any(),
+        Some(Ok(())) => children().into_any(),
+    }
+}

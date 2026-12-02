@@ -1,5 +1,6 @@
 mod api;
 mod app;
+mod assets;
 mod board;
 mod engine;
 mod games;

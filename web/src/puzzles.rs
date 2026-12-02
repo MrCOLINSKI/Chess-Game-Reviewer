@@ -23,16 +23,13 @@ async fn load() -> Result<Arc<Vec<Puzzle>>, String> {
     if let Some(all) = ALL.with(|a| a.borrow().clone()) {
         return Ok(all);
     }
-    let fail =
-        |_| "Couldn\u{2019}t load the puzzles. Check your connection and try again.".to_string();
-    let text = gloo_net::http::Request::get("puzzles.tsv")
-        .send()
+    let all = crate::assets::fetch_text(crate::assets::PUZZLES_URL)
         .await
-        .map_err(fail)?
-        .text()
-        .await
-        .map_err(fail)?;
-    let all = Arc::new(parse_all(&text));
+        .map(|text| parse_all(&text))
+        // An empty set (an error page served in its place) is a failed load too.
+        .filter(|all| !all.is_empty())
+        .ok_or("Couldn\u{2019}t load the puzzles. Check your connection and try again.")?;
+    let all = Arc::new(all);
     ALL.with(|a| *a.borrow_mut() = Some(all.clone()));
     Ok(all)
 }

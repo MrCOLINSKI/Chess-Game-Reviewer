@@ -191,37 +191,44 @@ fn pressure(after: &Chess, at: Square, role: Role) -> Option<String> {
     })
 }
 
+/// Whether `moves` begins with `prefix`.
+fn starts_with<S: AsRef<str>>(moves: &[&str], prefix: &[S]) -> bool {
+    moves.len() >= prefix.len() && moves.iter().zip(prefix).all(|(m, p)| *m == p.as_ref())
+}
+
 /// Book moves from the position after `prefix`: each next move (SAN) with the
 /// index of its main line (the shortest that plays it) and how many lines use it.
-pub fn alternatives(prefix: &[String]) -> Vec<(String, usize, usize)> {
-    let mut out: Vec<(String, usize, usize)> = Vec::new();
-    for (i, l) in lines().iter().enumerate() {
-        let Some(next) = l.moves.get(prefix.len()) else {
+pub fn alternatives<S: AsRef<str>>(prefix: &[S]) -> Vec<(&'static str, usize, usize)> {
+    let all = lines();
+    let mut out: Vec<(&'static str, usize, usize)> = Vec::new();
+    for (i, l) in all.iter().enumerate() {
+        let Some(&next) = l.moves.get(prefix.len()) else {
             continue;
         };
-        if !l.moves.starts_with(prefix) {
+        if !starts_with(&l.moves, prefix) {
             continue;
         }
-        match out.iter_mut().find(|(m, _, _)| m == next) {
+        match out.iter_mut().find(|(m, _, _)| *m == next) {
             Some((_, best, n)) => {
                 *n += 1;
-                if l.moves.len() < lines()[*best].moves.len() {
+                if l.moves.len() < all[*best].moves.len() {
                     *best = i;
                 }
             }
-            None => out.push((next.clone(), i, 1)),
+            None => out.push((next, i, 1)),
         }
     }
-    out.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+    out.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(b.0)));
     out
 }
 
 /// The named line that best describes where `prefix` has got to (the longest named
 /// line that `prefix` starts with).
-pub fn named_so_far(prefix: &[String]) -> Option<&'static Line> {
+pub fn named_so_far<S: AsRef<str>>(prefix: &[S]) -> Option<&'static Line> {
     lines()
         .iter()
-        .filter(|l| !l.moves.is_empty() && prefix.starts_with(&l.moves))
+        .filter(|l| !l.moves.is_empty() && l.moves.len() <= prefix.len())
+        .filter(|l| l.moves.iter().zip(prefix).all(|(m, p)| *m == p.as_ref()))
         .max_by_key(|l| l.moves.len())
 }
 
@@ -250,25 +257,9 @@ mod tests {
             note_at("Ruy Lopez", 4),
             "Develops the bishop. Attacks the knight on c6."
         );
-        let pin = lines()
-            .iter()
-            .find(|l| l.moves.len() > 5 && l.moves[..6] == ["d4", "d5", "c4", "e6", "Nc3", "Nf6"])
-            .unwrap();
-        let (ps, ms) = pin.play();
-        let _ = (ps, ms);
         let bg5 = lines()
             .iter()
-            .find(|l| {
-                l.moves.starts_with(&[
-                    "d4".into(),
-                    "d5".into(),
-                    "c4".into(),
-                    "e6".into(),
-                    "Nc3".into(),
-                    "Nf6".into(),
-                    "Bg5".into(),
-                ])
-            })
+            .find(|l| l.moves.starts_with(&["d4", "d5", "c4", "e6", "Nc3", "Nf6", "Bg5"]))
             .unwrap();
         let (ps, ms) = bg5.play();
         assert_eq!(
@@ -292,20 +283,14 @@ mod tests {
 
     #[test]
     fn alternatives_after_e4_e5() {
-        let alts = alternatives(&["e4".into(), "e5".into()]);
-        assert!(alts.iter().any(|(m, _, _)| m == "Nf3"));
-        assert!(alts.iter().any(|(m, _, _)| m == "f4"));
+        let alts = alternatives(&["e4", "e5"]);
+        assert!(alts.iter().any(|(m, _, _)| *m == "Nf3"));
+        assert!(alts.iter().any(|(m, _, _)| *m == "f4"));
         assert_eq!(alts[0].0, "Nf3", "most-played first");
-        let (_, i, _) = alts.iter().find(|(m, _, _)| m == "f4").unwrap();
+        let (_, i, _) = alts.iter().find(|(m, _, _)| *m == "f4").unwrap();
         assert_eq!(lines()[*i].name, "King's Gambit");
         assert_eq!(
-            named_so_far(&[
-                "e4".into(),
-                "e5".into(),
-                "Nf3".into(),
-                "Nc6".into(),
-                "Bc4".into()
-            ])
+            named_so_far(&["e4", "e5", "Nf3", "Nc6", "Bc4"])
             .unwrap()
             .name,
             "Italian Game"

@@ -21,7 +21,7 @@ pub struct ApiError {
 }
 
 impl ApiError {
-    fn retryable(msg: impl Into<String>) -> Self {
+    pub(crate) fn retryable(msg: impl Into<String>) -> Self {
         ApiError {
             msg: msg.into(),
             retry: true,

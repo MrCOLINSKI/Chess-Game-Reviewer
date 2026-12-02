@@ -207,7 +207,7 @@ mod tests {
     fn bundled_puzzles_are_valid() {
         let text = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../web/assets/puzzles.tsv"
+            "/../web/assets/puzzles.txt"
         ))
         .unwrap();
         let all = parse_all(&text);
