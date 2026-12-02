@@ -49,7 +49,7 @@ Everything runs in the browser — no server:
 | `core/` | Pure Rust logic, unit-tested natively (`cargo test -p review-core`) |
 | `web/` | Leptos UI, Stockfish assets, `_headers`, `index.html` |
 | `tools/` | Offline Rust tools: `pick_puzzles` (puzzle set from the Lichess dump), `deepen_openings` (main-line continuations from Polyglot books + Stockfish), `serve` (local static server) |
-| `e2e/` | Playwright smoke test (mocked chess.com; fails on page errors) |
+| `e2e/` | Playwright tests on mocked chess.com/Lichess: `smoke.js` (search to finished review; fails on page errors), `data.js` (data files on demand, failures and recovery) |
 
 ## Build
 
@@ -78,6 +78,7 @@ security headers (no framing, no plugins); `web/_redirects` maps old file names.
 cargo test -p review-core
 cd web && trunk build && cd .. && cargo run -p tools --release --bin serve &
 node e2e/smoke.js http://127.0.0.1:8080/
+node e2e/data.js http://127.0.0.1:8080/     # data files, failures and Retry, request sharing (SLOW=1: timeouts)
 ```
 
 ## Credits / licences
