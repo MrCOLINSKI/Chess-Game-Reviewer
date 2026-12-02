@@ -343,19 +343,6 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         let game = game.clone();
         Memo::new(move |_| evals.with(|v| review(&game, v)))
     };
-    // The review of the move on the board: the board and comment redraw only when it changes,
-    // not on every engine update elsewhere in the game.
-    let cur_move = Memo::new(move |_| {
-        let p = ply.get();
-        (p > 0)
-            .then(|| rev.with(|r| r.moves[p - 1].clone()))
-            .flatten()
-    });
-    // The eval shown in the comment, for the position on the board.
-    let cur_label = Memo::new(move |_| {
-        let p = ply.get();
-        evals.with(|v| v.get(p).and_then(Option::as_ref).map(|e| e.score.label()))
-    });
     let progress =
         Memo::new(move |_| evals.with(|v| (v.iter().filter(|e| e.is_some()).count(), v.len())));
     let complete = Memo::new(move |_| {
@@ -421,7 +408,11 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         move || {
             let p = ply.get();
             let pos = &game.positions[p];
-            let mr = cur_move.get();
+            let mr = if p > 0 {
+                rev.with(|r| r.moves[p - 1].clone())
+            } else {
+                None
+            };
             let last = (p > 0).then(|| (game.moves[p - 1].from, game.moves[p - 1].to));
             let badge = mr.as_ref().map(|m| (game.moves[p - 1].to, m.class));
             let arrow = mr
@@ -481,10 +472,10 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             if p == 0 {
                 return view! { <div class="comment"><span class="c-text">"Start of the game. Step through with ← →, or tap any move."</span></div> }.into_any();
             }
-            match cur_move.get() {
+            match rev.with(|r| r.moves[p - 1].clone()) {
                 None => view! { <div class="comment"><span class="spinner sm"></span><span class="c-text">{format!("Analyzing {}…", game.moves[p - 1].san)}</span></div> }.into_any(),
                 Some(m) => {
-                    let eval = cur_label.get().unwrap_or_default();
+                    let eval = evals.with(|v| v[p].as_ref().map(|e| e.score.label())).unwrap_or_default();
                     view! {
                         <div class="comment" style=format!("--c:{}", class_color(m.class))>
                             <span class="c-ico" inner_html=class_icon(m.class)></span>
@@ -543,54 +534,49 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         rows
     };
 
-    // Accuracy shows once the review is complete; each count row redraws only when its own
-    // numbers change (not on every engine update).
     let summary = {
         let (white, black) = (data.white.clone(), data.black.clone());
-        let accs = Memo::new(move |_| {
-            complete
-                .get()
-                .then(|| rev.with(|r| (r.white.accuracy, r.black.accuracy)))
-        });
-        let acc = |a: Option<Option<f64>>| match a {
-            None => "…".to_string(),
-            Some(Some(a)) => format!("{a:.1}"),
-            Some(None) => "—".to_string(),
-        };
-        let side = move |cls: &'static str, dot: &'static str, p: &Player, white_side: bool| {
-            let rating = p.rating.map(|r| format!("({r})")).unwrap_or_default();
-            view! {
-                <div class=format!("acc {cls}")>
-                    <div class="acc-name"><span class=format!("dot {dot}")></span>{p.name.clone()}<span class="rt">{rating}</span></div>
-                    <div class="acc-num">{move || acc(accs.get().map(|(w, b)| if white_side { w } else { b }))}</div>
-                    <div class="muted small">"Accuracy"</div>
-                </div>
-            }
-        };
-        let rows = Class::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(i, c)| {
-                let counts = Memo::new(move |_| {
-                    let n = |s: &review_core::review::SideStats| s.counts.get(i).map_or(0, |c| c.1);
-                    rev.with(|r| (n(&r.white), n(&r.black)))
-                });
-                let color = class_color(c);
+        move || {
+            let r: Review = rev.get();
+            let done = complete.get();
+            let acc = |a: Option<f64>| match (done, a) {
+                (false, _) => "…".to_string(),
+                (true, Some(a)) => format!("{a:.1}"),
+                (true, None) => "—".to_string(),
+            };
+            let side = |cls: &'static str, dot: &'static str, p: &Player, a: Option<f64>| {
+                let rating = p.rating.map(|r| format!("({r})")).unwrap_or_default();
                 view! {
-                    <div class="crow" class:zero=move || { let (w, b) = counts.get(); w + b == 0 }>
-                        <span class="cnum" style=format!("color:{color}")>{move || counts.get().0}</span>
-                        <span class="cname"><span class="cico" inner_html=class_icon(c)></span>{c.name()}</span>
-                        <span class="cnum" style=format!("color:{color}")>{move || counts.get().1}</span>
+                    <div class=format!("acc {cls}")>
+                        <div class="acc-name"><span class=format!("dot {dot}")></span>{p.name.clone()}<span class="rt">{rating}</span></div>
+                        <div class="acc-num">{acc(a)}</div>
+                        <div class="muted small">"Accuracy"</div>
                     </div>
                 }
-            })
-            .collect_view();
-        view! {
-            <div class="acc-row">
-                {side("white-side", "white", &white, true)}
-                {side("black-side", "black", &black, false)}
-            </div>
-            <div class="counts">{rows}</div>
+            };
+            let rows = r
+                .white
+                .counts
+                .iter()
+                .zip(&r.black.counts)
+                .map(|(&(c, wc), &(_, bc))| {
+                    let color = class_color(c);
+                    view! {
+                        <div class="crow" class:zero=wc + bc == 0>
+                            <span class="cnum" style=format!("color:{color}")>{wc}</span>
+                            <span class="cname"><span class="cico" inner_html=class_icon(c)></span>{c.name()}</span>
+                            <span class="cnum" style=format!("color:{color}")>{bc}</span>
+                        </div>
+                    }
+                })
+                .collect_view();
+            view! {
+                <div class="acc-row">
+                    {side("white-side", "white", &white, r.white.accuracy)}
+                    {side("black-side", "black", &black, r.black.accuracy)}
+                </div>
+                <div class="counts">{rows}</div>
+            }
         }
     };
 
