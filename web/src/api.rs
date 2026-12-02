@@ -158,7 +158,8 @@ async fn fetch(site: Site, url: String) -> Result<Rc<str>, FetchError> {
             Ok(text)
         }
         404 | 410 => Err(FetchError::NotFound),
-        429 => Err(FetchError::Other(format!(
+        // chess.com also answers heavy use with 403 ("too heavy for this API").
+        s if s == 429 || (s == 403 && site == Site::ChessCom) => Err(FetchError::Other(format!(
             "{name} is rate-limiting requests. Wait a minute and retry."
         ))),
         s => Err(FetchError::Other(format!(
