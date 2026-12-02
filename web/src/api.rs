@@ -167,6 +167,51 @@ async fn fetch(site: Site, url: String) -> Result<Rc<str>, FetchError> {
     }
 }
 
+/// Opens the connection to a site's API ahead of the first request (someone is about to
+/// search), saving the connection setup on that request.
+pub fn preconnect(site: Site) {
+    let href = match site {
+        Site::ChessCom => "https://api.chess.com",
+        Site::Lichess => lichess::SITE,
+    };
+    let Some(doc) = crate::util::window().document() else {
+        return;
+    };
+    let selector = format!("link[rel=preconnect][href=\"{href}\"]");
+    if doc.query_selector(&selector).ok().flatten().is_some() {
+        return;
+    }
+    let (Ok(link), Ok(Some(head))) = (doc.create_element("link"), doc.query_selector("head"))
+    else {
+        return;
+    };
+    let _ = link.set_attribute("rel", "preconnect");
+    let _ = link.set_attribute("href", href);
+    // The API requests are CORS requests without credentials.
+    let _ = link.set_attribute("crossorigin", "anonymous");
+    let _ = head.append_child(&link);
+}
+
+/// Starts fetching the month a player's list most likely opens on (chess.com: the current
+/// month; Lichess: the latest games) while the month list itself loads. The list's own
+/// request for it then joins this one instead of waiting for the month list first.
+pub fn prefetch_newest(site: Site, user: &str) {
+    let name = chesscom::clean_username(user);
+    if name.is_empty() {
+        return;
+    }
+    let url = match site {
+        Site::ChessCom => {
+            let now = js_sys::Date::new_0();
+            chesscom::month_url(&name, now.get_utc_full_year(), now.get_utc_month() + 1)
+        }
+        Site::Lichess => lichess::latest(&name).url,
+    };
+    leptos::task::spawn_local(async move {
+        let _ = get_text(site, &url, Ttl::Minutes(2.0)).await;
+    });
+}
+
 /// The months a player has games in, newest first (Lichess: "Latest games" first).
 pub async fn archives(site: Site, user: &str) -> Result<Vec<Month>, ApiError> {
     let name = chesscom::clean_username(user);

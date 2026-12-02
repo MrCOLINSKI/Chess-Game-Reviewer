@@ -54,6 +54,9 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
             let user = user.clone();
             let _ = months.try_set(None);
             let _ = games.try_set(None);
+            if month.is_none() {
+                api::prefetch_newest(site, &user);
+            }
             spawn_local(async move {
                 let ms = api::archives(site, &user).await;
                 if let Ok(list) = &ms {

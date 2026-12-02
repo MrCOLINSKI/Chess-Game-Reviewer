@@ -10,6 +10,7 @@ pub fn Home() -> impl IntoView {
     let pick = move |s: Site| {
         site.set(s);
         s.remember();
+        crate::api::preconnect(s);
     };
     // A pasted link says which site it's from.
     Effect::new(move |_| {
@@ -83,9 +84,11 @@ pub fn Home() -> impl IntoView {
                     spellcheck="false"
                     aria-label=move || format!("{} username", site.get().name())
                     on:focus=move |_| {
-                        // A review is likely next: start the engine and the opening book.
+                        // A review is likely next: start the engine and the opening book,
+                        // and open the connection to the site's API.
                         crate::engine::sf_warmup();
                         crate::assets::prefetch_book();
+                        crate::api::preconnect(site.get_untracked());
                     }
                     prop:value=move || name.get()
                     on:input=move |ev| name.set(event_target_value(&ev))

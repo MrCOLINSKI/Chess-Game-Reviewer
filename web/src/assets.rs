@@ -71,10 +71,15 @@ pub fn WithBook(children: ChildrenFn) -> impl IntoView {
     let retry = RwSignal::new(0u32);
     Effect::new(move |_| {
         retry.track();
-        if review_core::book::is_loaded() {
+        // Already showing the page; setting the state again would rebuild it.
+        if matches!(state.get_untracked(), Some(Ok(()))) {
             return;
         }
-        state.set(None);
+        // Retrying after an error: back to the spinner.
+        if state.get_untracked().is_some() {
+            state.set(None);
+        }
+        // Also when the book arrived since this was created: this returns at once then.
         leptos::task::spawn_local(async move {
             let result = opening_book().await;
             let _ = state.try_set(Some(result));

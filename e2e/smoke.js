@@ -8,7 +8,13 @@ const shots = process.env.SHOT_DIR || ".";
   const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
-  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    // A month without games is a 404 from the chess.com API (the app reads it as "no games";
+    // the current month is fetched early on purpose). Missing site files still fail the test.
+    if (/api\.chess\.com/.test(m.location().url || "") && /status of 404/.test(m.text())) return;
+    errors.push("console: " + m.text());
+  });
   await mockChessCom(page);
   await page.goto(base);
   await page.fill(".search input", "TestUser");
