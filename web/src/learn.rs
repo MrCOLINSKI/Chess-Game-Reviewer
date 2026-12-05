@@ -406,9 +406,9 @@ fn finish(x: Ctx) {
 }
 
 /// Pause between moves when the walkthrough plays itself.
-const WATCH_MS: u64 = 2500;
+const WATCH_MS: u64 = 2000;
 
-/// Walkthrough autoplay: both sides' moves, one every 2.5 s (time to read each note) while
+/// Walkthrough autoplay: both sides' moves, one every 2 s while
 /// `auto` is on.
 fn auto_step(x: Ctx, auto: RwSignal<bool>) {
     let t = x.token.get_untracked();
