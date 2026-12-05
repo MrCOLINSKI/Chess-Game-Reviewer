@@ -10,3 +10,4 @@ review-core = { path = "../core" }
 shakmaty = "0.30"
 csv = "1"
 zstd = "0.13"
+serde_json = "1"
