@@ -12,7 +12,7 @@ use leptos::task::spawn_local;
 use review_core::book::Book;
 use review_core::chesscom::{clean_username, month_url, Month};
 use review_core::pgn::{self, Game};
-use review_core::review::{review, Class, PosEval, Review};
+use review_core::review::{estimate_rating, review, Class, PosEval, Review, Speed};
 use review_core::score::Score;
 use shakmaty::{Color, Position};
 use std::cell::RefCell;
@@ -59,6 +59,8 @@ pub struct ReviewData {
     pub user_color: Option<Color>,
     pub subtitle: String,
     pub link: Option<String>,
+    /// Game speed, for the rating estimate.
+    pub speed: Option<Speed>,
 }
 
 async fn load_game(
@@ -110,6 +112,7 @@ async fn load_game(
         subtitle: s.subtitle(&format_date(s.game.end_time)),
         // Only a web link becomes an "Open on" button.
         link: Some(s.game.url.clone()).filter(|u| u.starts_with("https://")),
+        speed: Speed::from_class(&s.game.time_class),
         game: Arc::new(game),
     })
 }
@@ -174,6 +177,7 @@ pub fn PgnReview() -> impl IntoView {
                 user_color: None,
                 subtitle: ["Event", "Date"].iter().filter_map(|k| game.known_header(k)).collect::<Vec<_>>().join(" · "),
                 link: None,
+                speed: game.header("TimeControl").and_then(Speed::from_time_control),
                         game: Arc::new(game),
             };
             // The review grades book moves: wait for the opening book.
@@ -536,6 +540,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
 
     let summary = {
         let (white, black) = (data.white.clone(), data.black.clone());
+        let speed = data.speed;
         move || {
             let r: Review = rev.get();
             let done = complete.get();
@@ -544,13 +549,21 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 (true, Some(a)) => format!("{a:.1}"),
                 (true, None) => "—".to_string(),
             };
-            let side = |cls: &'static str, dot: &'static str, p: &Player, a: Option<f64>| {
+            let side = |cls: &'static str,
+                        dot: &'static str,
+                        p: &Player,
+                        a: Option<f64>,
+                        color: Color| {
                 let rating = p.rating.map(|r| format!("({r})")).unwrap_or_default();
+                let est = done.then(|| estimate_rating(&r, color, speed)).flatten();
                 view! {
                     <div class=format!("acc {cls}")>
                         <div class="acc-name"><span class=format!("dot {dot}")></span>{p.name.clone()}<span class="rt">{rating}</span></div>
                         <div class="acc-num">{acc(a)}</div>
                         <div class="muted small">"Accuracy"</div>
+                        {est.map(|e| view! {
+                            <div class="muted small acc-est" title="Estimated by Stockfish from this game alone: how much winning chance each side gave away, and the game's speed. One game can be off by several hundred points.">{format!("\u{2248} {e} game rating")}</div>
+                        })}
                     </div>
                 }
             };
@@ -572,8 +585,8 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 .collect_view();
             view! {
                 <div class="acc-row">
-                    {side("white-side", "white", &white, r.white.accuracy)}
-                    {side("black-side", "black", &black, r.black.accuracy)}
+                    {side("white-side", "white", &white, r.white.accuracy, Color::White)}
+                    {side("black-side", "black", &black, r.black.accuracy, Color::Black)}
                 </div>
                 <div class="counts">{rows}</div>
             }

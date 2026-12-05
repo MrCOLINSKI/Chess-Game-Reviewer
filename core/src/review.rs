@@ -103,6 +103,8 @@ pub struct MoveReview {
     pub san: String,
     pub class: Class,
     pub accuracy: f64,
+    /// Winning chances given away (percentage points, plain curve).
+    pub loss: f64,
     /// From/to squares of the engine's preferred move, for the hint arrow.
     pub best_squares: Option<(u8, u8)>,
     pub comment: String,
@@ -360,6 +362,7 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             san: pm.san.clone(),
             class,
             accuracy,
+            loss: plain_loss,
             best_squares: best_move.map(|m| crate::pgn::move_squares(&m)),
             comment,
         }));
@@ -385,6 +388,76 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         white,
         black,
     }
+}
+
+/// Speed of a game, from its time control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speed {
+    Bullet,
+    Blitz,
+    Rapid,
+    /// Classical and daily games.
+    Slow,
+}
+
+impl Speed {
+    /// chess.com / Lichess `time_class` names.
+    pub fn from_class(c: &str) -> Option<Speed> {
+        Some(match c {
+            "bullet" | "ultraBullet" => Speed::Bullet,
+            "blitz" => Speed::Blitz,
+            "rapid" => Speed::Rapid,
+            "classical" | "daily" | "correspondence" => Speed::Slow,
+            _ => return None,
+        })
+    }
+    /// A PGN `TimeControl` header ("180+2", "600", "1/86400"), by estimated game length.
+    pub fn from_time_control(tc: &str) -> Option<Speed> {
+        if tc.starts_with("1/") {
+            return Some(Speed::Slow);
+        }
+        let mut it = tc.split('+');
+        let base: f64 = it.next()?.trim().parse().ok()?;
+        let inc: f64 = it.next().and_then(|i| i.trim().parse().ok()).unwrap_or(0.0);
+        let secs = base + 40.0 * inc;
+        Some(if secs < 180.0 {
+            Speed::Bullet
+        } else if secs < 480.0 {
+            Speed::Blitz
+        } else if secs < 1500.0 {
+            Speed::Rapid
+        } else {
+            Speed::Slow
+        })
+    }
+}
+
+/// A rough rating for one side's play in this game, from how much winning chance their
+/// moves and their opponent's gave away, and the game's speed. Fitted on 642 player-games
+/// from chess.com (`tools calibrate`); from a single game it is off by ~600 points on
+/// average and pulls towards the middle (strong players come out low, beginners high).
+/// None with fewer than eight graded moves a side.
+pub fn estimate_rating(r: &Review, color: Color, speed: Option<Speed>) -> Option<u32> {
+    let log_loss = |c: Color| {
+        let losses: Vec<f64> = r
+            .moves
+            .iter()
+            .flatten()
+            .filter(|m| m.color == c && !matches!(m.class, Class::Book | Class::Forced))
+            .map(|m| m.loss)
+            .collect();
+        (losses.len() >= 8).then(|| (1.0 + losses.iter().sum::<f64>() / losses.len() as f64).ln())
+    };
+    let (me, them) = (log_loss(color)?, log_loss(!color)?);
+    let speed_term = match speed {
+        Some(Speed::Bullet) => 1167.3,
+        Some(Speed::Blitz) => 436.3,
+        Some(Speed::Rapid) => -133.3,
+        Some(Speed::Slow) | None => 0.0,
+    };
+    let est =
+        3361.0 - 1173.8 * me + 160.2 * me * me - 724.8 * them + 76.1 * them * them + speed_term;
+    Some(est.clamp(100.0, 3200.0).round() as u32)
 }
 
 #[cfg(test)]
@@ -458,6 +531,44 @@ mod tests {
         assert_eq!(d.len(), 9);
         assert!(!d[0] && !d[6]);
         assert!(d[7] && d[8]);
+    }
+
+    #[test]
+    fn speeds_and_rating_estimate() {
+        assert_eq!(Speed::from_time_control("60"), Some(Speed::Bullet));
+        assert_eq!(Speed::from_time_control("180+2"), Some(Speed::Blitz));
+        assert_eq!(Speed::from_time_control("600"), Some(Speed::Rapid));
+        assert_eq!(Speed::from_time_control("1/86400"), Some(Speed::Slow));
+        assert_eq!(Speed::from_class("blitz"), Some(Speed::Blitz));
+        // Clean play is rated above sloppy play; too few moves gives no estimate.
+        let side = |loss: f64, color: Color| {
+            (0..10).map(move |i| {
+                Some(MoveReview {
+                    ply: i,
+                    color,
+                    san: String::new(),
+                    class: Class::Good,
+                    accuracy: 0.0,
+                    loss,
+                    best_squares: None,
+                    comment: String::new(),
+                })
+            })
+        };
+        let game = |mine: f64| Review {
+            moves: side(mine, Color::White)
+                .chain(side(4.0, Color::Black))
+                .collect(),
+            ..Review::default()
+        };
+        let good = estimate_rating(&game(1.0), Color::White, Some(Speed::Rapid)).unwrap();
+        let bad = estimate_rating(&game(12.0), Color::White, Some(Speed::Rapid)).unwrap();
+        assert!(good > bad + 500, "{good} {bad}");
+        let short = Review {
+            moves: side(1.0, Color::White).take(3).collect(),
+            ..Review::default()
+        };
+        assert_eq!(estimate_rating(&short, Color::White, None), None);
     }
 
     #[test]
