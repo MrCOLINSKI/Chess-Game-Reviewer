@@ -78,13 +78,15 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                     }
                     let _ = selected.try_set(pick.clone());
                     let _ = months.try_set(Some(ms.clone()));
-                    // chess.com can list the current month and then 404 it (read as no games);
-                    // unless a month was asked for, show the newest of the last 3 that has games.
-                    // (Lichess's first entry is the latest games: if that's empty, so is the rest.)
-                    let tries = if requested.is_some() || site == Site::Lichess {
+                    // chess.com can list the current month and then 404 it (read as no games):
+                    // the newest month falls back to the last month with games, up to a year back.
+                    // A month picked further down the list is shown as it is. (Lichess's first entry
+                    // is the latest games: if that's empty, so is the rest.)
+                    let newest = list.first() == pick.as_ref();
+                    let tries = if site == Site::Lichess || (requested.is_some() && !newest) {
                         1
                     } else {
-                        3
+                        12
                     };
                     let mut shown = None;
                     for m in list

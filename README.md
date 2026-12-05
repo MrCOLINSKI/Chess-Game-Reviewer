@@ -38,9 +38,11 @@ Everything runs in the browser — no server:
   Browsers without WebAssembly SIMD (iOS/iPadOS before 16.4) get Stockfish's plain-JavaScript build instead, with one engine and a lighter default depth; iPhones, iPads and low-memory devices run at most two engines with a smaller hash.
   The worker pool and UCI protocol are Rust too (`web/src/engine.rs`); the only JavaScript is Stockfish's own build and the wasm-bindgen loader.
 - **Data on demand:** the opening book (`core/data/openings.txt`, 3,865 lines) and the puzzle set
-  (`web/assets/puzzles.txt`) aren't compiled into the app; it fetches them the first time a page
-  needs them (`web/src/assets.rs`), with a hash of each file in the URL (`web/build.rs`) so browsers
-  keep them until they change. Native builds and tests compile the book in.
+  aren't compiled into the app; it fetches them the first time a page needs them
+  (`web/src/assets.rs`, retrying on a weak connection), with a hash of each file in the URL
+  (`web/build.rs`) so browsers keep them until they change. The puzzles are split into 20 rating
+  bands (`web/assets/puzzles/NN.txt`): only the bands near the player's rating are downloaded
+  (~85 KB instead of ~410 KB). Native builds and tests compile the book in.
 
 ## Layout
 

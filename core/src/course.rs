@@ -263,7 +263,7 @@ pub fn book_chapter(index: usize) -> Option<&'static Chapter> {
         "Each move comes with a short reason.".to_string()
     };
     let ch: &'static Chapter = Box::leak(Box::new(Chapter {
-        name: line.name.to_string(),
+        name: line.title(),
         intro,
         side: line.side(),
         steps,

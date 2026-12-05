@@ -1,4 +1,5 @@
 //! Tactics trainer over the bundled Lichess puzzles (CC0): tap a piece, tap where it goes.
+use crate::assets::PUZZLE_BANDS;
 use crate::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
 use crate::icons::Ico;
 use crate::sound;
@@ -15,24 +16,84 @@ use std::time::Duration;
 /// Pause before the opponent's reply, so the solver sees their own move land.
 const REPLY_MS: u64 = 450;
 
-thread_local! {
-    static ALL: RefCell<Option<Arc<Vec<Puzzle<'static>>>>> = const { RefCell::new(None) };
+/// Puzzles are loaded this far either side of the player's rating.
+const WINDOW: i32 = 250;
+
+/// Bands loaded so far (or on their way), and their puzzles together.
+struct Loaded {
+    bands: Vec<bool>,
+    all: Arc<Vec<Puzzle<'static>>>,
 }
 
-async fn load() -> Result<Arc<Vec<Puzzle<'static>>>, String> {
-    if let Some(all) = ALL.with(|a| a.borrow().clone()) {
-        return Ok(all);
+thread_local! {
+    static LOADED: RefCell<Loaded> = RefCell::new(Loaded {
+        bands: vec![false; PUZZLE_BANDS.len()],
+        all: Arc::new(Vec::new()),
+    });
+}
+
+/// Bands with puzzles within `WINDOW` of `rating`, or else the nearest one.
+fn bands_for(rating: i32) -> Vec<usize> {
+    let gap = |&(_, _, lo, hi): &(&str, &str, u16, u16)| {
+        (lo as i32 - rating).max(rating - hi as i32).max(0)
+    };
+    let near: Vec<usize> = (0..PUZZLE_BANDS.len())
+        .filter(|&i| gap(&PUZZLE_BANDS[i]) <= WINDOW)
+        .collect();
+    if !near.is_empty() {
+        return near;
     }
-    let all = crate::assets::fetch_text(crate::assets::PUZZLES)
-        .await
-        // Kept for the life of the page: the puzzles borrow their text from it.
-        .map(|text| parse_all(Box::leak(text.into_boxed_str())))
-        // An empty set (an error page served in its place) is a failed load too.
-        .filter(|all| !all.is_empty())
-        .ok_or("Couldn\u{2019}t load the puzzles. Check your connection and try again.")?;
-    let all = Arc::new(all);
-    ALL.with(|a| *a.borrow_mut() = Some(all.clone()));
-    Ok(all)
+    (0..PUZZLE_BANDS.len())
+        .min_by_key(|&i| gap(&PUZZLE_BANDS[i]))
+        .into_iter()
+        .collect()
+}
+
+/// Whether the bands around `rating` still have to be fetched.
+fn missing(rating: i32) -> bool {
+    LOADED.with(|l| bands_for(rating).iter().any(|&i| !l.borrow().bands[i]))
+}
+
+/// Fetches the bands around `rating` not loaded yet (a few small files instead of the
+/// whole set, so a weak connection gets going quickly) and returns every puzzle loaded.
+async fn load(rating: i32) -> Result<Arc<Vec<Puzzle<'static>>>, String> {
+    let need: Vec<usize> = LOADED.with(|l| {
+        let mut l = l.borrow_mut();
+        let need: Vec<usize> = bands_for(rating)
+            .into_iter()
+            .filter(|&i| !l.bands[i])
+            .collect();
+        for &i in &need {
+            l.bands[i] = true;
+        }
+        need
+    });
+    let texts = futures::future::join_all(
+        need.iter()
+            .map(|&i| crate::assets::fetch_text((PUZZLE_BANDS[i].0, PUZZLE_BANDS[i].1))),
+    )
+    .await;
+    LOADED.with(|l| {
+        let mut l = l.borrow_mut();
+        let mut all: Vec<Puzzle<'static>> = l.all.as_ref().clone();
+        for (&i, text) in need.iter().zip(texts) {
+            // Kept for the life of the page: the puzzles borrow their text from it.
+            let got = text
+                .map(|t| parse_all(Box::leak(t.into_boxed_str())))
+                .unwrap_or_default();
+            // A failed band (or an error page in its place) is tried again next time.
+            if got.is_empty() {
+                l.bands[i] = false;
+            }
+            all.extend(got);
+        }
+        l.all = Arc::new(all);
+        if l.all.is_empty() {
+            Err("Couldn\u{2019}t load the puzzles. Check your connection and try again.".into())
+        } else {
+            Ok(l.all.clone())
+        }
+    })
 }
 
 /// Where the solver is in the current puzzle.
@@ -146,7 +207,7 @@ pub fn Puzzles() -> impl IntoView {
     let reload = move || {
         all.set(None);
         spawn_local(async move {
-            let r = load().await;
+            let r = load(rating.get_untracked()).await;
             let _ = all.try_set(Some(r));
         });
     };
@@ -245,10 +306,21 @@ pub fn Puzzles() -> impl IntoView {
         rated.set(true);
         delta.set(None);
         begin();
+        // The rating has moved towards puzzles not loaded yet: fetch them for next time.
+        if missing(r) {
+            spawn_local(async move {
+                if let Ok(more) = load(r).await {
+                    let _ = all.try_set(Some(Ok(more)));
+                }
+            });
+        }
     };
 
+    // The first puzzle, once some are loaded (more arriving later doesn't skip it).
+    let first_shown = StoredValue::new(false);
     Effect::new(move |_| {
-        if matches!(all.get(), Some(Ok(_))) {
+        if matches!(all.get(), Some(Ok(_))) && !first_shown.get_value() {
+            first_shown.set_value(true);
             next();
         }
     });

@@ -198,6 +198,9 @@ pub struct Line {
     book_text: &'static str,
     /// Stockfish's moves after that (space-separated SAN), see [`Line::engine`].
     engine_text: &'static str,
+    /// For a name several lines share ("Caro-Kann Defense" is seven): the moves that tell
+    /// this one apart, e.g. "2. Nc3 d5". None for a unique name and for the group's root.
+    pub detail: Option<String>,
 }
 
 /// The SAN moves of a book column ("1. e4 c5 2. Nf3" or "Nf3 d6"), move numbers dropped.
@@ -208,6 +211,14 @@ fn sans(column: &'static str) -> impl Iterator<Item = &'static str> {
 }
 
 impl Line {
+    /// The name, with the telling moves when other lines share it:
+    /// "Caro-Kann Defense (2. Nc3 d5)".
+    pub fn title(&self) -> String {
+        match &self.detail {
+            Some(d) => format!("{} ({d})", self.name),
+            None => self.name.to_string(),
+        }
+    }
     /// "Sicilian Defense" for "Sicilian Defense: Najdorf Variation".
     pub fn family(&self) -> &'static str {
         self.name.split(':').next().unwrap_or(self.name).trim()
@@ -286,7 +297,8 @@ pub fn lines() -> &'static [Line] {
 }
 
 fn parse_lines(data: &'static str) -> Vec<Line> {
-    data.lines()
+    let mut lines: Vec<Line> = data
+        .lines()
         .filter_map(|l| {
             let mut p = l.split('\t');
             Some(Line {
@@ -295,7 +307,69 @@ fn parse_lines(data: &'static str) -> Vec<Line> {
                 moves: sans(p.next()?).collect(),
                 book_text: p.next().unwrap_or(""),
                 engine_text: p.next().unwrap_or(""),
+                detail: None,
             })
+        })
+        .collect();
+    let mut groups: HashMap<&'static str, Vec<usize>> = HashMap::new();
+    for (i, l) in lines.iter().enumerate() {
+        groups.entry(l.name).or_default().push(i);
+    }
+    for idx in groups.values().filter(|g| g.len() > 1) {
+        let details = telling_moves(&idx.iter().map(|&i| &lines[i].moves[..]).collect::<Vec<_>>());
+        for (&i, d) in idx.iter().zip(details) {
+            lines[i].detail = d;
+        }
+    }
+    lines
+}
+
+/// For move lists sharing one name: the moves that tell each apart. After the moves they all
+/// share, the fewest last moves (at least four, or all of the rest) no other list ends with;
+/// "…" marks moves left out. None for the list that is just the shared moves.
+fn telling_moves(group: &[&[&'static str]]) -> Vec<Option<String>> {
+    let shared = (0..)
+        .take_while(|&k| {
+            group.iter().all(|m| m.len() > k) && group.iter().all(|m| m[k] == group[0][k])
+        })
+        .count();
+    group
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let rest = m.len() - shared;
+            if rest == 0 {
+                return None;
+            }
+            let ends_alike = |k: usize| {
+                group
+                    .iter()
+                    .enumerate()
+                    .any(|(j, o)| j != i && o.len() >= k && o[o.len() - k..] == m[m.len() - k..])
+            };
+            let mut k = rest.min(4);
+            while k < rest && ends_alike(k) {
+                k += 1;
+            }
+            let start = m.len() - k;
+            let mut out = if k < rest {
+                "\u{2026} ".to_string()
+            } else {
+                String::new()
+            };
+            for (n, san) in m[start..].iter().enumerate() {
+                let ply = start + n;
+                if n > 0 {
+                    out.push(' ');
+                }
+                if ply % 2 == 0 {
+                    out.push_str(&format!("{}. ", ply / 2 + 1));
+                } else if n == 0 {
+                    out.push_str(&format!("{}... ", ply / 2 + 1));
+                }
+                out.push_str(san);
+            }
+            Some(out)
         })
         .collect()
 }
@@ -476,6 +550,29 @@ mod tests {
         for (k, (eco, name)) in named {
             assert_eq!(b.named[&k], Opening { eco, name });
         }
+    }
+
+    /// Every line can be told apart by its title.
+    #[test]
+    fn titles_are_unique() {
+        let mut seen = HashSet::new();
+        for l in lines() {
+            assert!(seen.insert(l.title()), "{}", l.title());
+        }
+        let caro: Vec<String> = lines()
+            .iter()
+            .filter(|l| l.name == "Caro-Kann Defense")
+            .map(Line::title)
+            .collect();
+        assert!(caro.contains(&"Caro-Kann Defense".to_string()));
+        assert!(
+            caro.contains(&"Caro-Kann Defense (2. Nc3 d5)".to_string()),
+            "{caro:?}"
+        );
+        assert!(lines()
+            .iter()
+            .filter_map(|l| l.detail.as_ref())
+            .all(|d| d.len() < 80));
     }
 
     #[test]

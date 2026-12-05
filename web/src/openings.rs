@@ -222,6 +222,7 @@ fn line_row(i: usize, done: bool) -> impl IntoView {
                 {done.then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}
                 <b>{l.family().to_string()}</b>
                 {l.variation().map(|v| format!(": {v}"))}
+                {l.detail.as_ref().map(|d| format!(" ({d})"))}
             </span>
             <span class="op-moves">{preview}</span>
             <span class="op-eco">{l.eco}</span>
@@ -242,7 +243,7 @@ fn featured(
                 <button class="op-feat" on:click=move |_| go(Route::Opening(i, false))>
                     <div class="op-thumb" inner_html=thumb(l)></div>
                     <div class="op-feat-text">
-                        <span class="op-card-name">{is_done.then(|| view! { <span class="op-check"><Ico name="check"/></span> })}{l.variation().unwrap_or(l.family()).to_string()}</span>
+                        <span class="op-card-name">{is_done.then(|| view! { <span class="op-check"><Ico name="check"/></span> })}{l.variation().unwrap_or(l.family()).to_string()}{l.detail.as_ref().map(|d| format!(" ({d})"))}</span>
                         <span class="op-moves">{numbered(&l.moves)}</span>
                         <span class="op-blurb">{*text}</span>
                     </div>
@@ -879,7 +880,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             "Black"
         }
     };
-    let (eco, name) = (line.eco, line.name);
+    let (eco, name, title) = (line.eco, line.name, line.title());
     let desc = blurb(name);
     let elo_picker = move || {
         view! {
@@ -896,7 +897,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             <div class="review-head">
                 <button class="btn ghost" on:click=move |_| go(Route::Openings)><Ico name="back"/>"Openings"</button>
                 <div class="review-title">
-                    <h2>{move || is_learned.get().then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}{name}</h2>
+                    <h2>{move || is_learned.get().then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}{title}</h2>
                     <div class="muted small">{format!("{eco} · {} · {}", numbered(&line.moves), depth_label(named, n - named))}</div>
                     {desc.map(|b| view! { <p class="op-desc">{b}</p> })}
                 </div>
@@ -992,10 +993,10 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                                     {alts.into_iter().take(10).map(|(san, idx, count)| {
                                         let mine = this_next.as_deref() == Some(san);
                                         let l = &lines()[idx];
-                                        let label = l.variation().unwrap_or(l.family()).to_string();
+                                        let label = format!("{}{}", l.variation().unwrap_or(l.family()), l.detail.as_ref().map(|d| format!(" ({d})")).unwrap_or_default());
                                         let num = move_no(p);
                                         view! {
-                                            <button class="op-alt" class:mine=mine title=l.name on:click=move |_| {
+                                            <button class="op-alt" class:mine=mine title=l.title() on:click=move |_| {
                                                 if mine { step(1); } else {
                                                     crate::util::session_set("op_ply", &(p + 1).to_string());
                                                     go(Route::Opening(idx, false));

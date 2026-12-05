@@ -36,7 +36,8 @@ const go = (p, hash) => p.evaluate((h) => { location.hash = h; }, hash);
     check(!spinner, "openings shows no spinner once the book is loaded");
     check(p.data.length === 1 && /^\/openings\.txt\?v=[0-9a-f]{16}$/.test(p.data[0]), `one clean book request (${p.data.join(" ")})`);
     await go(p, "#/puzzles"); await p.waitForSelector(".puzzles .board svg");
-    check(p.data.some((u) => /^\/puzzles\.txt\?v=[0-9a-f]{16}$/.test(u)), "clean puzzle-set request");
+    const bands = p.data.filter((u) => /^\/puzzles\/\d\d\.txt\?v=[0-9a-f]{16}$/.test(u));
+    check(bands.length >= 1 && bands.length <= 4, `puzzles: only the rating bands near the player, clean URLs (${bands.join(" ")})`);
     check(p.errors.length === 0, "no page errors: " + p.errors.join("; "));
     await p.context().close();
   }
@@ -57,7 +58,7 @@ const go = (p, hash) => p.evaluate((h) => { location.hash = h; }, hash);
     const p = await page(browser);
     let bookDown = true, puzzlesDown = true;
     await p.route(/\/openings\.txt/, (r) => (bookDown ? r.fulfill({ status: 503, body: "down" }) : r.continue()));
-    await p.route(/\/puzzles\.txt/, (r) => (puzzlesDown ? r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><p>not puzzles" }) : r.continue()));
+    await p.route(/\/puzzles\//, (r) => (puzzlesDown ? r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><p>not puzzles" }) : r.continue()));
     await p.goto(base + "#/openings"); await p.waitForSelector(".empty button");
     check(/opening book/.test(await p.textContent(".empty")), "book failure says so, with Retry");
     bookDown = false;

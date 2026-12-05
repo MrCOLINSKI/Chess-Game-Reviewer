@@ -201,12 +201,22 @@ mod tests {
     /// Every bundled puzzle loads and its whole line is legal.
     #[test]
     fn bundled_puzzles_are_valid() {
-        let text = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../web/assets/puzzles.txt"
-        ))
-        .unwrap();
+        // The set is split into rating bands, each sorted by rating.
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../web/assets/puzzles");
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        files.sort();
+        let text: String = files
+            .iter()
+            .map(|f| std::fs::read_to_string(f).unwrap())
+            .collect();
         let all = parse_all(&text);
+        assert!(
+            all.windows(2).all(|w| w[0].rating <= w[1].rating),
+            "bands in rating order"
+        );
         assert!(all.len() > 5000);
         for p in &all {
             let line = p.line().unwrap_or_else(|| panic!("bad puzzle {}", p.id));

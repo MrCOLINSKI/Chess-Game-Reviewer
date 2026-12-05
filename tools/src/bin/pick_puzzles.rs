@@ -1,4 +1,4 @@
-//! Regenerates `web/assets/puzzles.txt` from the Lichess puzzle database
+//! Regenerates `web/assets/puzzles/` (rating bands) from the Lichess puzzle database
 //! (https://database.lichess.org/lichess_db_puzzle.csv.zst, CC0).
 //!
 //! `cargo run -p tools --release --bin pick_puzzles -- lichess_db_puzzle.csv.zst`
@@ -90,13 +90,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .flat_map(|(s, _)| s.drain(..))
         .collect();
     all.sort_by_key(|p| p.rating);
-    let mut out = BufWriter::new(File::create("web/assets/puzzles.txt")?);
-    for p in &all {
-        writeln!(
-            out,
-            "{}\t{}\t{}\t{}\t{}",
-            p.id, p.fen, p.moves, p.rating, p.themes
-        )?;
+    // Rating bands the app fetches one at a time (web/build.rs indexes them).
+    const BANDS: usize = 20;
+    let dir = std::path::Path::new("web/assets/puzzles");
+    std::fs::create_dir_all(dir)?;
+    for old in std::fs::read_dir(dir)? {
+        std::fs::remove_file(old?.path())?;
+    }
+    for (i, band) in all.chunks(all.len().div_ceil(BANDS).max(1)).enumerate() {
+        let mut out = BufWriter::new(File::create(dir.join(format!("{i:02}.txt")))?);
+        for p in band {
+            writeln!(
+                out,
+                "{}\t{}\t{}\t{}\t{}",
+                p.id, p.fen, p.moves, p.rating, p.themes
+            )?;
+        }
     }
     println!("{} puzzles in {} rating buckets", all.len(), buckets.len());
     Ok(())

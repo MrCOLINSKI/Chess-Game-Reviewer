@@ -9,22 +9,52 @@ use std::cell::RefCell;
 
 /// (file, version): fetched as `file?v=version`.
 const OPENINGS: (&str, &str) = ("openings.txt", env!("OPENINGS_VERSION"));
-pub const PUZZLES: (&str, &str) = ("puzzles.txt", env!("PUZZLES_VERSION"));
+
+/// The puzzle set in rating bands, lowest first: (file, version, lowest rating, highest rating).
+pub const PUZZLE_BANDS: &[(&str, &str, u16, u16)] =
+    include!(concat!(env!("OUT_DIR"), "/puzzle_bands.rs"));
 
 const BOOK_ERROR: &str =
     "Couldn\u{2019}t load the opening book. Check your connection and try again.";
 
-/// A versioned file from this site as text; `None` on a network error or any status but 200.
+/// Waits for `ms` milliseconds.
+pub async fn sleep(ms: u64) {
+    let (tx, rx) = futures::channel::oneshot::channel::<()>();
+    set_timeout(
+        move || {
+            let _ = tx.send(());
+        },
+        std::time::Duration::from_millis(ms),
+    );
+    let _ = rx.await;
+}
+
+/// A versioned file from this site as text; `None` once a few tries have failed. A dropped
+/// connection or a server error is tried again after a pause (a weak signal often recovers);
+/// a missing file isn't.
 pub async fn fetch_text((file, version): (&str, &str)) -> Option<String> {
-    let resp = gloo_net::http::Request::get(file)
-        .query([("v", version)])
-        .send()
-        .await
-        .ok()?;
-    if resp.status() != 200 {
-        return None;
+    for wait in [0, 1_500, 4_000] {
+        if wait > 0 {
+            sleep(wait).await;
+        }
+        let Ok(resp) = gloo_net::http::Request::get(file)
+            .query([("v", version)])
+            .send()
+            .await
+        else {
+            continue;
+        };
+        match resp.status() {
+            200 => {
+                if let Ok(text) = resp.text().await {
+                    return Some(text);
+                }
+            }
+            s if s == 429 || s >= 500 => {}
+            _ => return None,
+        }
     }
-    resp.text().await.ok()
+    None
 }
 
 type Load = Shared<LocalBoxFuture<'static, Result<(), String>>>;

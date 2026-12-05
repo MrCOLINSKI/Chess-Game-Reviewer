@@ -480,7 +480,7 @@ button { font: inherit; color: inherit; }
 .op-bar > span { display: block; height: 100%; background: var(--win); }
 .op-desc { margin: 6px 0 0; font-size: 14px; max-width: 60ch; }
 .op-note { font-size: 13px; color: var(--muted); padding: 0 2px; }
-.op-now { font-size: 13px; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-now { font-size: 13px; padding: 0 2px; overflow-wrap: break-word; }
 .op-alts { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .op-alt { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 12px; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; font-size: 13.5px; text-align: left; color: var(--text); cursor: pointer; }
 .op-alt:first-child { border-top: 0; }
@@ -570,8 +570,8 @@ button { font: inherit; color: inherit; }
 .crs-back { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: var(--r-ctl); background: var(--surface-2); color: var(--text); font: inherit; font-size: 18px; cursor: pointer; }
 .crs-back:hover { background: var(--line); }
 .crs-lesson-title { flex: 1; min-width: 0; }
-.crs-lesson-title h2 { margin: 0; font-size: 19px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.crs-lesson-title .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crs-lesson-title h2 { margin: 0; font-size: 19px; line-height: 1.25; overflow-wrap: break-word; }
+.crs-lesson-title .small { line-height: 1.35; margin-top: 2px; }
 .crs-lesson-stats { flex: none; display: flex; align-items: center; gap: 8px; }
 .crs-count { font-size: 15px; font-variant-numeric: tabular-nums; }
 .crs-combo { font-size: 13px; font-weight: 800; color: #b5530f; background: #fdecdc; background: color-mix(in srgb, #f08a24 16%, var(--surface)); padding: 2px 8px; border-radius: 99px; animation: crs-pop .3s ease-out; }

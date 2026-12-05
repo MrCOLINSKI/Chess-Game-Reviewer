@@ -405,7 +405,11 @@ fn finish(x: Ctx) {
     set_timeout(|| sound::play("solved"), Duration::from_millis(250));
 }
 
-/// Walkthrough autoplay: one move every 1.8 s while `auto` is on.
+/// Pause between moves when the walkthrough plays itself.
+const WATCH_MS: u64 = 2500;
+
+/// Walkthrough autoplay: both sides' moves, one every 2.5 s (time to read each note) while
+/// `auto` is on.
 fn auto_step(x: Ctx, auto: RwSignal<bool>) {
     let t = x.token.get_untracked();
     set_timeout(
@@ -426,7 +430,7 @@ fn auto_step(x: Ctx, auto: RwSignal<bool>) {
                 auto_step(x, auto);
             }
         },
-        Duration::from_millis(1800),
+        Duration::from_millis(WATCH_MS),
     );
 }
 
@@ -545,7 +549,13 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
         drawn.set_value(usize::MAX);
         auto.set(false);
         ply.set(0);
-        reply(x);
+        if p == Phase::Watch {
+            // The walkthrough plays itself; Pause, Back and Next take over at any time.
+            auto.set(true);
+            auto_step(x, auto);
+        } else {
+            reply(x);
+        }
     };
     // Walkthrough stepping (buttons and arrow keys).
     let watch_step = move |d: i32| {
@@ -913,8 +923,9 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                 "They play"
             };
             let mut text = note_for(p);
-            if ch.turn(p) == side && done_mine() == 0 {
-                text.push_str(" Make the move on the board.");
+            // Paused: the learner can step on, or play their move themselves.
+            if !auto.get() && ch.turn(p) == side && done_mine() == 0 {
+                text.push_str(" Make the move on the board, or press Auto.");
             }
             return (
                 format!("{who} {} {}", move_label(p), ch.steps[p].san),
