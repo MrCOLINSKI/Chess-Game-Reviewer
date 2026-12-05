@@ -36,8 +36,19 @@ const go = (p, hash) => p.evaluate((h) => { location.hash = h; }, hash);
     check(!spinner, "openings shows no spinner once the book is loaded");
     check(p.data.length === 1 && /^\/openings\.txt\?v=[0-9a-f]{16}$/.test(p.data[0]), `one clean book request (${p.data.join(" ")})`);
     await go(p, "#/puzzles"); await p.waitForSelector(".puzzles .board svg");
+    await p.waitForTimeout(4000);
     const bands = p.data.filter((u) => /^\/puzzles\/\d\d\.txt\?v=[0-9a-f]{16}$/.test(u));
-    check(bands.length >= 1 && bands.length <= 4, `puzzles: only the rating bands near the player, clean URLs (${bands.join(" ")})`);
+    check(bands.length === 20 && p.data.every((u) => !/puzzles/.test(u) || bands.includes(u)),
+      `puzzles: the bands near the player first, then the rest in the background, clean URLs (${bands.length})`);
+    // With the site open, puzzles keep coming after the connection drops.
+    await p.context().setOffline(true);
+    for (let i = 0; i < 8; i++) { await p.click(".pz-tool:has-text('Skip'), .pz-next"); await p.waitForTimeout(600); }
+    await go(p, "#/"); await p.waitForSelector(".hero h1");
+    await go(p, "#/puzzles");
+    check(await p.waitForSelector(".puzzles .board svg", { timeout: 10000 }).then(() => true, () => false), "offline: puzzles keep coming, also after leaving the page");
+    await p.context().setOffline(false);
+    // Offline on purpose: files never loaded (the home page's icons) couldn't be fetched.
+    p.errors = p.errors.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e));
     check(p.errors.length === 0, "no page errors: " + p.errors.join("; "));
     await p.context().close();
   }

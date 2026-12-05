@@ -24,7 +24,7 @@
       };
       var last = 0, stale = false;
       var check = function () {
-        if (stale || Date.now() - last < 60000) return Promise.resolve();
+        if (stale || !navigator.onLine || Date.now() - last < 60000) return Promise.resolve();
         last = Date.now();
         return fetch("/", { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (t) {
           var m = t.match(/web-[0-9a-f]+\.js/), cur = mine();

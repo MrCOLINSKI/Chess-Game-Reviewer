@@ -57,12 +57,14 @@ fn missing(rating: i32) -> bool {
 /// Fetches the bands around `rating` not loaded yet (a few small files instead of the
 /// whole set, so a weak connection gets going quickly) and returns every puzzle loaded.
 async fn load(rating: i32) -> Result<Arc<Vec<Puzzle<'static>>>, String> {
+    load_bands(bands_for(rating)).await
+}
+
+/// Fetches those of `bands` not loaded yet; returns every puzzle loaded.
+async fn load_bands(bands: Vec<usize>) -> Result<Arc<Vec<Puzzle<'static>>>, String> {
     let need: Vec<usize> = LOADED.with(|l| {
         let mut l = l.borrow_mut();
-        let need: Vec<usize> = bands_for(rating)
-            .into_iter()
-            .filter(|&i| !l.bands[i])
-            .collect();
+        let need: Vec<usize> = bands.into_iter().filter(|&i| !l.bands[i]).collect();
         for &i in &need {
             l.bands[i] = true;
         }
@@ -94,6 +96,45 @@ async fn load(rating: i32) -> Result<Arc<Vec<Puzzle<'static>>>, String> {
             Ok(l.all.clone())
         }
     })
+}
+
+thread_local! {
+    static FILLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Once play has started, downloads the remaining bands one at a time, nearest to `rating`
+/// first, so puzzles keep coming after the connection drops (with the site still open).
+/// Runs once per page load; `all` gets each band as it arrives.
+fn fill_in_background(
+    rating: i32,
+    all: RwSignal<Option<Result<Arc<Vec<Puzzle<'static>>>, String>>>,
+) {
+    if FILLING.with(|f| f.replace(true)) {
+        return;
+    }
+    spawn_local(async move {
+        let gap = |&(_, _, lo, hi): &(&str, &str, u16, u16)| {
+            (lo as i32 - rating).max(rating - hi as i32).max(0)
+        };
+        let mut order: Vec<usize> = (0..PUZZLE_BANDS.len()).collect();
+        order.sort_by_key(|&i| gap(&PUZZLE_BANDS[i]));
+        for i in order {
+            if LOADED.with(|l| l.borrow().bands[i]) {
+                continue;
+            }
+            match load_bands(vec![i]).await {
+                Ok(more) => {
+                    let _ = all.try_set(Some(Ok(more)));
+                }
+                // Offline already: stop, and try again on the next visit to Puzzles.
+                Err(_) => break,
+            }
+            if !LOADED.with(|l| l.borrow().bands[i]) {
+                break;
+            }
+        }
+        FILLING.with(|f| f.set(false));
+    });
 }
 
 /// Where the solver is in the current puzzle.
@@ -322,6 +363,7 @@ pub fn Puzzles() -> impl IntoView {
         if matches!(all.get(), Some(Ok(_))) && !first_shown.get_value() {
             first_shown.set_value(true);
             next();
+            fill_in_background(rating.get_untracked(), all);
         }
     });
 
