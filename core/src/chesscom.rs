@@ -294,10 +294,24 @@ pub struct Profile {
     pub username: String,
     #[serde(default)]
     pub title: Option<String>,
+    /// Profile page, ".../member/MrColinski": the name as the player writes it.
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
+/// chess.com's API gives the username in lower case; the profile link keeps its capitals.
 pub fn parse_profile(json: &str) -> Option<Profile> {
-    serde_json::from_str(json).ok()
+    let mut p: Profile = serde_json::from_str(json).ok()?;
+    if let Some(shown) = p
+        .url
+        .as_deref()
+        .and_then(|u| u.trim_end_matches('/').rsplit('/').next())
+    {
+        if shown.eq_ignore_ascii_case(&p.username) {
+            p.username = shown.to_string();
+        }
+    }
+    Some(p)
 }
 
 #[cfg(test)]
@@ -324,6 +338,19 @@ mod tests {
             archives_url("Bob"),
             "https://api.chess.com/pub/player/bob/games/archives"
         );
+    }
+
+    #[test]
+    fn profile_name_keeps_its_capitals() {
+        let p = parse_profile(
+            r#"{"username":"mrcolinski","url":"https://www.chess.com/member/MrColinski"}"#,
+        )
+        .unwrap();
+        assert_eq!(p.username, "MrColinski");
+        // A link that isn't this player's leaves the name alone.
+        let p = parse_profile(r#"{"username":"abc","url":"https://www.chess.com/member/Other"}"#)
+            .unwrap();
+        assert_eq!(p.username, "abc");
     }
 
     #[test]

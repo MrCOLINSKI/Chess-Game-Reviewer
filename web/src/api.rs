@@ -340,6 +340,7 @@ pub async fn profile(site: Site, user: &str) -> Option<Profile> {
                 .ok()?;
             let u = lichess::parse_user(&t)?;
             Some(Profile {
+                url: None,
                 avatar: None,
                 username: u.username,
                 title: u.title,
