@@ -141,24 +141,8 @@ pub fn terminal_eval(pos: &Chess) -> Option<PosEval> {
     })
 }
 
-/// A move's accuracy (0-100) from the win chance it gave away (percentage points).
-///
-/// This curve and `game_accuracy` were fitted to chess.com's own accuracy on 321 chess.com
-/// games from beginners to grandmasters (`tools calibrate`, Stockfish at depth 14): on games
-/// held out of the fit, 4.3 points from chess.com on average with no overall bias, where the
-/// lichess curve with a plain average was 14 points too high.
 pub fn move_accuracy(wp_loss: f64) -> f64 {
-    (250.0 * (-0.03 * wp_loss).exp() - 150.0).clamp(0.0, 100.0)
-}
-
-/// A player's accuracy over a game: the square-root mean of their moves' accuracies, which
-/// weighs the mistakes more than a plain average does.
-pub fn game_accuracy(moves: &[f64]) -> Option<f64> {
-    if moves.is_empty() {
-        return None;
-    }
-    let root = moves.iter().map(|a| a.max(1.0).sqrt()).sum::<f64>() / moves.len() as f64;
-    Some(root * root)
+    (103.1668 * (-0.04354 * wp_loss).exp() - 3.1669).clamp(0.0, 100.0)
 }
 
 fn value(role: Role) -> i32 {
@@ -368,13 +352,14 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
 
     let stats = |c: Color| {
         let mut counts = Class::ALL.map(|cl| (cl, 0usize));
-        let mut accs = Vec::new();
+        let (mut sum, mut n) = (0.0, 0usize);
         for m in moves.iter().flatten().filter(|m| m.color == c) {
-            accs.push(m.accuracy);
+            sum += m.accuracy;
+            n += 1;
             counts[Class::ALL.iter().position(|cl| *cl == m.class).unwrap_or(0)].1 += 1;
         }
         SideStats {
-            accuracy: game_accuracy(&accs),
+            accuracy: (n > 0).then(|| sum / n as f64),
             counts: counts.to_vec(),
         }
     };
@@ -464,13 +449,7 @@ mod tests {
     fn accuracy_curve() {
         assert!(move_accuracy(0.0) > 99.9);
         assert!(move_accuracy(100.0) == 0.0);
-        assert!(move_accuracy(5.0) > 60.0 && move_accuracy(5.0) < 70.0);
-        assert!(move_accuracy(20.0) == 0.0);
-        // Mistakes weigh more than in a plain average, and a clean game is 100.
-        assert_eq!(game_accuracy(&[100.0, 100.0]), Some(100.0));
-        let g = game_accuracy(&[100.0, 0.0]).unwrap();
-        assert!(g < 50.0 && g > 20.0, "{g}");
-        assert_eq!(game_accuracy(&[]), None);
+        assert!(move_accuracy(10.0) > 60.0 && move_accuracy(10.0) < 70.0);
     }
 
     #[test]
