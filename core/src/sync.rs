@@ -5,7 +5,7 @@ use crate::course::{format_memory, parse_memory, Memory};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The stored values (localStorage keys) that make up a player's progress.
-pub const KEYS: [&str; 8] = [
+pub const KEYS: [&str; 9] = [
     "crs_mem",
     "crs_streak",
     "crs_last",
@@ -14,6 +14,7 @@ pub const KEYS: [&str; 8] = [
     "puz_played",
     "puz_streak",
     "games_log",
+    "linked",
 ];
 
 /// Progress as key -> stored text, only `KEYS`.
@@ -29,7 +30,8 @@ fn get<'a>(p: &'a Progress, k: &str) -> &'a str {
 /// - learned openings: every line learned on either side;
 /// - puzzle rating, count and streak: from the side that has played more puzzles;
 /// - last lesson opened: local's, else remote's;
-/// - reviewed games: every game from either side (newest `played::KEEP`).
+/// - reviewed games: every game from either side (newest `played::KEEP`);
+/// - linked chess.com / Lichess accounts: per site, the later link or unlink.
 pub fn merge(local: &Progress, remote: &Progress) -> Progress {
     let mut out = Progress::new();
     let mut put = |k: &str, v: String| {
@@ -92,6 +94,16 @@ pub fn merge(local: &Progress, remote: &Progress) -> Progress {
             &crate::played::parse(get(remote, "games_log")),
             &crate::played::parse(get(local, "games_log")),
         )),
+    );
+
+    use crate::linked::Linked;
+    put(
+        "linked",
+        Linked::merge(
+            &Linked::parse(get(local, "linked")),
+            &Linked::parse(get(remote, "linked")),
+        )
+        .format(),
     );
 
     let played = |p: &Progress| get(p, "puz_played").parse::<u32>().unwrap_or(0);

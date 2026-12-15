@@ -13,6 +13,7 @@ mod puzzles;
 mod review_view;
 mod samples;
 mod saved;
+mod scan;
 mod sound;
 mod update;
 mod util;

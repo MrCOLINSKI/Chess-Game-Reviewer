@@ -104,6 +104,48 @@ pub fn merge(a: &[Played], b: &[Played]) -> Vec<Played> {
     all
 }
 
+/// Games found by scanning a linked account, plus the reviewed log: one entry per game,
+/// the reviewed one when both have it (it carries accuracy). No size limit.
+pub fn combine(scanned: &[Played], reviewed: &[Played]) -> Vec<Played> {
+    let mut by_id: BTreeMap<&str, &Played> = BTreeMap::new();
+    for p in scanned.iter().chain(reviewed) {
+        by_id.insert(&p.id, p);
+    }
+    by_id.into_values().cloned().collect()
+}
+
+/// A game from a player's archive as a log entry: its deepest book opening (else the
+/// site's own opening name), the player's side and result, and the day it ended.
+/// `None` for games with no known opening (variants, very short games).
+pub fn from_summary(g: &crate::chesscom::GameSummary) -> Option<Played> {
+    use crate::chesscom::Outcome;
+    if !g.reviewable {
+        return None;
+    }
+    let game = crate::pgn::parse(&g.game.pgn).ok()?;
+    let book = crate::book::Book::get()
+        .openings_along(&game.positions)
+        .into_iter()
+        .rev()
+        .find_map(|o| o.map(|o| o.name.to_string()));
+    let opening = book.or_else(|| {
+        game.header("ECOUrl")
+            .and_then(crate::book::name_from_eco_url)
+    })?;
+    Some(Played {
+        id: crate::cache::game_key(&game),
+        opening,
+        white: g.user_is_white,
+        score: Some(match g.outcome {
+            Outcome::Win => 1.0,
+            Outcome::Draw => 0.5,
+            Outcome::Loss => 0.0,
+        }),
+        accuracy: None,
+        day: (g.game.end_time.max(0) / 86_400) as u32,
+    })
+}
+
 /// Adds or replaces one game.
 pub fn record(log: &[Played], p: Played) -> Vec<Played> {
     let mut rest: Vec<Played> = log.iter().filter(|x| x.id != p.id).cloned().collect();
@@ -181,6 +223,34 @@ pub fn families(log: &[Played]) -> Vec<Family> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn from_archive_game() {
+        let pgn = "[Event \"Live\"]\n[Result \"0-1\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be2 e5 0-1";
+        let api: crate::chesscom::ApiGame = serde_json::from_value(serde_json::json!({
+            "url": "u", "pgn": pgn, "end_time": 86_400 * 20_000 + 5, "rules": "chess",
+            "white": {"username": "a", "result": "resigned"},
+            "black": {"username": "Me", "result": "win"}
+        }))
+        .unwrap();
+        let g = &crate::chesscom::summarize(vec![api], "me")[0];
+        let p = from_summary(g).unwrap();
+        assert!(p.opening.starts_with("Sicilian Defense"), "{}", p.opening);
+        assert!(!p.white);
+        assert_eq!(p.score, Some(1.0));
+        assert_eq!(p.day, 20_000);
+        assert_eq!(p.accuracy, None);
+        assert_eq!(p.id.len(), 16);
+    }
+
+    #[test]
+    fn combine_prefers_reviewed() {
+        let a = g("x", "Italian Game", true, Some(1.0), None, 5);
+        let b = g("x", "Italian Game", true, Some(1.0), Some(90), 3);
+        let c = g("y", "Sicilian Defense", false, None, None, 1);
+        let all = combine(&[a, c.clone()], &[b.clone()]);
+        assert_eq!(all, vec![b, c]);
+    }
 
     fn g(
         id: &str,

@@ -48,6 +48,10 @@ Everything runs in the browser — no server:
   browser: it is stretched with PBKDF2 (600k rounds) and only the result is sent; the server
   stores a salted hash of that. Progress from two devices is merged, never overwritten
   (`core/src/sync.rs`). Server: `server/` (Rust, `worker` crate), run by Cloudflare Pages as the site's worker for `/api/*`, storing in KV.
+- **Linked accounts:** link a chess.com and/or Lichess account on the profile page (synced).
+  Every game in it is scanned for its opening with the opening book (`web/src/scan.rs`, no
+  engine, so a month takes seconds) and the profile shows your favourite openings as White and
+  as Black. Scans are kept per device and only fetch new months afterwards.
 
 ## Layout
 

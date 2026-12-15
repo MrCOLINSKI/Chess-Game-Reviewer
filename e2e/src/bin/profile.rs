@@ -137,8 +137,8 @@ async fn main() -> anyhow::Result<()> {
         "favorite opening shown from all reviewed games",
     );
     run.check(
-        b.exists(".acct-fav-meta", "2 of 3 games").await,
-        "favorite opening counts games",
+        b.exists(".acct-fav-meta", "100% of your White games").await,
+        "favorite opening counts games per side",
     );
 
     // A picks up B's additions on its next sync.
@@ -152,6 +152,42 @@ async fn main() -> anyhow::Result<()> {
         a.sleep(200).await;
     }
     run.check(got, "A got B's progress");
+
+    // Link a chess.com account: every game in it is scanned for openings, split by side.
+    a.mock_chesscom();
+    b.mock_chesscom();
+    a.fill(".acct-link[data-site=chesscom] input", "TestUser")
+        .await?;
+    a.click(".acct-link[data-site=chesscom] button", "Link")
+        .await?;
+    run.check(
+        a.wait_for(".acct-link-status", "3 games scanned", 30).await,
+        "linked account's games scanned",
+    );
+    run.check(
+        a.exists(".acct-link-name", "testuser").await,
+        "linked name shown",
+    );
+    let heads = a
+        .eval("[...document.querySelectorAll('.acct-side-head')].map(e => e.textContent).join('|')")
+        .await?;
+    run.check(
+        heads == "As White3 games|As Black3 games",
+        format!("favorites split by side, scanned + reviewed games ({heads})"),
+    );
+    run.check(
+        a.exists(".acct-fav-list", "Philidor Defense").await,
+        "scanned game's opening listed",
+    );
+    b.click("button", "Sync now").await?;
+    run.check(
+        b.wait_for(".acct-link-name", "testuser", 15).await,
+        "link follows to the other device",
+    );
+    run.check(
+        b.wait_for(".acct-link-status", "3 games scanned", 30).await,
+        "other device scans it too",
+    );
 
     // A picture set on A shows on B after reloading.
     let png = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -179,6 +215,13 @@ async fn main() -> anyhow::Result<()> {
         b.wait_for(".acct h1", &name, 15).await,
         "session survives reload",
     );
+    let red = b
+        .eval("getComputedStyle(document.querySelector('.acct-signout')).backgroundColor")
+        .await?;
+    run.check(
+        red == "rgb(201, 65, 59)",
+        format!("sign out is red ({red})"),
+    );
     b.click("button", "Sign out").await?;
     b.wait_text("h1", "Sign in").await?;
     run.check(
@@ -203,6 +246,18 @@ async fn main() -> anyhow::Result<()> {
         "theme is per device",
     );
     a.click(".acct-appearance .site-opt", "Auto").await?;
+
+    // Unlinking drops the scanned games.
+    a.click(".acct-link button", "Unlink").await?;
+    run.check(
+        a.wait_for(".acct-link[data-site=chesscom] input", "", 10)
+            .await,
+        "unlinked: link form back",
+    );
+    run.check(
+        a.local("scan_chesscom").await.is_none(),
+        "unlinked: scanned games dropped",
+    );
 
     // Delete: the name can't sign in any more.
     a.click("button", "Delete profile").await?;

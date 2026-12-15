@@ -321,6 +321,7 @@ pub fn App() -> impl IntoView {
     };
 
     crate::profile::start();
+    crate::scan::start();
     let pulled = crate::profile::ctx().pulled;
     let page = move || {
         let r = route.get();

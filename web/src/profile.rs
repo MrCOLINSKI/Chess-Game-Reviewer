@@ -560,25 +560,26 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// The favourite opening (most played in reviewed games) and the next few.
-fn favourites() -> impl IntoView {
-    let log = games();
-    let fams = review_core::played::families(&log);
+/// The opening played most with one colour, its record, and the next few.
+fn side_card(log: &[review_core::played::Played], white: bool) -> impl IntoView {
+    let mine: Vec<_> = log.iter().filter(|p| p.white == white).cloned().collect();
+    let fams = review_core::played::families(&mine);
+    let side = if white { "White" } else { "Black" };
+    let head = view! {
+        <p class="acct-side-head">
+            <span class=format!("side-dot {}", side.to_lowercase())></span>
+            {format!("As {side}")}
+            <span class="muted small">{plural(mine.len(), "game", "games")}</span>
+        </p>
+    };
     let Some(top) = fams.first().cloned() else {
         return view! {
-            <div class="acct-fav empty-fav">
-                <p class="acct-fav-label">"Favorite opening"</p>
-                <p class="muted">"Review a few of your own games (search your username on the Review page) and the opening you play most shows up here."</p>
-                <a class="btn sm" href="#/">"Find my games"</a>
+            <div class="acct-side">
+                {head}
+                <p class="muted small">{format!("No games as {side} yet.")}</p>
             </div>
         }
         .into_any();
-    };
-    let total = log.len();
-    let side = if top.as_white * 2 >= top.games {
-        "White"
-    } else {
-        "Black"
     };
     let variation = top
         .top_line
@@ -587,6 +588,7 @@ fn favourites() -> impl IntoView {
         .map(|(_, v)| v.trim().to_string())
         .filter(|_| top.top_line.1 > 1 || top.games == 1);
     let pct = |n: usize| n as f64 * 100.0 / top.games.max(1) as f64;
+    let share = top.games * 100 / mine.len().max(1);
     let max = top.games.max(1);
     let others = fams
         .iter()
@@ -604,31 +606,162 @@ fn favourites() -> impl IntoView {
         .collect_view();
     let has_others = fams.len() > 1;
     view! {
-        <div class="acct-fav">
-            <div class="acct-fav-main">
-                <p class="acct-fav-label">"Favorite opening"</p>
-                <p class="acct-fav-top">{top.name.clone()}</p>
-                {variation.map(|v| view! { <p class="muted acct-fav-var">{v}</p> })}
-                <p class="acct-fav-meta">
-                    {format!("{} of {} \u{b7} mostly as {side}", top.games, plural(total, "game", "games"))}
-                    {top.accuracy.map(|a| format!(" \u{b7} {a:.0}% accuracy"))}
-                </p>
-                <div class="acct-wdl" title="Wins, draws and losses">
-                    <span class="w" style=format!("width:{}%", pct(top.wins))></span>
-                    <span class="d" style=format!("width:{}%", pct(top.draws))></span>
-                    <span class="l" style=format!("width:{}%", pct(top.losses))></span>
-                </div>
-                <p class="muted small">{format!("{} won \u{b7} {} drawn \u{b7} {} lost", top.wins, top.draws, top.losses)}</p>
+        <div class="acct-side">
+            {head}
+            <p class="acct-fav-top">{top.name.clone()}</p>
+            {variation.map(|v| view! { <p class="muted acct-fav-var">{v}</p> })}
+            <p class="acct-fav-meta">
+                {format!("{} \u{b7} {share}% of your {side} games", plural(top.games, "game", "games"))}
+                {top.accuracy.map(|a| format!(" \u{b7} {a:.0}% accuracy"))}
+            </p>
+            <div class="acct-wdl" title="Wins, draws and losses">
+                <span class="w" style=format!("width:{}%", pct(top.wins))></span>
+                <span class="d" style=format!("width:{}%", pct(top.draws))></span>
+                <span class="l" style=format!("width:{}%", pct(top.losses))></span>
             </div>
+            <p class="muted small">{format!("{} won \u{b7} {} drawn \u{b7} {} lost", top.wins, top.draws, top.losses)}</p>
             {has_others.then(|| view! {
-                <div class="acct-fav-more">
-                    <p class="acct-fav-label">"Also played"</p>
-                    <ul>{others}</ul>
-                </div>
+                <p class="acct-fav-label acct-also">"Also played"</p>
+                <ul class="acct-fav-list">{others}</ul>
             })}
         </div>
     }
     .into_any()
+}
+
+/// Favourite openings as White and as Black, from scanned and reviewed games.
+fn favourites() -> impl IntoView {
+    let sc = crate::scan::ctx();
+    let s = ctx();
+    move || {
+        sc.found.track();
+        s.pulled.track();
+        let log = crate::scan::all_games();
+        if log.is_empty() {
+            let linked = !sc.linked.get().accounts().is_empty();
+            return view! {
+                <div class="acct-fav empty-fav">
+                    <p class="acct-fav-label">"Favorite openings"</p>
+                    <p class="muted">{if linked {
+                        "Your games show up here as soon as the scan of your linked account finds them."
+                    } else {
+                        "Link your chess.com or Lichess account below and every game you\u{2019}ve played is scanned for the openings you play most. Games you review count too."
+                    }}</p>
+                </div>
+            }
+            .into_any();
+        }
+        view! {
+            <div class="acct-fav">
+                {side_card(&log, true)}
+                {side_card(&log, false)}
+            </div>
+        }
+        .into_any()
+    }
+}
+
+/// chess.com and Lichess accounts linked to the profile, with the scan's progress.
+fn linked_accounts() -> impl IntoView {
+    use crate::app::Site;
+    let sc = crate::scan::ctx();
+    let row = move |site: Site| {
+        let input = RwSignal::new(String::new());
+        let busy = RwSignal::new(false);
+        let err = RwSignal::new(None::<String>);
+        let link = move || {
+            let name = input.get_untracked().trim().to_string();
+            if name.is_empty() || busy.get_untracked() {
+                return;
+            }
+            busy.set(true);
+            err.set(None);
+            leptos::task::spawn_local(async move {
+                // Checks the account exists before linking it.
+                let r = crate::api::archives(site, &name).await;
+                match r {
+                    Ok(_) => {
+                        // The name as the player writes it, when the site says.
+                        let clean = review_core::chesscom::clean_username(&name);
+                        let p = crate::api::profile(site, &clean).await;
+                        let shown = p
+                            .and_then(|p| {
+                                p.url
+                                    .and_then(|u| {
+                                        u.trim_end_matches('/').rsplit('/').next().map(String::from)
+                                    })
+                                    .or(Some(p.username))
+                            })
+                            .filter(|n| n.eq_ignore_ascii_case(&clean))
+                            .unwrap_or(clean);
+                        busy.set(false);
+                        input.set(String::new());
+                        crate::scan::set_link(sc, site, &shown);
+                    }
+                    Err(e) => {
+                        busy.set(false);
+                        err.set(Some(e.msg));
+                    }
+                }
+            });
+        };
+        let slug = if site == Site::Lichess {
+            "lichess"
+        } else {
+            "chesscom"
+        };
+        view! {
+            <div class="acct-link" data-site=slug>
+                <span class="acct-link-site">{site.name()}</span>
+                {move || match crate::scan::account(&sc.linked.get(), site) {
+                    Some(name) => {
+                        let games = crate::app::Route::Games { site, user: name.clone(), month: None }.to_hash();
+                        let status = move || {
+                            sc.found.track();
+                            let p = sc.progress.get();
+                            if p.site == Some(site) && p.total > 0 {
+                                format!("Scanning games\u{2026} {} of {} months", p.done, p.total)
+                            } else {
+                                let n = crate::scan::scanned_for(site);
+                                plural(n, "game scanned", "games scanned")
+                            }
+                        };
+                        view! {
+                            <a class="acct-link-name" href=games>{name}</a>
+                            <span class="muted small acct-link-status">{status}</span>
+                            <button class="btn sm ghost" on:click=move |_| crate::scan::set_link(sc, site, "")>"Unlink"</button>
+                        }.into_any()
+                    }
+                    None => view! {
+                        <form class="acct-link-form" on:submit=move |ev| { ev.prevent_default(); link(); }>
+                            <input type="text" autocapitalize="none" spellcheck="false" maxlength="40"
+                                placeholder=format!("{} username", site.name()) aria-label=format!("{} username", site.name())
+                                prop:value=move || input.get() on:input=move |ev| input.set(event_target_value(&ev))/>
+                            <button type="submit" class="btn sm" disabled=move || busy.get() || input.get().trim().is_empty()>
+                                {move || if busy.get() { "Checking\u{2026}" } else { "Link" }}
+                            </button>
+                        </form>
+                        <p class="err small">{move || err.get()}</p>
+                    }.into_any(),
+                }}
+            </div>
+        }
+    };
+    let any = move || !sc.linked.get().accounts().is_empty();
+    view! {
+        <div class="acct-links">
+            {row(Site::ChessCom)}
+            {row(Site::Lichess)}
+            <p class="err small">{move || sc.progress.get().error.map(|e| format!("Scan stopped: {e}"))}</p>
+            {move || any().then(|| view! {
+                <p class="muted small acct-links-note">
+                    "Openings are read from every game you\u{2019}ve played with the opening book. Review a game for its accuracy too. "
+                    <button class="link-btn" disabled=move || (sc.progress.get().total > 0)
+                        on:click=move |_| crate::scan::run(sc, true)>"Rescan now"</button>
+                </p>
+            })}
+        </div>
+    }
 }
 
 /// Light, dark or the system's choice; kept per device.
@@ -787,21 +920,25 @@ pub fn Account() -> impl IntoView {
                         }}</span>
                     </p>
                 </div>
-                <button class="btn acct-sync-btn" disabled=move || busy.get() || s.status.get() == Status::Syncing
-                    on:click=move |_| sync_now(s)>"Sync now"</button>
+                <div class="acct-head-btns">
+                    <button class="btn acct-sync-btn" disabled=move || busy.get() || s.status.get() == Status::Syncing
+                        on:click=move |_| sync_now(s)>"Sync now"</button>
+                    {move || s.picture.get().is_some().then(|| view! {
+                        <button class="link-btn acct-pic-remove" disabled=move || busy.get() on:click=move |_| picture(None)>"Remove picture"</button>
+                    })}
+                </div>
             </div>
             <p class="err">{move || err.get()}</p>
             {tiles(&st)}
             <h3 class="op-section">"Your openings"</h3>
             {favourites()}
+            <h3 class="op-section">"Linked accounts"</h3>
+            {linked_accounts()}
             <h3 class="op-section">"Courses"</h3>
             <div class="acct-courses">{course_rows()}</div>
             {appearance()}
             <div class="acct-foot">
-                <button class="btn" disabled=move || busy.get() on:click=move |_| out(false)>"Sign out"</button>
-                {move || s.picture.get().is_some().then(|| view! {
-                    <button class="btn ghost" disabled=move || busy.get() on:click=move |_| picture(None)>"Remove picture"</button>
-                })}
+                <button class="btn acct-signout" disabled=move || busy.get() on:click=move |_| out(false)>"Sign out"</button>
                 <button class="btn ghost acct-delete" disabled=move || busy.get() on:click=move |_| out(true)>"Delete profile"</button>
             </div>
         }
@@ -843,6 +980,8 @@ pub fn Account() -> impl IntoView {
                     <p class="muted small">"Signing in keeps all of this and adds it to your profile."</p>
                     {tiles(&st)}
                     {favourites()}
+                    <h3 class="op-section">"Linked accounts"</h3>
+                    {linked_accounts()}
                     {appearance()}
                 </div>
             </div>
