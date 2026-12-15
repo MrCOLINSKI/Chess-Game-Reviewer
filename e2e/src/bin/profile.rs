@@ -193,11 +193,26 @@ async fn main() -> anyhow::Result<()> {
     // Delete: the name can't sign in any more.
     a.click("button", "Delete profile").await?;
     a.wait(".acct-form").await?;
-    enter(&b, &name, "correct horse", false).await?;
-    run.check(
-        b.wait_for(".err", "Wrong username or password", 30).await,
-        "deleted profile can't sign in",
-    );
+    // Cloudflare KV can serve the old record for up to a minute at other edges.
+    let mut refused = false;
+    for _ in 0..7 {
+        let c = device(&run, &[]).await?;
+        enter(&c, &name, "correct horse", false).await?;
+        for _ in 0..100 {
+            if c.exists(".err", "Wrong username or password").await
+                || c.exists(".acct-head", "").await
+            {
+                break;
+            }
+            c.sleep(100).await;
+        }
+        if c.exists(".err", "Wrong username or password").await {
+            refused = true;
+            break;
+        }
+        c.sleep(10_000).await;
+    }
+    run.check(refused, "deleted profile can't sign in");
 
     for (n, p) in [("A", &a), ("B", &b)] {
         let errors = p.errors();
