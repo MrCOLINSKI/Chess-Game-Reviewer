@@ -5,7 +5,7 @@ use crate::course::{format_memory, parse_memory, Memory};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The stored values (localStorage keys) that make up a player's progress.
-pub const KEYS: [&str; 7] = [
+pub const KEYS: [&str; 8] = [
     "crs_mem",
     "crs_streak",
     "crs_last",
@@ -13,6 +13,7 @@ pub const KEYS: [&str; 7] = [
     "puz_rating",
     "puz_played",
     "puz_streak",
+    "games_log",
 ];
 
 /// Progress as key -> stored text, only `KEYS`.
@@ -27,7 +28,8 @@ fn get<'a>(p: &'a Progress, k: &str) -> &'a str {
 /// - day streak: the one from the later day (then the longer);
 /// - learned openings: every line learned on either side;
 /// - puzzle rating, count and streak: from the side that has played more puzzles;
-/// - last lesson opened: local's, else remote's.
+/// - last lesson opened: local's, else remote's;
+/// - reviewed games: every game from either side (newest `played::KEEP`).
 pub fn merge(local: &Progress, remote: &Progress) -> Progress {
     let mut out = Progress::new();
     let mut put = |k: &str, v: String| {
@@ -82,6 +84,14 @@ pub fn merge(local: &Progress, remote: &Progress) -> Progress {
             .map(|i| i.to_string())
             .collect::<Vec<_>>()
             .join(","),
+    );
+
+    put(
+        "games_log",
+        crate::played::format(&crate::played::merge(
+            &crate::played::parse(get(remote, "games_log")),
+            &crate::played::parse(get(local, "games_log")),
+        )),
     );
 
     let played = |p: &Progress| get(p, "puz_played").parse::<u32>().unwrap_or(0);

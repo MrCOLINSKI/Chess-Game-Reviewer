@@ -373,6 +373,44 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             game.header("ECOUrl")
                 .and_then(review_core::book::name_from_eco_url)
         });
+    // The player's own game, once reviewed: logged for the profile's favourite openings.
+    if let Some(color) = data.user_color {
+        let book_name = openings
+            .iter()
+            .rev()
+            .find_map(|o| o.as_ref().map(|o| o.name.to_string()));
+        let name = book_name.or_else(|| {
+            game.header("ECOUrl")
+                .and_then(review_core::book::name_from_eco_url)
+        });
+        let game = game.clone();
+        // Once every position has its final-depth evaluation (not after the quick pass).
+        let positions = game.positions.len();
+        Effect::new(move |done: Option<bool>| {
+            if done == Some(true) || refined.get() < positions || !complete.get() {
+                return done.unwrap_or(false);
+            }
+            if let Some(name) = &name {
+                let white = color == Color::White;
+                let side = rev.with_untracked(|r| {
+                    if white {
+                        r.white.accuracy
+                    } else {
+                        r.black.accuracy
+                    }
+                });
+                crate::profile::record_game(review_core::played::Played {
+                    id: review_core::cache::game_key(&game),
+                    opening: name.clone(),
+                    white,
+                    score: review_core::played::score(game.result(), white),
+                    accuracy: side.map(|a| a.round().clamp(0.0, 100.0) as u8),
+                    day: crate::learn::today(),
+                });
+            }
+            true
+        });
+    }
     // Shown for the whole game (fixed height, no layout jumps) when it has a book opening.
     let has_opening = openings.iter().any(Option::is_some);
     let opening_now = move || {

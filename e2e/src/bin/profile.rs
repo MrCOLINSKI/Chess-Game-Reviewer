@@ -46,6 +46,7 @@ async fn main() -> anyhow::Result<()> {
             ("puz_rating", "1100"),
             ("puz_played", "30"),
             ("depth", "14"),
+            ("games_log", "g1|w|1|80|100|Italian Game: Two Knights Defense;g2|w|0|70|101|Italian Game: Giuoco Piano"),
         ],
     )
     .await?;
@@ -80,6 +81,10 @@ async fn main() -> anyhow::Result<()> {
             ("op_learned", "7,9"),
             ("puz_rating", "800"),
             ("puz_played", "5"),
+            (
+                "games_log",
+                "g3|b|h|90|102|Sicilian Defense: Najdorf Variation",
+            ),
         ],
     )
     .await?;
@@ -95,6 +100,10 @@ async fn main() -> anyhow::Result<()> {
             ("op_learned", "7,9"),
             ("puz_rating", "800"),
             ("puz_played", "5"),
+            (
+                "games_log",
+                "g3|b|h|90|102|Sicilian Defense: Najdorf Variation",
+            ),
         ],
     )
     .await?;
@@ -117,6 +126,19 @@ async fn main() -> anyhow::Result<()> {
     run.check(
         b.local("depth").await.is_none(),
         "preferences stay per device",
+    );
+    let log = b.local("games_log").await.unwrap_or_default();
+    run.check(
+        log.matches('|').count() == 15,
+        format!("B has both devices' reviewed games ({log})"),
+    );
+    run.check(
+        b.wait_for(".acct-fav-top", "Italian Game", 10).await,
+        "favorite opening shown from all reviewed games",
+    );
+    run.check(
+        b.exists(".acct-fav-meta", "2 of 3 games").await,
+        "favorite opening counts games",
     );
 
     // A picks up B's additions on its next sync.

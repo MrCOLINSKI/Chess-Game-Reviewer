@@ -350,6 +350,21 @@ async fn leave(s: Sync, delete: bool) -> Result<(), Error> {
     Ok(())
 }
 
+const GAMES: &str = "games_log";
+
+/// The player's reviewed games on this device.
+pub fn games() -> Vec<review_core::played::Played> {
+    util::store_get(GAMES)
+        .map(|s| review_core::played::parse(&s))
+        .unwrap_or_default()
+}
+
+/// Logs a finished review of the player's own game.
+pub fn record_game(p: review_core::played::Played) {
+    let log = review_core::played::record(&games(), p);
+    util::store_set(GAMES, &review_core::played::format(&log));
+}
+
 /// Side of the square picture kept for a profile (px).
 const PIC_SIZE: u32 = 192;
 
@@ -541,6 +556,81 @@ fn tiles(st: &Stats) -> impl IntoView {
     }
 }
 
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The favourite opening (most played in reviewed games) and the next few.
+fn favourites() -> impl IntoView {
+    let log = games();
+    let fams = review_core::played::families(&log);
+    let Some(top) = fams.first().cloned() else {
+        return view! {
+            <div class="acct-fav empty-fav">
+                <p class="acct-fav-label">"Favorite opening"</p>
+                <p class="muted">"Review a few of your own games (search your username on the Review page) and the opening you play most shows up here."</p>
+                <a class="btn sm" href="#/">"Find my games"</a>
+            </div>
+        }
+        .into_any();
+    };
+    let total = log.len();
+    let side = if top.as_white * 2 >= top.games {
+        "White"
+    } else {
+        "Black"
+    };
+    let variation = top
+        .top_line
+        .0
+        .split_once(':')
+        .map(|(_, v)| v.trim().to_string())
+        .filter(|_| top.top_line.1 > 1 || top.games == 1);
+    let pct = |n: usize| n as f64 * 100.0 / top.games.max(1) as f64;
+    let max = top.games.max(1);
+    let others = fams
+        .iter()
+        .skip(1)
+        .take(4)
+        .map(|f| {
+            view! {
+                <li>
+                    <span class="acct-fav-name">{f.name.clone()}</span>
+                    <span class="acct-fav-bar"><span style=format!("width:{}%", f.games * 100 / max)></span></span>
+                    <span class="muted small">{f.games}</span>
+                </li>
+            }
+        })
+        .collect_view();
+    let has_others = fams.len() > 1;
+    view! {
+        <div class="acct-fav">
+            <div class="acct-fav-main">
+                <p class="acct-fav-label">"Favorite opening"</p>
+                <p class="acct-fav-top">{top.name.clone()}</p>
+                {variation.map(|v| view! { <p class="muted acct-fav-var">{v}</p> })}
+                <p class="acct-fav-meta">
+                    {format!("{} of {} \u{b7} mostly as {side}", top.games, plural(total, "game", "games"))}
+                    {top.accuracy.map(|a| format!(" \u{b7} {a:.0}% accuracy"))}
+                </p>
+                <div class="acct-wdl" title="Wins, draws and losses">
+                    <span class="w" style=format!("width:{}%", pct(top.wins))></span>
+                    <span class="d" style=format!("width:{}%", pct(top.draws))></span>
+                    <span class="l" style=format!("width:{}%", pct(top.losses))></span>
+                </div>
+                <p class="muted small">{format!("{} won \u{b7} {} drawn \u{b7} {} lost", top.wins, top.draws, top.losses)}</p>
+            </div>
+            {has_others.then(|| view! {
+                <div class="acct-fav-more">
+                    <p class="acct-fav-label">"Also played"</p>
+                    <ul>{others}</ul>
+                </div>
+            })}
+        </div>
+    }
+    .into_any()
+}
+
 fn course_rows() -> impl IntoView {
     let mem = crate::learn::all_memory();
     review_core::course::courses()
@@ -682,6 +772,8 @@ pub fn Account() -> impl IntoView {
             </div>
             <p class="err">{move || err.get()}</p>
             {tiles(&st)}
+            <h3 class="op-section">"Your openings"</h3>
+            {favourites()}
             <h3 class="op-section">"Courses"</h3>
             <div class="acct-courses">{course_rows()}</div>
             <div class="acct-foot">
@@ -729,6 +821,7 @@ pub fn Account() -> impl IntoView {
                     <h3 class="op-section">"On this device"</h3>
                     <p class="muted small">"Signing in keeps all of this and adds it to your profile."</p>
                     {tiles(&st)}
+                    {favourites()}
                 </div>
             </div>
         }

@@ -48,6 +48,12 @@ async fn main() -> anyhow::Result<()> {
         classes.as_str().is_some_and(|c| c.starts_with("Book")),
         "moves graded, opening moves as Book",
     );
+    p.sleep(300).await;
+    let log = p.local("games_log").await.unwrap_or_default();
+    run.check(
+        log.contains("|w|1|") && log.contains("Philidor"),
+        format!("the player's reviewed game is logged for their openings ({log})"),
+    );
     let errors = p.errors();
     run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     run.finish().await;

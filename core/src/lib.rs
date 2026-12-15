@@ -7,6 +7,7 @@ pub mod lichess;
 pub mod review;
 
 pub mod pgn;
+pub mod played;
 pub mod puzzle;
 
 pub mod score;
