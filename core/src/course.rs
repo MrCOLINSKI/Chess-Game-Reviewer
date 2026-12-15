@@ -157,6 +157,15 @@ impl Memory {
     pub fn is_due(self, today: u32) -> bool {
         self.level > 0 && self.due <= today
     }
+    /// The day of the last drill from memory (due minus the wait it set); 0 if never drilled.
+    pub fn drilled_on(self) -> u32 {
+        match self.level {
+            0 => 0,
+            l => self
+                .due
+                .saturating_sub(INTERVALS[(l.min(MAX_LEVEL) - 1) as usize]),
+        }
+    }
 }
 
 /// "italian/0:2:20100;..." to and from (chapter key, memory) pairs.

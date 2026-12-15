@@ -67,6 +67,8 @@ pub enum Route {
     BookLesson(usize, bool),
     /// The next line due for review.
     ReviewDue,
+    /// Sign in / profile.
+    Account,
 }
 
 impl Route {
@@ -139,6 +141,7 @@ impl Route {
                 .map(|i| Route::Opening(i, true))
                 .unwrap_or(Route::Openings),
             ["learn", "review"] => Route::ReviewDue,
+            ["account"] => Route::Account,
             ["learn", slug] => crate::learn::course_index(slug)
                 .map(Route::Course)
                 .unwrap_or(Route::Openings),
@@ -194,6 +197,7 @@ impl Route {
                 )
             }
             Route::ReviewDue => "#/learn/review".into(),
+            Route::Account => "#/account".into(),
             Route::BookLesson(i, d) => {
                 format!("#/openings/{i}/learn{}", if *d { "/drill" } else { "" })
             }
@@ -316,8 +320,19 @@ pub fn App() -> impl IntoView {
         }
     };
 
+    crate::profile::start();
+    let pulled = crate::profile::ctx().pulled;
     let page = move || {
-        match route.get() {
+        let r = route.get();
+        // Progress from another device redraws overview pages, never a drill or puzzle
+        // in progress.
+        if matches!(
+            r,
+            Route::Home | Route::Openings | Route::Course(_) | Route::ReviewDue
+        ) {
+            pulled.track();
+        }
+        match r {
         Route::Home => view! { <crate::home::Home/> }.into_any(),
         Route::Games { site, user, month } => {
             view! { <crate::games::Games site=site user=user month=month/> }.into_any()
@@ -341,6 +356,7 @@ pub fn App() -> impl IntoView {
         }
         Route::ReviewDue => view! { <crate::learn::Review/> }.into_any(),
         Route::BookLesson(i, d) => view! { <WithBook><crate::learn::BookLesson index=i drill=d/></WithBook> }.into_any(),
+        Route::Account => view! { <crate::profile::Account/> }.into_any(),
     }
     };
 
@@ -352,13 +368,14 @@ pub fn App() -> impl IntoView {
                 <span class="brand-name">"Hindsight"</span>
             </a>
             <nav class="topbar-nav">
-                <a href="#/" class:active=move || !matches!(route.get(), Route::Puzzles | Route::Openings | Route::Opening(..) | Route::Course(..) | Route::Lesson(..) | Route::BookLesson(..) | Route::ReviewDue)>"Review"</a>
+                <a href="#/" class:active=move || !matches!(route.get(), Route::Account | Route::Puzzles | Route::Openings | Route::Opening(..) | Route::Course(..) | Route::Lesson(..) | Route::BookLesson(..) | Route::ReviewDue)>"Review"</a>
                 <a href="#/puzzles" class:active=move || route.get() == Route::Puzzles>"Puzzles"</a>
                 <a href="#/openings" class:active=move || matches!(route.get(), Route::Openings | Route::Opening(..) | Route::Course(..) | Route::Lesson(..) | Route::BookLesson(..) | Route::ReviewDue)>"Openings"</a>
                 <button class="sound-btn" on:click=toggle_sound
                     aria-label=move || if muted.get() { "Turn sound on" } else { "Turn sound off" }
                     title=move || if muted.get() { "Sound off" } else { "Sound on" }
                     inner_html=move || if muted.get() { ICON_MUTED } else { ICON_SOUND }></button>
+                <crate::profile::ProfileButton active=Signal::derive(move || route.get() == Route::Account)/>
             </nav>
         </header>
         <main class="page">{page}</main>

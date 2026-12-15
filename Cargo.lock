@@ -1833,6 +1833,7 @@ dependencies = [
  "js-sys",
  "leptos",
  "review-core",
+ "serde_json",
  "shakmaty",
  "wasm-bindgen",
  "wasm-bindgen-futures",

@@ -43,6 +43,11 @@ Everything runs in the browser — no server:
   (`web/build.rs`) so browsers keep them until they change. The puzzles are split into 20 rating
   bands (`web/assets/puzzles/NN.txt`): only the bands near the player's rating are downloaded
   (~85 KB instead of ~410 KB). Native builds and tests compile the book in.
+- **Profiles:** sign in with a username and password (`#/account`) and course progress,
+  learned openings and the puzzle rating sync across devices. The password never leaves the
+  browser: it is stretched with PBKDF2 (600k rounds) and only the result is sent; the server
+  stores a salted hash of that. Progress from two devices is merged, never overwritten
+  (`core/src/sync.rs`). Server: `functions/api/[[route]].js` (Cloudflare Pages Functions + KV).
 
 ## Layout
 
@@ -50,8 +55,9 @@ Everything runs in the browser — no server:
 |---|---|
 | `core/` | Pure Rust logic, unit-tested natively (`cargo test -p review-core`) |
 | `web/` | Leptos UI, Stockfish assets, `_headers`, `index.html` |
+| `functions/` | Profile API (Cloudflare Pages Functions), deployed with the site |
 | `tools/` | Offline Rust tools: `pick_puzzles` (puzzle set from the Lichess dump), `deepen_openings` (main-line continuations from Polyglot books + Stockfish), `serve` (local static server) |
-| `e2e/` | Playwright tests on mocked chess.com/Lichess: `smoke.js` (search to finished review; fails on page errors), `data.js` (data files on demand, failures and recovery) |
+| `e2e/` | Playwright tests on mocked chess.com/Lichess: `smoke.js` (search to finished review; fails on page errors), `data.js` (data files on demand, failures and recovery), `profile.js` (profiles and sync across two browsers) |
 
 ## Build
 
@@ -71,6 +77,10 @@ Every push to `main` runs `.github/workflows/deploy.yml`: `build.sh` installs Ru
 builds into `web/dist`, and `wrangler pages deploy` uploads it to the `hindsight` Pages project.
 It needs the repo secret `CLOUDFLARE_API_TOKEN` (a token with *Account → Cloudflare Pages → Edit*).
 
+Profiles need a KV namespace bound to the Pages project as `PROFILES` (dashboard: Workers & Pages →
+hindsight → Settings → Bindings → Add → KV namespace). Without it the API answers 503 and the
+profile page says profiles aren't switched on.
+
 `web/_headers` (copied into `dist`) sets long cache lifetimes for the engine and assets, and
 security headers (no framing, no plugins); `web/_redirects` maps old file names.
 
@@ -81,6 +91,9 @@ cargo test -p review-core
 cd web && trunk build && cd .. && cargo run -p tools --release --bin serve &
 node e2e/smoke.js http://127.0.0.1:8080/
 node e2e/data.js http://127.0.0.1:8080/     # data files, failures and Retry, request sharing (SLOW=1: timeouts)
+# Profiles need the API too: serve with wrangler (local KV) instead
+npx wrangler pages dev web/dist --kv PROFILES --port 8790 &
+node e2e/profile.js http://localhost:8790/
 ```
 
 ## Credits / licences
