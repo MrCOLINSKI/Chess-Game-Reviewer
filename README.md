@@ -57,7 +57,7 @@ Everything runs in the browser — no server:
 | `web/` | Leptos UI, Stockfish assets, `_headers`, `index.html` |
 | `server/` | Profile API in Rust (Cloudflare worker; `build.sh` builds it into `web/dist/_worker.js`) |
 | `tools/` | Offline Rust tools: `pick_puzzles` (puzzle set from the Lichess dump), `deepen_openings` (main-line continuations from Polyglot books + Stockfish), `serve` (local static server) |
-| `e2e/` | Playwright tests on mocked chess.com/Lichess: `smoke.js` (search to finished review; fails on page errors), `data.js` (data files on demand, failures and recovery), `profile.js` (profiles and sync across two browsers) |
+| `e2e/` | Browser tests in Rust (Chromium over the DevTools protocol, fake chess.com/Lichess APIs): `smoke` (search to finished review; fails on page errors), `data` (data files on demand, failures and recovery), `profile` (profiles, sync across two browsers, pictures) |
 
 ## Build
 
@@ -87,13 +87,13 @@ security headers (no framing, no plugins); `web/_redirects` maps old file names.
 ## Tests
 
 ```bash
-cargo test -p review-core
+cargo test -p review-core -p server
 cd web && trunk build && cd .. && cargo run -p tools --release --bin serve &
-node e2e/smoke.js http://127.0.0.1:8080/
-node e2e/data.js http://127.0.0.1:8080/     # data files, failures and Retry, request sharing (SLOW=1: timeouts)
-# Profiles need the API too: serve with wrangler (local KV) instead
+cargo run -p e2e --bin smoke -- http://127.0.0.1:8080/
+cargo run -p e2e --bin data -- http://127.0.0.1:8080/   # data files, failures and Retry, request sharing (SLOW=1: timeouts)
+# Profiles need the API too: build the worker (end of build.sh), serve with wrangler's local KV
 npx wrangler pages dev web/dist --kv PROFILES --port 8790 &
-node e2e/profile.js http://localhost:8790/
+cargo run -p e2e --bin profile -- http://localhost:8790/
 ```
 
 ## Credits / licences

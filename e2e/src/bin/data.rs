@@ -1,0 +1,204 @@
+//! Data loading: the opening book and puzzle set fetched on demand, their URLs, failures and
+//! recovery, request sharing.
+//! Usage: cargo run -p e2e --bin data -- [baseUrl]   (SLOW=1 adds the 45 s timeout check)
+use e2e::{Reply, Run, Tab};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Arc;
+
+/// Data files (.txt) requested from the site.
+fn data(p: &Tab) -> Vec<String> {
+    p.requested(|u| u.split('?').next().is_some_and(|u| u.ends_with(".txt")))
+}
+
+fn clean(u: &str, prefix: &str) -> bool {
+    u.strip_prefix(prefix)
+        .and_then(|r| r.strip_prefix(".txt?v="))
+        .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// A puzzle band: /puzzles/NN.txt?v=<hash>.
+fn is_band(u: &str) -> bool {
+    u.strip_prefix("/puzzles/").is_some_and(|r| {
+        r.len() > 2 && r.as_bytes()[..2].iter().all(u8::is_ascii_digit) && clean(&r[2..], "")
+    })
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let mut run = Run::start("http://127.0.0.1:8080/").await?;
+    let base = run.base.clone();
+
+    // The book is fetched on first use only, once, with a clean versioned URL.
+    {
+        let p = run.tab(1280, 860).await?;
+        p.mock_chesscom();
+        p.goto(&base).await?;
+        p.wait(".hero h1").await?;
+        run.check(data(&p).is_empty(), "home page loads no data files");
+        p.hash("#/openings").await?;
+        p.wait(".op-grid").await?;
+        p.hash("#/").await?;
+        p.wait(".hero h1").await?;
+        p.eval("new MutationObserver(() => { if (document.querySelector('.loading-page')) window.__spun = true; }).observe(document.body, { childList: true, subtree: true })").await?;
+        p.hash("#/openings").await?;
+        p.wait(".op-grid").await?;
+        let spun = p.eval("!!window.__spun").await?.as_bool().unwrap_or(true);
+        run.check(!spun, "openings shows no spinner once the book is loaded");
+        let d = data(&p);
+        run.check(
+            d.len() == 1 && clean(&d[0], "/openings"),
+            format!("one clean book request ({d:?})"),
+        );
+        p.hash("#/puzzles").await?;
+        p.wait(".puzzles .board svg").await?;
+        p.sleep(4000).await;
+        let d = data(&p);
+        let bands: Vec<&String> = d.iter().filter(|u| is_band(u)).collect();
+        run.check(
+            bands.len() == 20 && d.iter().all(|u| !u.contains("puzzles") || is_band(u)),
+            format!("puzzles: the bands near the player first, then the rest in the background, clean URLs ({})", bands.len()),
+        );
+        // With the site open, puzzles keep coming after the connection drops.
+        p.offline(true).await?;
+        for _ in 0..8 {
+            p.click(".pz-tool, .pz-next", "").await.ok();
+            p.sleep(600).await;
+        }
+        p.hash("#/").await?;
+        p.wait(".hero h1").await?;
+        p.hash("#/puzzles").await?;
+        run.check(
+            p.wait_for(".puzzles .board svg", "", 10).await,
+            "offline: puzzles keep coming, also after leaving the page",
+        );
+        p.offline(false).await?;
+        // Offline on purpose: files never loaded (the home page's icons) couldn't be fetched.
+        let errors: Vec<String> = p
+            .errors()
+            .into_iter()
+            .filter(|e| !e.contains("ERR_INTERNET_DISCONNECTED"))
+            .collect();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
+    // The book arriving while its page is being set up (prefetch, then straight to the page).
+    {
+        let p = run.tab(1280, 860).await?;
+        p.goto(&base).await?;
+        p.wait(".hero h1").await?;
+        p.eval("document.querySelector('.search input').focus()")
+            .await?;
+        p.hash("#/openings").await?;
+        run.check(
+            p.wait_for(".op-grid", "", 10).await,
+            "openings shows after a prefetch started just before it",
+        );
+    }
+
+    // Failures show Retry and recover; a new visit tries again by itself.
+    {
+        let p = run.tab(1280, 860).await?;
+        let book_down = Arc::new(AtomicBool::new(true));
+        let puzzles_down = Arc::new(AtomicBool::new(true));
+        let (b, z) = (book_down.clone(), puzzles_down.clone());
+        p.route(move |u| {
+            (u.contains("/openings.txt") && b.load(Relaxed))
+                .then(|| Reply::Fake(503, "text/plain", "down".into()))
+        });
+        p.route(move |u| {
+            (u.contains("/puzzles/") && z.load(Relaxed))
+                .then(|| Reply::Fake(200, "text/html", "<!doctype html><p>not puzzles".into()))
+        });
+        p.goto(&format!("{base}#/openings")).await?;
+        p.wait(".empty button").await?;
+        run.check(
+            p.text(".empty").await.contains("opening book"),
+            "book failure says so, with Retry",
+        );
+        book_down.store(false, Relaxed);
+        p.click(".empty button", "Retry").await?;
+        run.check(
+            p.wait_for(".op-grid", "", 30).await,
+            "book loads after Retry",
+        );
+        p.hash("#/puzzles").await?;
+        p.wait(".puzzles .empty button").await?;
+        run.check(
+            p.text(".puzzles .empty").await.contains("puzzles"),
+            "an error page instead of puzzles shows Retry",
+        );
+        p.hash("#/").await?;
+        p.wait(".hero h1").await?;
+        p.hash("#/puzzles").await?;
+        run.check(
+            p.wait_for(".puzzles .empty button", "", 30).await,
+            "a failed puzzle set isn't kept: the next visit asks again",
+        );
+        puzzles_down.store(false, Relaxed);
+        p.click(".puzzles .empty button", "").await?;
+        run.check(
+            p.wait_for(".puzzles .board svg", "", 30).await,
+            "puzzles load after Retry",
+        );
+    }
+
+    // A review opened directly loads the game and the book together.
+    {
+        let p = run.tab(1280, 860).await?;
+        p.mock_chesscom();
+        p.goto(&format!("{base}#/r/testuser/2024/10/live-1001"))
+            .await?;
+        p.wait(".review .board svg").await?;
+        p.wait_for(".progress.done", "", 120).await;
+        let first = p.eval("document.querySelector('.mv .mico')?.title").await?;
+        let d = data(&p);
+        run.check(
+            d.len() == 1 && first == "Book",
+            format!("direct review: one book request, book moves graded ({first})"),
+        );
+        run.check(
+            p.text(".rh-title .opening").await.contains("Philidor"),
+            "direct review: opening named",
+        );
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
+    // Two parts of a page asking for the same URL share one request.
+    {
+        let p = run.tab(1280, 860).await?;
+        p.mock_lichess();
+        p.goto(&format!("{base}#/lu/LichessUser")).await?;
+        p.wait(".game:not(.skeleton)").await?;
+        p.sleep(500).await;
+        let api = p.requested(|u| u.starts_with("https://lichess.org"));
+        let profile = api.iter().filter(|u| *u == "/api/user/lichessuser").count();
+        run.check(
+            profile == 1,
+            format!("Lichess profile fetched once ({api:?})"),
+        );
+    }
+
+    // A request that never answers gives up and offers Retry.
+    if std::env::var("SLOW").is_ok() {
+        let p = run.tab(1280, 860).await?;
+        p.mock_chesscom();
+        let hang = Arc::new(AtomicBool::new(true));
+        let h = hang.clone();
+        p.route(move |u| {
+            (h.load(Relaxed) && u.starts_with("https://api.chess.com") && u.ends_with("archives"))
+                .then_some(Reply::Hang)
+        });
+        p.goto(&format!("{base}#/u/testuser")).await?;
+        let ok = p.wait_for(".empty button", "Retry", 70).await;
+        run.check(ok, "a hung request ends in Retry");
+        hang.store(false, Relaxed);
+        if ok {
+            p.click(".empty button", "Retry").await?;
+            p.wait(".game:not(.skeleton)").await?;
+        }
+    }
+
+    run.finish().await;
+    Ok(())
+}
