@@ -199,6 +199,56 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
+    // Your lines: due, coming up and not yet drilled, each pickable; course filter.
+    {
+        let p = run.tab(390, 860).await?;
+        p.init_script(
+            "if (!sessionStorage.seeded) { sessionStorage.seeded = 1; \
+             localStorage.setItem('crs_mem', 'italian/0:2:1;italian/1:1:999999;italian/2:0:0;traps/0:1:1'); }",
+        )
+        .await?;
+        p.goto(&format!("{base}#/openings")).await?;
+        p.click(".crs-review", "to review today").await?;
+        p.wait(".review-list h1").await?;
+        let heads = p
+            .eval("[...document.querySelectorAll('.review-list .op-section')].map(e => e.textContent).join('|')")
+            .await?;
+        run.check(
+            heads == "Due today (2)|Coming up (1)|Not played from memory yet (1)",
+            format!("your lines grouped by when they're due ({heads})"),
+        );
+        p.click(".rv-filter .site-opt", "Italian Game").await?;
+        run.check(
+            p.wait_for(".review-list .op-section", "Due today (1)", 5)
+                .await,
+            "course filter",
+        );
+        // Pick a line that isn't due: practise it, then come back to the list.
+        p.click(".rv-row:not(.due) button", "Practise now").await?;
+        run.check(
+            p.wait_for(".lesson", "", 10).await
+                && p.eval("location.hash").await?.as_str() == Some("#/learn/italian/1/drill"),
+            "a line that isn't due can be picked",
+        );
+        p.hash("#/learn/review").await?;
+        p.click(".rv-all", "").await?;
+        let h = p.eval("location.hash").await?;
+        run.check(
+            p.wait_for(".board", "", 10).await
+                && h.as_str().is_some_and(|h| h.starts_with("#/learn/")),
+            format!("review all starts the due lines ({h})"),
+        );
+        run.check(
+            p.eval("sessionStorage.getItem('crs_review')")
+                .await?
+                .as_str()
+                == Some("1"),
+            "review all queues them",
+        );
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
     run.finish().await;
     Ok(())
 }

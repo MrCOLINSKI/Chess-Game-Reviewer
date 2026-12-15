@@ -873,3 +873,30 @@ svg.ui .f { fill: currentColor; }
   :root:not([data-theme="light"]) .crs-side.black::before, :root:not([data-theme="light"]) .side-dot.black { box-shadow: inset 0 0 0 1.5px #8a9088; }
   :root:not([data-theme="light"]) .site-opt.active { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
 }
+
+/* Your lines: pick what to review */
+.review-list h1 { margin: 6px 0 14px; }
+.rv-filter { flex-wrap: wrap; margin-bottom: 14px; max-width: 100%; }
+.rv-all { width: 100%; flex: none; margin-bottom: 4px; }
+.crs-review.open { cursor: pointer; }
+.crs-review.open:hover { border-color: var(--accent); color: var(--text); }
+.rv-caught { margin: 0 0 4px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.rv-note { margin: -4px 0 10px; }
+.rv-list { display: grid; gap: 10px; }
+.rv-row { display: flex; align-items: center; gap: 14px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.rv-row.due { border-color: color-mix(in srgb, #d9a22a 45%, var(--line)); }
+.rv-row .op-thumb { width: 72px; height: 72px; flex: none; }
+.rv-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.rv-name { font-size: 15.5px; overflow-wrap: anywhere; }
+.rv-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rv-level { display: inline-flex; gap: 3px; }
+.rv-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.rv-dot.on { background: var(--win); box-shadow: none; }
+.rv-btns { display: flex; flex-direction: column; align-items: stretch; gap: 4px; flex: none; }
+@media (max-width: 560px) {
+  .rv-row { flex-wrap: wrap; }
+  .rv-row .op-thumb { width: 60px; height: 60px; }
+  .rv-text { flex-basis: calc(100% - 80px); }
+  .rv-btns { flex-direction: row; width: 100%; }
+  .rv-btns .btn { flex: 1; justify-content: center; }
+}

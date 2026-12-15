@@ -559,7 +559,7 @@ fn tiles(st: &Stats) -> impl IntoView {
             {tile(st.streak.to_string(), "Day streak", "#/openings", (st.streak > 0).then_some("flame"))}
             {tile(st.lines.to_string(), "Course lines learned", "#/openings", None)}
             {tile(st.openings.to_string(), "Openings learned", "#/openings", None)}
-            {tile(st.due.to_string(), "Lines to review today", if st.due > 0 { "#/learn/review" } else { "#/openings" }, None)}
+            {tile(st.due.to_string(), "Lines to review today", "#/learn/review", None)}
         </div>
     }
 }
