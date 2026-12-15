@@ -264,6 +264,79 @@ async fn main() -> anyhow::Result<()> {
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }
 
+    // Openings: a family's lines grouped by variation; each opening listed once.
+    {
+        let p = run.tab(1280, 900).await?;
+        p.goto(&format!("{base}#/openings")).await?;
+        p.click(".op-card", "Sicilian Defense").await?;
+        p.wait(".op-group").await?;
+        let groups = p
+            .eval("[...document.querySelectorAll('.op-group-name')].map(e => e.textContent)")
+            .await?;
+        let names: Vec<&str> = groups
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+            .unwrap_or_default();
+        run.check(
+            names.first() == Some(&"Main line")
+                && names.contains(&"Najdorf Variation")
+                && names.contains(&"Dragon Variation"),
+            format!("Sicilian grouped by variation ({} groups)", names.len()),
+        );
+        p.click(".op-group summary", "Najdorf Variation").await?;
+        run.check(
+            p.wait_for(".op-group[open] .op-row", "English Attack", 5)
+                .await,
+            "a group opens to its sub-lines",
+        );
+        let dupes = p
+            .eval("(() => { const t = [...document.querySelectorAll('.op-group-list .op-row b')].map(e => e.closest('.op-group').querySelector('.op-group-name').textContent + '/' + e.textContent); return t.length - new Set(t).size; })()")
+            .await?;
+        run.check(
+            dupes == 0,
+            format!("no duplicate openings in a group ({dupes})"),
+        );
+        p.click(".btn.ghost", "Sicilian Defense").await?;
+        p.fill("input[type=search]", "Giuoco Pianissimo").await?;
+        p.sleep(400).await;
+        let same = p
+            .eval("[...document.querySelectorAll('.list .op-row .op-name')].filter(e => e.textContent.trim() === 'Italian Game: Classical Variation, Giuoco Pianissimo').length")
+            .await?;
+        run.check(
+            same == 1,
+            format!("search lists an opening once, not per move order ({same})"),
+        );
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
+    // Piece sets: Merida by default; a picked set is used on every board and kept.
+    {
+        let p = run.tab(1100, 900).await?;
+        p.goto(&format!("{base}#/account")).await?;
+        p.wait(".piece-opt").await?;
+        let vb = "document.getElementById('wn')?.getAttribute('viewBox') ?? 'g'";
+        run.check(
+            p.exists(".piece-opt.active", "Merida").await
+                && p.eval(vb).await?.as_str() == Some("0 0 50 50"),
+            "Merida pieces by default",
+        );
+        p.click(".piece-opt", "Kosal").await?;
+        run.check(
+            p.eval(vb).await?.as_str() == Some("0 0 81 81"),
+            "picking a set swaps the pieces",
+        );
+        p.reload().await?;
+        p.wait(".piece-opt").await?;
+        run.check(
+            p.exists(".piece-opt.active", "Kosal").await
+                && p.local("pieces").await.as_deref() == Some("kosal"),
+            "piece set kept after reload",
+        );
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
     run.finish().await;
     Ok(())
 }

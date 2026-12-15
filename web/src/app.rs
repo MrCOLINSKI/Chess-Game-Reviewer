@@ -1,6 +1,5 @@
 //! Top-level app: hash routing, shared state and the page shell.
 use crate::assets::WithBook;
-use crate::board::SPRITE;
 use crate::util;
 use leptos::prelude::*;
 
@@ -327,6 +326,8 @@ pub fn App() -> impl IntoView {
         }
     };
 
+    let pieces = crate::board::Pieces(RwSignal::new(crate::board::piece_set()));
+    provide_context(pieces);
     crate::profile::start();
     crate::scan::start();
     let pulled = crate::profile::ctx().pulled;
@@ -370,7 +371,7 @@ pub fn App() -> impl IntoView {
     };
 
     view! {
-        <div inner_html=SPRITE style="position:absolute;width:0;height:0;overflow:hidden"></div>
+        <div inner_html=move || crate::board::sprite(pieces.0.get()) style="position:absolute;width:0;height:0;overflow:hidden"></div>
         <header class="topbar">
             <a class="brand" href="#/">
                 <span class="brand-mark" aria-hidden="true" inner_html=BRAND_GLYPH></span>
@@ -389,7 +390,7 @@ pub fn App() -> impl IntoView {
         </header>
         <main class="page">{page}</main>
         <footer class="footer">
-            "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com and Lichess public APIs. Puzzles and openings from Lichess open data (CC0). Pieces by Cburnett (CC BY-SA 3.0). Not affiliated with chess.com or Lichess."
+            "Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com and Lichess public APIs. Puzzles and openings from Lichess open data (CC0). Pieces: Merida (Armando Hernandez Marroquin, GPLv2+), Celtic (Maurizio Monge, MIT), Kosal (Kosal Sen, CC BY 4.0), Classic (Cburnett, CC BY-SA 3.0). Not affiliated with chess.com or Lichess."
         </footer>
     }
 }

@@ -5,7 +5,33 @@ use review_core::review::Class;
 use shakmaty::{Chess, Color, Position, Role};
 use std::fmt::Write;
 
-pub const SPRITE: &str = include_str!("pieces.svg");
+/// Piece sets: (stored key, label, sprite). Each sprite defines "wk" … "bp" in a 40-unit square.
+pub const PIECE_SETS: [(&str, &str, &str); 4] = [
+    ("merida", "Merida", include_str!("pieces/merida.svg")),
+    ("celtic", "Celtic", include_str!("pieces/celtic.svg")),
+    ("kosal", "Kosal", include_str!("pieces/kosal.svg")),
+    ("classic", "Classic", include_str!("pieces/classic.svg")),
+];
+
+/// The piece set picked on this device (Merida unless another was chosen).
+pub fn piece_set() -> &'static str {
+    let saved = crate::util::store_get("pieces").unwrap_or_default();
+    PIECE_SETS
+        .iter()
+        .find(|(k, _, _)| *k == saved)
+        .map_or(PIECE_SETS[0].0, |(k, _, _)| k)
+}
+
+pub fn sprite(set: &str) -> &'static str {
+    PIECE_SETS
+        .iter()
+        .find(|(k, _, _)| *k == set)
+        .map_or(PIECE_SETS[0].2, |(_, _, s)| s)
+}
+
+/// The piece set shown everywhere; changing it redraws every board.
+#[derive(Clone, Copy)]
+pub struct Pieces(pub RwSignal<&'static str>);
 const SQ: f64 = 40.0;
 
 pub struct BoardState<'a> {

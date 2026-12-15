@@ -783,6 +783,21 @@ fn appearance() -> impl IntoView {
                 on:click=move |_| { util::set_theme(value, true); theme.set(value.to_string()); }>{label}</button>
         }
     };
+    let pieces = expect_context::<crate::board::Pieces>().0;
+    let sets = crate::board::PIECE_SETS
+        .iter()
+        .map(|&(key, label, _)| {
+            view! {
+                <button type="button" class="piece-opt" class:active=move || pieces.get() == key
+                    aria-pressed=move || (pieces.get() == key).to_string()
+                    on:click=move |_| { util::store_set("pieces", key); pieces.set(key); }>
+                    // Drawn from the set's own sprite so each option shows its pieces.
+                    <span class="piece-opt-img" inner_html=piece_sample(key)></span>
+                    <span>{label}</span>
+                </button>
+            }
+        })
+        .collect_view();
     view! {
         <div class="acct-appearance">
             <span class="acct-fav-label">"Appearance"</span>
@@ -790,7 +805,52 @@ fn appearance() -> impl IntoView {
                 {opt("", "Auto")}{opt("light", "Light")}{opt("dark", "Dark")}
             </div>
         </div>
+        <div class="acct-appearance acct-pieces">
+            <span class="acct-fav-label">"Pieces"</span>
+            <div class="piece-pick" role="group" aria-label="Piece set">{sets}</div>
+        </div>
     }
+}
+
+/// A white and a black knight from one piece set, as a standalone picture (an image, so its
+/// ids and styles can't clash with the set in use).
+fn piece_sample(key: &str) -> String {
+    let sprite = crate::board::sprite(key);
+    let pick = |id: &str| {
+        let start = sprite.find(&format!(r#"id="{id}""#)).unwrap_or(0);
+        let open = sprite[..start].rfind('<').unwrap_or(0);
+        let tag = &sprite[open..start];
+        let close = if tag.starts_with("<svg") {
+            "</svg>"
+        } else {
+            "</g>"
+        };
+        // Nested elements of the same kind: find the matching close by counting.
+        let name = if close == "</svg>" { "<svg" } else { "<g" };
+        let (mut depth, mut i) = (0i32, open);
+        while i < sprite.len() {
+            if sprite[i..].starts_with(name) {
+                depth += 1;
+                i += name.len();
+            } else if sprite[i..].starts_with(close) {
+                depth -= 1;
+                i += close.len();
+                if depth == 0 {
+                    break;
+                }
+            } else {
+                i += sprite[i..].chars().next().map_or(1, char::len_utf8);
+            }
+        }
+        sprite[open..i].to_string()
+    };
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 80 40"><g>{}</g><g transform="translate(40 0)">{}</g></svg>"#,
+        pick("wn"),
+        pick("bn")
+    );
+    let data: String = js_sys::encode_uri_component(&svg).into();
+    format!(r#"<img alt="" src="data:image/svg+xml,{data}">"#)
 }
 
 fn course_rows() -> impl IntoView {

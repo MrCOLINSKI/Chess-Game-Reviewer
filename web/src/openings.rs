@@ -136,10 +136,21 @@ fn blurb(name: &str) -> Option<&'static str> {
 }
 
 /// Lines practised start to finish without a mistake (indices into `lines()`).
+/// Lines practised cleanly; a line counts for every move order of the same opening.
 fn learned() -> std::collections::HashSet<usize> {
-    crate::util::store_get("op_learned")
+    let mut set: std::collections::HashSet<usize> = crate::util::store_get("op_learned")
         .map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if !lines().is_empty() {
+        let extra: Vec<usize> = set
+            .iter()
+            .filter_map(|i| unique().others.get(i))
+            .flatten()
+            .copied()
+            .collect();
+        set.extend(extra);
+    }
+    set
 }
 
 pub fn mark_learned(i: usize) {
@@ -172,7 +183,47 @@ fn numbered<S: AsRef<str>>(moves: &[S]) -> String {
     out
 }
 
-/// Index of every line, grouped by family, biggest families first. Worked out once.
+/// One line per opening name, and the other move orders of each name. The book often has
+/// several lines with the same name (transpositions, e.g. 17 ways into the Giuoco
+/// Pianissimo); the one kept is the shortest, so lists show each opening once.
+struct Unique {
+    keep: Vec<usize>,
+    others: std::collections::HashMap<usize, Vec<usize>>,
+}
+
+fn unique() -> &'static Unique {
+    static U: std::sync::OnceLock<Unique> = std::sync::OnceLock::new();
+    U.get_or_init(|| {
+        let mut by_name: std::collections::HashMap<&'static str, Vec<usize>> = Default::default();
+        let mut order: Vec<&'static str> = Vec::new();
+        for (i, l) in lines().iter().enumerate() {
+            by_name
+                .entry(l.name)
+                .or_insert_with(|| {
+                    order.push(l.name);
+                    Vec::new()
+                })
+                .push(i);
+        }
+        let mut keep = Vec::with_capacity(order.len());
+        let mut others = std::collections::HashMap::new();
+        for name in order {
+            let mut v = by_name.remove(name).unwrap_or_default();
+            v.sort_by_key(|&i| (lines()[i].moves.len(), i));
+            let main = v[0];
+            keep.push(main);
+            if v.len() > 1 {
+                for &i in &v {
+                    others.insert(i, v.iter().copied().filter(|&j| j != i).collect());
+                }
+            }
+        }
+        keep.sort_unstable();
+        Unique { keep, others }
+    })
+}
+
+/// Index of every opening (one per name), grouped by family, biggest families first.
 fn families() -> &'static [(&'static str, Vec<usize>)] {
     static FAMILIES: std::sync::OnceLock<Vec<(&'static str, Vec<usize>)>> =
         std::sync::OnceLock::new();
@@ -182,7 +233,8 @@ fn families() -> &'static [(&'static str, Vec<usize>)] {
     FAMILIES.get_or_init(|| {
         let mut out: Vec<(&'static str, Vec<usize>)> = Vec::new();
         let mut index: std::collections::HashMap<&'static str, usize> = Default::default();
-        for (i, l) in lines().iter().enumerate() {
+        for &i in &unique().keep {
+            let l = &lines()[i];
             let slot = *index.entry(l.family()).or_insert_with(|| {
                 out.push((l.family(), Vec::new()));
                 out.len() - 1
@@ -222,7 +274,103 @@ fn line_row(i: usize, done: bool) -> impl IntoView {
                 {done.then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}
                 <b>{l.family().to_string()}</b>
                 {l.variation().map(|v| format!(": {v}"))}
-                {l.detail.as_ref().map(|d| format!(" ({d})"))}
+            </span>
+            <span class="op-moves">{preview}</span>
+            <span class="op-eco">{l.eco}</span>
+        </button>
+    }
+}
+
+/// The variation a line belongs to within its family: "Najdorf Variation" for
+/// "Sicilian Defense: Najdorf Variation, English Attack"; `None` for the family's main line.
+fn group_of(l: &Line) -> Option<&'static str> {
+    l.variation()
+        .map(|v| v.split(',').next().unwrap_or(v).trim())
+}
+
+/// One family's openings, each variation a collapsible group with its sub-lines.
+fn family_groups(fam: &'static str, done: &std::collections::HashSet<usize>) -> impl IntoView {
+    let idx = families()
+        .iter()
+        .find(|(f, _)| *f == fam)
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    let mut groups: Vec<(Option<&'static str>, Vec<usize>)> = Vec::new();
+    for i in idx {
+        let g = group_of(&lines()[i]);
+        match groups.iter_mut().find(|(k, _)| *k == g) {
+            Some((_, v)) => v.push(i),
+            None => groups.push((g, vec![i])),
+        }
+    }
+    for (_, v) in groups.iter_mut() {
+        v.sort_by_key(|&i| (lines()[i].moves.len(), i));
+    }
+    // The family's own main line first, then the variations with the most lines.
+    groups.sort_by_key(|(g, v)| (g.is_some(), std::cmp::Reverse(v.len()), *g));
+    let total: usize = groups.iter().map(|(_, v)| v.len()).sum();
+    let single = groups.len() == 1;
+    let rows = groups
+        .into_iter()
+        .map(|(g, v)| {
+            let n = v.len();
+            let got = v.iter().filter(|i| done.contains(i)).count();
+            let head = &lines()[v[0]];
+            let preview = numbered(&head.moves[..head.moves.len().min(8)]);
+            let title = g.unwrap_or("Main line").to_string();
+            let items = v
+                .iter()
+                .map(|&i| {
+                    let l = &lines()[i];
+                    let label = match l.variation().and_then(|x| x.split_once(',')) {
+                        Some((_, sub)) => sub.trim().to_string(),
+                        None if g.is_some() => "Main line".to_string(),
+                        None => fam.to_string(),
+                    };
+                    sub_row(i, label, done.contains(&i))
+                })
+                .collect_view();
+            if n == 1 && !single {
+                let i = v[0];
+                let mark = done.contains(&i);
+                return view! {
+                    <button class="op-group op-group-one" on:click=move |_| go(Route::Opening(i, false))>
+                        <span class="op-group-ico">{mark.then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}</span>
+                        <span class="op-group-name">{title}</span>
+                        <span class="op-moves">{numbered(&lines()[i].moves)}</span>
+                        <span class="op-eco">{lines()[i].eco}</span>
+                    </button>
+                }
+                .into_any();
+            }
+            view! {
+                <details class="op-group" open=single>
+                    <summary>
+                        <span class="op-group-name">{title}</span>
+                        <span class="op-moves">{preview}</span>
+                        <span class="muted small op-group-n">{if got > 0 { format!("{got}/{n} learned") } else { format!("{n} line{}", if n == 1 { "" } else { "s" }) }}</span>
+                    </summary>
+                    <div class="list op-group-list">{items}</div>
+                </details>
+            }
+            .into_any()
+        })
+        .collect_view();
+    view! {
+        <div class="muted small count">{format!("{total} opening{} in {fam}", if total == 1 { "" } else { "s" })}</div>
+        <div class="op-groups">{rows}</div>
+    }
+}
+
+fn sub_row(i: usize, label: String, done: bool) -> impl IntoView {
+    let l = &lines()[i];
+    let preview =
+        numbered(&l.moves[..l.moves.len().min(12)]) + if l.moves.len() > 12 { " …" } else { "" };
+    view! {
+        <button class="op-row" on:click=move |_| go(Route::Opening(i, false))>
+            <span class="op-name">
+                {done.then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}
+                <b>{label}</b>
             </span>
             <span class="op-moves">{preview}</span>
             <span class="op-eco">{l.eco}</span>
@@ -243,7 +391,7 @@ fn featured(
                 <button class="op-feat" on:click=move |_| go(Route::Opening(i, false))>
                     <div class="op-thumb" inner_html=thumb(l)></div>
                     <div class="op-feat-text">
-                        <span class="op-card-name">{is_done.then(|| view! { <span class="op-check"><Ico name="check"/></span> })}{l.variation().unwrap_or(l.family()).to_string()}{l.detail.as_ref().map(|d| format!(" ({d})"))}</span>
+                        <span class="op-card-name">{is_done.then(|| view! { <span class="op-check"><Ico name="check"/></span> })}{l.variation().unwrap_or(l.family()).to_string()}</span>
                         <span class="op-moves">{numbered(&l.moves)}</span>
                         <span class="op-blurb">{*text}</span>
                     </div>
@@ -260,9 +408,9 @@ pub fn Openings() -> impl IntoView {
     let family = RwSignal::new(None::<&'static str>);
     let visible = RwSignal::new(PAGE);
     let fams = families();
-    let total = lines().len();
+    let total = unique().keep.len();
     let done = learned();
-    let done_count = done.len();
+    let done_count = unique().keep.iter().filter(|i| done.contains(i)).count();
     let done = StoredValue::new(done);
     let all_fams = RwSignal::new(false);
     Effect::new(move |prev: Option<()>| {
@@ -287,9 +435,10 @@ pub fn Openings() -> impl IntoView {
     let drill = move || {
         let fam = family.get_untracked();
         let g = gambits.get_untracked();
-        let pool: Vec<usize> = lines()
+        let pool: Vec<usize> = unique()
+            .keep
             .iter()
-            .enumerate()
+            .map(|&i| (i, &lines()[i]))
             .filter(|(_, l)| fam.is_none_or(|f| l.family() == f) && (!g || l.is_gambit()))
             .filter(|(_, l)| l.moves.len() >= 4)
             .map(|(i, _)| i)
@@ -334,11 +483,15 @@ pub fn Openings() -> impl IntoView {
             .into_any());
         }
         let fam = family.get();
+        if let (Some(f), true, false) = (fam, q.is_empty(), g) {
+            return done.with_value(|d| family_groups(f, d).into_any());
+        }
         let keys = name_keys();
         let by_moves = q.starts_with(|c: char| c.is_ascii_digit());
-        let mut hits: Vec<usize> = lines()
+        let mut hits: Vec<usize> = unique()
+            .keep
             .iter()
-            .enumerate()
+            .map(|&i| (i, &lines()[i]))
             .filter(|(_, l)| fam.is_none_or(|f| l.family() == f))
             .filter(|(_, l)| !g || l.is_gambit())
             .filter(|(i, l)| {
@@ -384,7 +537,7 @@ pub fn Openings() -> impl IntoView {
         <section class="openings">
             <div class="pz-head op-explorer-head">
                 <h1>"Openings"</h1>
-                <div class="muted small">{format!("{total} named lines · {done_count} practised")}</div>
+                <div class="muted small">{format!("{total} openings · {done_count} practised")}</div>
             </div>
             <div class="search op-search">
                 <span class="search-icon" aria-hidden="true"><Ico name="search"/></span>
@@ -880,7 +1033,13 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             "Black"
         }
     };
-    let (eco, name, title) = (line.eco, line.name, line.title());
+    // The opening's main move order goes by its plain name; other move orders keep their moves.
+    let title = if unique().keep.binary_search(&index).is_ok() {
+        line.name.to_string()
+    } else {
+        line.title()
+    };
+    let (eco, name) = (line.eco, line.name);
     let desc = blurb(name);
     let elo_picker = move || {
         view! {
@@ -1012,6 +1171,26 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                             </div>
                         })
                     }).flatten()}
+                    {unique().others.get(&index).map(|v| {
+                        let mut v = v.clone();
+                        v.sort_by_key(|&i| lines()[i].moves.len());
+                        let n = v.len();
+                        view! {
+                            <div class="op-related">
+                                <div class="muted small">{format!("Same opening, {n} other move order{}", if n == 1 { "" } else { "s" })}</div>
+                                <div class="list">{v.into_iter().take(6).map(|i| {
+                                    let l = &lines()[i];
+                                    let moves = numbered(&l.moves);
+                                    view! {
+                                        <button class="op-row op-order" on:click=move |_| go(Route::Opening(i, false))>
+                                            <span class="op-moves">{moves}</span>
+                                            <span class="op-eco">{l.eco}</span>
+                                        </button>
+                                    }
+                                }).collect_view()}</div>
+                            </div>
+                        }
+                    })}
                     {parent.map(|i| view! {
                         <div class="op-related"><div class="muted small">"Grows out of"</div><div class="list">{line_row(i, learned().contains(&i))}</div></div>
                     })}
