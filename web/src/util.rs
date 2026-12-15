@@ -115,3 +115,28 @@ pub fn game_id(url: &str) -> String {
     let tail = url.split("/game/").nth(1).unwrap_or(url);
     tail.trim_matches('/').replace('/', "-")
 }
+
+/// The chosen theme: "light", "dark", or "" to follow the system.
+pub fn theme() -> String {
+    store_get("theme")
+        .filter(|t| t == "light" || t == "dark")
+        .unwrap_or_default()
+}
+
+/// Applies (and with `save`, remembers) a theme choice on <html data-theme>.
+pub fn set_theme(t: &str, save: bool) {
+    if save {
+        if t.is_empty() {
+            store_remove("theme");
+        } else {
+            store_set("theme", t);
+        }
+    }
+    if let Some(el) = window().document().and_then(|d| d.document_element()) {
+        let _ = if t.is_empty() {
+            el.remove_attribute("data-theme")
+        } else {
+            el.set_attribute("data-theme", t)
+        };
+    }
+}

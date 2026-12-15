@@ -190,6 +190,20 @@ async fn main() -> anyhow::Result<()> {
         "sign out forgets the picture",
     );
 
+    // Appearance: dark on request, kept across reloads, per device.
+    a.click(".acct-appearance .site-opt", "Dark").await?;
+    let bg = "getComputedStyle(document.body).backgroundColor";
+    run.check(a.eval(bg).await? == "rgb(21, 23, 21)", "dark theme applies");
+    a.reload().await?;
+    a.wait(".acct-appearance").await?;
+    let theme = a.eval("document.documentElement.dataset.theme").await?;
+    run.check(theme == "dark", "dark theme kept after reload");
+    run.check(
+        b.eval(bg).await? != "rgb(21, 23, 21)",
+        "theme is per device",
+    );
+    a.click(".acct-appearance .site-opt", "Auto").await?;
+
     // Delete: the name can't sign in any more.
     a.click("button", "Delete profile").await?;
     a.wait(".acct-form").await?;

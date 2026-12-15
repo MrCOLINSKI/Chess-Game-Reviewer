@@ -14,6 +14,7 @@ mod review_view;
 mod samples;
 mod saved;
 mod sound;
+mod update;
 mod util;
 
 fn main() {
@@ -21,5 +22,7 @@ fn main() {
     // Keys earlier versions kept that nothing reads any more.
     util::store_remove("recent_users");
     util::store_remove("puz_hist");
+    util::set_theme(&util::theme(), false);
+    update::watch();
     leptos::mount::mount_to_body(app::App);
 }

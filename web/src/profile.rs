@@ -631,6 +631,26 @@ fn favourites() -> impl IntoView {
     .into_any()
 }
 
+/// Light, dark or the system's choice; kept per device.
+fn appearance() -> impl IntoView {
+    let theme = RwSignal::new(util::theme());
+    let opt = move |value: &'static str, label: &'static str| {
+        view! {
+            <button type="button" class="site-opt" class:active=move || theme.get() == value
+                aria-pressed=move || (theme.get() == value).to_string()
+                on:click=move |_| { util::set_theme(value, true); theme.set(value.to_string()); }>{label}</button>
+        }
+    };
+    view! {
+        <div class="acct-appearance">
+            <span class="acct-fav-label">"Appearance"</span>
+            <div class="site-pick" role="group" aria-label="Appearance">
+                {opt("", "Auto")}{opt("light", "Light")}{opt("dark", "Dark")}
+            </div>
+        </div>
+    }
+}
+
 fn course_rows() -> impl IntoView {
     let mem = crate::learn::all_memory();
     review_core::course::courses()
@@ -776,6 +796,7 @@ pub fn Account() -> impl IntoView {
             {favourites()}
             <h3 class="op-section">"Courses"</h3>
             <div class="acct-courses">{course_rows()}</div>
+            {appearance()}
             <div class="acct-foot">
                 <button class="btn" disabled=move || busy.get() on:click=move |_| out(false)>"Sign out"</button>
                 {move || s.picture.get().is_some().then(|| view! {
@@ -822,6 +843,7 @@ pub fn Account() -> impl IntoView {
                     <p class="muted small">"Signing in keeps all of this and adds it to your profile."</p>
                     {tiles(&st)}
                     {favourites()}
+                    {appearance()}
                 </div>
             </div>
         }
