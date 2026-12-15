@@ -306,25 +306,38 @@ fn family_groups(fam: &'static str, done: &std::collections::HashSet<usize>) -> 
     for (_, v) in groups.iter_mut() {
         v.sort_by_key(|&i| (lines()[i].moves.len(), i));
     }
-    // The family's own main line first, then the variations with the most lines.
-    groups.sort_by_key(|(g, v)| (g.is_some(), std::cmp::Reverse(v.len()), *g));
-    let total: usize = groups.iter().map(|(_, v)| v.len()).sum();
+    // Only named lines: the family's bare "main line" goes when it has variations, and so
+    // does each variation's own entry when it has named sub-lines.
+    if groups.len() > 1 {
+        groups.retain(|(g, _)| g.is_some());
+    }
+    let mut groups: Vec<(Option<&'static str>, String, Vec<usize>)> = groups
+        .into_iter()
+        .map(|(g, mut v)| {
+            let head = &lines()[v[0]];
+            let preview = numbered(&head.moves[..head.moves.len().min(8)]);
+            if g.is_some() && v.len() > 1 {
+                v.retain(|&i| lines()[i].variation().is_some_and(|x| x.contains(',')));
+            }
+            (g, preview, v)
+        })
+        .collect();
+    groups.sort_by_key(|(g, _, v)| (std::cmp::Reverse(v.len()), *g));
+    let total: usize = groups.iter().map(|(_, _, v)| v.len()).sum();
     let single = groups.len() == 1;
     let rows = groups
         .into_iter()
-        .map(|(g, v)| {
+        .map(|(g, preview, v)| {
             let n = v.len();
             let got = v.iter().filter(|i| done.contains(i)).count();
-            let head = &lines()[v[0]];
-            let preview = numbered(&head.moves[..head.moves.len().min(8)]);
-            let title = g.unwrap_or("Main line").to_string();
+            let title = g.unwrap_or(fam).to_string();
             let items = v
                 .iter()
                 .map(|&i| {
                     let l = &lines()[i];
                     let label = match l.variation().and_then(|x| x.split_once(',')) {
                         Some((_, sub)) => sub.trim().to_string(),
-                        None if g.is_some() => "Main line".to_string(),
+                        None if g.is_some() => g.unwrap_or(fam).to_string(),
                         None => fam.to_string(),
                     };
                     sub_row(i, label, done.contains(&i))

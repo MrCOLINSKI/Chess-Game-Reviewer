@@ -278,7 +278,8 @@ async fn main() -> anyhow::Result<()> {
             .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
             .unwrap_or_default();
         run.check(
-            names.first() == Some(&"Main line")
+            !names.contains(&"Main line")
+                && !names.contains(&"Sicilian Defense")
                 && names.contains(&"Najdorf Variation")
                 && names.contains(&"Dragon Variation"),
             format!("Sicilian grouped by variation ({} groups)", names.len()),
@@ -295,6 +296,13 @@ async fn main() -> anyhow::Result<()> {
         run.check(
             dupes == 0,
             format!("no duplicate openings in a group ({dupes})"),
+        );
+        let unnamed = p
+            .eval("(() => [...document.querySelectorAll('.op-group-list .op-row b')].filter(e => e.textContent === 'Main line' || e.textContent === e.closest('.op-group').querySelector('.op-group-name').textContent).length)()")
+            .await?;
+        run.check(
+            unnamed == 0,
+            format!("only named lines in a group ({unnamed} unnamed)"),
         );
         p.click(".btn.ghost", "Sicilian Defense").await?;
         p.fill("input[type=search]", "Giuoco Pianissimo").await?;
