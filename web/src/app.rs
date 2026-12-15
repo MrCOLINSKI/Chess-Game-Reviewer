@@ -4,8 +4,8 @@ use crate::board::SPRITE;
 use crate::util;
 use leptos::prelude::*;
 
-/// The Hindsight mark: a knight looking back, its neck curling into a rewind loop.
-const BRAND_GLYPH: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="2.4 0.6 43 43" fill="currentColor"><path fill-rule="evenodd" d="M21.69 10.53 A17 17 0 1 1 21.48 42.4 L33.75 35.29 A9 9 0 1 0 24.72 19.71 L8.7 29 Q4.2 30.2 3.6 26.4 L3.4 22.3 Q3.4 20.5 4.6 19.3 L13.6 7.8 Q14.6 3 17.4 1 Q19 4.8 19.6 8 L 21.69 10.53 Z M12.8 15.6 L18 12.6 L17.4 16 Z"/></svg>"#;
+/// The Hindsight mark: a Staunton knight facing left (looking back).
+const BRAND_GLYPH: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.6 0.8 47.2 47.2" fill="currentColor"><path fill-rule="evenodd" d="M11.4 37.2 C10.4 31.6 13.2 28.2 19.6 25.6 C15.8 25.8 12.6 27.9 9.4 27.9 Q4.6 27.9 4.2 23.8 Q3.6 21.6 4.6 20.1 L15.4 4.4 Q16.2 1.6 18.8 1 L19.8 5.2 L21.4 3.8 Q22.4 2 24.6 1.6 Q25.6 3.8 25.1 6.6 C34 8.6 39.6 17.4 38.4 30 L37.8 37.2 Z M12.8 15.8 L18.2 12 L17.9 16.1 Z M26 9.4 C34.2 11.4 38 19.2 35 30.4 C34.6 20.4 31.8 13.6 26 9.4 Z M10 38.4 H39.2 L40 41.6 H9.2 Z M8.4 43 H40.8 Q42.4 43 42.4 44.6 V46 Q42.4 47.6 40.8 47.6 H8.4 Q6.8 47.6 6.8 46 V44.6 Q6.8 43 8.4 43 Z"/></svg>"#;
 
 /// Where a player's games come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
