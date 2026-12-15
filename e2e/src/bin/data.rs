@@ -230,6 +230,21 @@ async fn main() -> anyhow::Result<()> {
                 && p.eval("location.hash").await?.as_str() == Some("#/learn/italian/1/drill"),
             "a line that isn't due can be picked",
         );
+        // Learning starts step by step: no walkthrough stage any more.
+        p.hash("#/learn/italian/0").await?;
+        p.wait(".crs-stage").await?;
+        let stages = p
+            .eval("[...document.querySelectorAll('.crs-stage')].map(e => e.textContent).join('|')")
+            .await?;
+        run.check(
+            stages == "1Step by step|2From memory",
+            format!("two lesson stages ({stages})"),
+        );
+        run.check(
+            p.exists(".crs-stage.active", "Step by step").await
+                && !p.exists(".crs-toolbar", "Watch").await,
+            "lesson opens step by step",
+        );
         p.hash("#/learn/review").await?;
         p.click(".rv-all", "").await?;
         let h = p.eval("location.hash").await?;

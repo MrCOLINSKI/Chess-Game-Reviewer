@@ -234,7 +234,7 @@ pub fn courses_section() -> impl IntoView {
                     </button>
                 }.into_any()
             } else {
-                view! { <p class="muted small crs-how">"Pick a course: watch a line move by move, play it with arrows to guide you, then play it from memory. Lines you know come back here for review after 1, 3, 7, 16 and 35 days."</p> }.into_any()
+                view! { <p class="muted small crs-how">"Pick a course: play a line step by step with arrows and the reason for each move, then play it from memory. Lines you know come back here for review after 1, 3, 7, 16 and 35 days."</p> }.into_any()
             }}
         </div>
         <h3 class="op-section">"Courses"</h3>
@@ -519,8 +519,6 @@ pub fn ReviewList() -> impl IntoView {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Phase {
-    /// Walkthrough: step through the line (Next/Back or auto), each move explained.
-    Watch,
     /// Guided: arrows show each move, with the reason.
     Learn,
     /// From memory: no arrows; mistakes count.
@@ -600,40 +598,11 @@ fn finish(x: Ctx) {
             x.result.set(Some(m));
             x.streak.set(bump_streak());
         }
-        Phase::Watch | Phase::Done | Phase::Play => return,
+        Phase::Done | Phase::Play => return,
     }
     x.finished.set(ph);
     x.phase.set(Phase::Done);
     set_timeout(|| sound::play("solved"), Duration::from_millis(250));
-}
-
-/// Pause between moves when the walkthrough plays itself.
-const WATCH_MS: u64 = 2000;
-
-/// Walkthrough autoplay: both sides' moves, one every 2 s while
-/// `auto` is on.
-fn auto_step(x: Ctx, auto: RwSignal<bool>) {
-    let t = x.token.get_untracked();
-    set_timeout(
-        move || {
-            if x.token.try_get_untracked() != Some(t)
-                || !auto.get_untracked()
-                || x.phase.get_untracked() != Phase::Watch
-            {
-                return;
-            }
-            let p = x.ply.get_untracked();
-            if p < x.ch.steps.len() {
-                x.ply.set(p + 1);
-            }
-            if p + 1 >= x.ch.steps.len() {
-                auto.set(false);
-            } else {
-                auto_step(x, auto);
-            }
-        },
-        Duration::from_millis(WATCH_MS),
-    );
 }
 
 /// Where a lesson's line comes from: a chapter of a hand-written course, or any book line.
@@ -702,8 +671,7 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
     let total_mine = ch.my_moves();
 
     let ply = RwSignal::new(0usize);
-    let phase = RwSignal::new(if drill { Phase::Drill } else { Phase::Watch });
-    let auto = RwSignal::new(false);
+    let phase = RwSignal::new(if drill { Phase::Drill } else { Phase::Learn });
     let finished = RwSignal::new(Phase::Learn);
     let mistakes = RwSignal::new(0u32);
     let wrong_here = RwSignal::new(0u32);
@@ -751,69 +719,9 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
         selected.set(None);
         result.set(None);
         drawn.set_value(usize::MAX);
-        auto.set(false);
         ply.set(0);
-        if p == Phase::Watch {
-            // The walkthrough plays itself; Pause, Back and Next take over at any time.
-            auto.set(true);
-            auto_step(x, auto);
-        } else {
-            reply(x);
-        }
+        reply(x);
     };
-    // Walkthrough stepping (buttons and arrow keys).
-    let watch_step = move |d: i32| {
-        if phase.get_untracked() != Phase::Watch {
-            return;
-        }
-        // Steps over your own moves: the opponent's replies play themselves.
-        let p = ply.get_untracked();
-        let to = if d > 0 {
-            (p < n).then_some(p + 1)
-        } else {
-            (0..p).rev().find(|&q| ch.turn(q) == side)
-        };
-        if let Some(q) = to {
-            token.update(|t| *t += 1);
-            verdict.set(None);
-            selected.set(None);
-            ply.set(q);
-            if d > 0 {
-                reply(x);
-            }
-        }
-    };
-    let toggle_auto = move || {
-        if auto.get_untracked() {
-            auto.set(false);
-            return;
-        }
-        if ply.get_untracked() >= n {
-            ply.set(0);
-        }
-        token.update(|t| *t += 1);
-        auto.set(true);
-        auto_step(x, auto);
-    };
-    let kb = window_event_listener(leptos::ev::keydown, move |ev| {
-        if phase.get_untracked() != Phase::Watch {
-            return;
-        }
-        match ev.key().as_str() {
-            "ArrowRight" => {
-                ev.prevent_default();
-                auto.set(false);
-                watch_step(1);
-            }
-            "ArrowLeft" => {
-                ev.prevent_default();
-                auto.set(false);
-                watch_step(-1);
-            }
-            _ => {}
-        }
-    });
-    on_cleanup(move || kb.remove());
     start(phase.get_untracked());
 
     Effect::new(move |prev: Option<usize>| {
@@ -941,8 +849,6 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
             return;
         }
         let p = ply.get_untracked();
-        // In the walkthrough you can play your shown move yourself; the reply then plays itself.
-        let watching = ph == Phase::Watch;
         if ph == Phase::Done || p >= n || ch.turn(p) != side {
             return;
         }
@@ -960,19 +866,6 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                     return;
                 };
                 selected.set(None);
-                if watching {
-                    if mv == expected {
-                        auto.set(false);
-                        token.update(|t| *t += 1);
-                        verdict.set(None);
-                        ply.set(p + 1);
-                        reply(x);
-                    } else {
-                        verdict.set(Some((sq, false)));
-                        sound::play("wrong");
-                    }
-                    return;
-                }
                 if mv == expected {
                     if ph == Phase::Drill
                         && wrong_here.get_untracked() == 0
@@ -1041,10 +934,9 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
         let slide = drawn.get_value().wrapping_add(1) == k;
         drawn.set_value(k);
         let tg = sel.map(|f| targets(&pos, f)).unwrap_or_default();
-        let show_arrow = ((ph == Phase::Learn || (ph == Phase::Drill && hint.get()))
+        let show_arrow = (ph == Phase::Learn || (ph == Phase::Drill && hint.get()))
             && p < n
-            && ch.turn(p) == side)
-            || (ph == Phase::Watch && p < n);
+            && ch.turn(p) == side;
         board_svg(&BoardState {
             pos: &pos,
             flipped: flipped.get(),
@@ -1106,36 +998,6 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                 )
             };
             return ("Your move".into(), text, "learn");
-        }
-        if ph == Phase::Watch {
-            if p >= n {
-                return (
-                    "That\u{2019}s the whole line".into(),
-                    format!(
-                        "Now play it yourself as {}, one move at a time. Arrows show the way.",
-                        side_name(side)
-                    ),
-                    "good",
-                );
-            }
-            if verdict.get().is_some() {
-                return ("Not that one. Follow the arrow.".into(), note_for(p), "bad");
-            }
-            let who = if ch.turn(p) == side {
-                "You play"
-            } else {
-                "They play"
-            };
-            let mut text = note_for(p);
-            // Paused: the learner can step on, or play their move themselves.
-            if !auto.get() && ch.turn(p) == side && done_mine() == 0 {
-                text.push_str(" Make the move on the board, or press Auto.");
-            }
-            return (
-                format!("{who} {} {}", move_label(p), ch.steps[p].san),
-                text,
-                "learn",
-            );
         }
         if ph == Phase::Done {
             let st = streak_now.get();
@@ -1240,23 +1102,7 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
 
     let toolbar = move || {
         match phase.get() {
-        Phase::Watch if ply.get() >= n => view! {
-            <button class="pz-tool" on:click=move |_| start(Phase::Watch)><span class="pz-tool-ico"><Ico name="restart"/></span>"Watch again"</button>
-            <button class="pz-tool pz-next primary-tool" on:click=move |_| start(Phase::Learn)>"Play it step by step"<Ico name="next"/></button>
-        }.into_any(),
-        Phase::Watch => view! {
-            <button class="pz-tool" title="Previous move (←)" disabled=move || { let p = ply.get(); !(0..p).any(|q| ch.turn(q) == side) } on:click=move |_| { auto.set(false); watch_step(-1) }><span class="pz-tool-ico"><Ico name="back"/></span>"Back"</button>
-            <button class="pz-tool" title="Play the line by itself" aria-pressed=move || auto.get().to_string() on:click=move |_| toggle_auto()>
-                {move || if auto.get() {
-                    view! { <span class="pz-tool-ico"><Ico name="pause"/></span>"Pause" }.into_any()
-                } else {
-                    view! { <span class="pz-tool-ico"><Ico name="play"/></span>"Auto" }.into_any()
-                }}
-            </button>
-            <button class="pz-tool" title="Skip the walkthrough" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip"</button>
-        }.into_any(),
         Phase::Learn => view! {
-            <button class="pz-tool" on:click=move |_| start(Phase::Watch)><span class="pz-tool-ico"><Ico name="book"/></span>"Watch"</button>
             <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="restart"/></span>"Restart"</button>
             <button class="pz-tool" on:click=move |_| start(Phase::Drill)><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip to memory"</button>
         }.into_any(),
@@ -1292,7 +1138,6 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
             } else { "Next line".to_string() };
             if after_learn {
                 view! {
-                    <button class="pz-tool" on:click=move |_| start(Phase::Watch)><span class="pz-tool-ico"><Ico name="book"/></span>"Watch again"</button>
                     <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="restart"/></span>"Again"</button>
                     <button class="pz-tool pz-next primary-tool" on:click=move |_| start(Phase::Drill)>"Play from memory"</button>
                 }.into_any()
@@ -1352,7 +1197,6 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                 <div class="crs-lesson-title">
                     <h2>{ch.name.clone()}</h2>
                     <div class="muted small">{move || match phase.get() {
-                        Phase::Watch => format!("{} · walkthrough · you play {}", src.label(), side_name(side)),
                         Phase::Learn => format!("{} · step by step · you play {}", src.label(), side_name(side)),
                         Phase::Drill => format!("{} · from memory · you play {}", src.label(), side_name(side)),
                         Phase::Play => format!("{} · vs Stockfish · you play {}", src.label(), side_name(side)),
@@ -1375,7 +1219,7 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
             </div>
             <div class="crs-lesson-bar"><span style=move || format!("width:{}%", pct())></span></div>
             <ol class="crs-stages" aria-label="Lesson steps">
-                {[(Phase::Watch, "Watch"), (Phase::Learn, "Step by step"), (Phase::Drill, "From memory")].into_iter().enumerate().map(|(i, (st, label))| {
+                {[(Phase::Learn, "Step by step"), (Phase::Drill, "From memory")].into_iter().enumerate().map(|(i, (st, label))| {
                     // Which stage the lesson is in (a finished stage counts as the one it finished).
                     let rank = Memo::new(move |_| match phase.get() {
                         Phase::Done => stage_rank(finished.get()),
@@ -1427,12 +1271,11 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
     .into_any()
 }
 
-/// Position of a phase in the Watch → Step by step → From memory strip.
+/// Position of a phase in the Step by step → From memory strip.
 fn stage_rank(p: Phase) -> usize {
     match p {
-        Phase::Watch => 0,
-        Phase::Learn => 1,
-        _ => 2,
+        Phase::Learn => 0,
+        _ => 1,
     }
 }
 
