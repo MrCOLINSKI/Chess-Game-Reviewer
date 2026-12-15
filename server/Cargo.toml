@@ -1,0 +1,16 @@
+[package]
+name = "server"
+version = "0.1.0"
+edition = "2021"
+
+# The profile API: a Cloudflare Worker run by the Pages project (web/dist/_worker.js),
+# built with `worker-build --release` (see build.sh).
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+worker = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+getrandom = { version = "0.2", features = ["js"] }

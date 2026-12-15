@@ -93,6 +93,9 @@ pub fn ui(name: &str) -> &'static str {
         "external" => {
             r#"<svg viewBox="0 0 24 24" aria-hidden="true" class="ui"><path d="M13.5 5H19v5.5M19 5l-8 8"/><path d="M17.5 14v4a1.5 1.5 0 0 1-1.5 1.5H6.5A1.5 1.5 0 0 1 5 18V8.5A1.5 1.5 0 0 1 6.5 7h4"/></svg>"#
         }
+        "camera" => {
+            r#"<svg viewBox="0 0 24 24" aria-hidden="true" class="ui"><path d="M4 8h3l1.6-2.4h6.8L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg>"#
+        }
         // Two-tone flame for streaks and combos; keeps its own colours.
         "flame" => {
             r##"<svg viewBox="0 0 24 24" aria-hidden="true" class="ui-flame"><path d="M12.2 2.6c.5 3 2.4 4.5 3.9 6.4 1.4 1.8 2.4 3.7 2.4 6A6.5 6.5 0 0 1 12 21.5 6.5 6.5 0 0 1 5.5 15c0-2.6 1.3-4.6 2.9-6.1.2 1.7.8 2.8 1.9 3.5-.3-3.4.4-6.7 1.9-9.8z" fill="#ef7d2d"/><path d="M12.1 12.3c1.6 1.4 3 2.8 3 4.7a3.1 3.1 0 0 1-6.2 0c0-1.3.7-2.4 1.6-3.2.1.8.5 1.3 1.1 1.6-.2-1.1 0-2.1.5-3.1z" fill="#ffc94d"/></svg>"##

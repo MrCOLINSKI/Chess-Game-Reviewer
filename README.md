@@ -47,7 +47,7 @@ Everything runs in the browser — no server:
   learned openings and the puzzle rating sync across devices. The password never leaves the
   browser: it is stretched with PBKDF2 (600k rounds) and only the result is sent; the server
   stores a salted hash of that. Progress from two devices is merged, never overwritten
-  (`core/src/sync.rs`). Server: `functions/api/[[route]].js` (Cloudflare Pages Functions + KV).
+  (`core/src/sync.rs`). Server: `server/` (Rust, `worker` crate), run by Cloudflare Pages as the site's worker for `/api/*`, storing in KV.
 
 ## Layout
 
@@ -55,7 +55,7 @@ Everything runs in the browser — no server:
 |---|---|
 | `core/` | Pure Rust logic, unit-tested natively (`cargo test -p review-core`) |
 | `web/` | Leptos UI, Stockfish assets, `_headers`, `index.html` |
-| `functions/` | Profile API (Cloudflare Pages Functions), deployed with the site |
+| `server/` | Profile API in Rust (Cloudflare worker; `build.sh` builds it into `web/dist/_worker.js`) |
 | `tools/` | Offline Rust tools: `pick_puzzles` (puzzle set from the Lichess dump), `deepen_openings` (main-line continuations from Polyglot books + Stockfish), `serve` (local static server) |
 | `e2e/` | Playwright tests on mocked chess.com/Lichess: `smoke.js` (search to finished review; fails on page errors), `data.js` (data files on demand, failures and recovery), `profile.js` (profiles and sync across two browsers) |
 

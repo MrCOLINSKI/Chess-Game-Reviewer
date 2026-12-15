@@ -21,6 +21,7 @@ jobs:
       - run: bash build.sh
       - uses: cloudflare/wrangler-action@v3
         with:
+          wranglerVersion: "4.173.1"
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 6757a185f1d99101a47108f231ec7c05
           command: pages deploy web/dist --project-name=hindsight --branch=main

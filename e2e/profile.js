@@ -32,7 +32,7 @@ async function enter(p, name, pass, create) {
   check(await a.isVisible("text=Sign in"), "signed out: sign-in form");
   check(await a.isDisabled("button[type=submit]"), "submit disabled until valid");
   await enter(a, name, "correct horse", true);
-  await a.waitForSelector("text=Progress synced");
+  await a.waitForSelector("text=/Synced/");
   check((await a.textContent(".acct-who")).includes(name), "signed in after creating");
   check(await a.isVisible(".profile-btn.on"), "top bar shows signed in");
 
@@ -41,7 +41,7 @@ async function enter(p, name, pass, create) {
   await b.waitForSelector("text=Wrong username or password");
   check(true, "wrong password refused");
   await enter(b, name.toUpperCase(), "correct horse", false);
-  await b.waitForSelector("text=Progress synced");
+  await b.waitForSelector("text=/Synced/");
   check((await ls(b, "op_learned")) === "4,7,9", "B got learned openings merged");
   check((await ls(b, "crs_mem")).includes("italian/0:2:20000") && (await ls(b, "crs_mem")).includes("ruy/1:1:20001"), "B has both devices' course lines");
   check((await ls(b, "puz_rating")) === "1100", "B took the puzzle rating with more games");

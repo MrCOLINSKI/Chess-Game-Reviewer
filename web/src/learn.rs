@@ -20,11 +20,11 @@ pub fn today() -> u32 {
     (js_sys::Date::now() / 86_400_000.0).floor() as u32
 }
 
-fn chapter_key(c: &Course, i: usize) -> String {
+pub fn chapter_key(c: &Course, i: usize) -> String {
     format!("{}/{i}", c.slug)
 }
 
-fn all_memory() -> Vec<(String, Memory)> {
+pub fn all_memory() -> Vec<(String, Memory)> {
     crate::util::store_get(KEY)
         .map(|s| parse_memory(&s))
         .unwrap_or_default()

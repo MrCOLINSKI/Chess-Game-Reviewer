@@ -1,0 +1,397 @@
+//! Profiles API: username + password accounts that keep course, opening and puzzle progress
+//! (and a profile picture) in sync across devices. Runs as the Cloudflare Pages project's
+//! worker for `/api/*` (web/_routes.json), storing everything in the KV namespace bound as
+//! `PROFILES` (Pages project -> Settings -> Bindings).
+//!
+//! The password never reaches the server: the browser derives a 32-byte key from it with
+//! PBKDF2 (600k rounds, salted with the username) and sends that. The server keeps only
+//! SHA-256(random salt || key), so a leaked store can't be used to sign in.
+//!
+//! KV layout
+//!   user:<name>              {salt, hash, created}
+//!   progress:<name>          {rev, data, updated}   data: {localStorage key: value}
+//!   picture:<name>           data:image/... URL (small, resized in the browser)
+//!   session:<sha256(token)>  <name>                 expires after 180 days
+//!   fail:<name>:<ip>         failed sign-ins from that address in the last 15 minutes
+//!                            (per address, so nobody can lock someone else out)
+//!   signup:<ip>              profiles created from that address in the last hour
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use worker::{event, kv::KvStore, Context, Env, Method, Request, Response, Result};
+
+const SESSION_TTL: u64 = 180 * 24 * 3600;
+const MAX_FAILS: u32 = 10;
+const MAX_SIGNUPS: u32 = 5;
+const MAX_DATA: usize = 64 * 1024;
+const MAX_PICTURE: usize = 48 * 1024;
+
+#[derive(Serialize, Deserialize)]
+struct User {
+    /// The name as typed when signing up (sign-in ignores case).
+    #[serde(default)]
+    display: String,
+    salt: String,
+    hash: String,
+    created: f64,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Stored {
+    rev: u64,
+    data: Map<String, Value>,
+    #[serde(default)]
+    updated: f64,
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+fn random(n: usize) -> String {
+    let mut b = vec![0u8; n];
+    getrandom::getrandom(&mut b).expect("no randomness");
+    hex(&b)
+}
+
+/// SHA-256(salt || key) as hex.
+pub fn hash_key(salt: &str, key: &str) -> Option<String> {
+    let mut both = unhex(salt)?;
+    both.extend(unhex(key)?);
+    Some(sha256(&both))
+}
+
+/// Compares without stopping at the first difference.
+pub fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+pub fn valid_name(n: &str) -> bool {
+    (3..=24).contains(&n.len())
+        && n.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+pub fn valid_key(k: &str) -> bool {
+    k.len() == 64
+        && k.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// A small picture as a data URL: JPEG, PNG or WebP, base64.
+pub fn valid_picture(p: &str) -> bool {
+    p.len() <= MAX_PICTURE
+        && [
+            "data:image/jpeg;base64,",
+            "data:image/png;base64,",
+            "data:image/webp;base64,",
+        ]
+        .iter()
+        .any(|h| {
+            p.strip_prefix(h).is_some_and(|b| {
+                !b.is_empty()
+                    && b.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+            })
+        })
+}
+
+fn reply(body: Value, status: u16) -> Result<Response> {
+    let mut r = Response::from_json(&body)?.with_status(status);
+    r.headers_mut().set("cache-control", "no-store")?;
+    Ok(r)
+}
+
+fn fail(status: u16, error: &str) -> Result<Response> {
+    reply(json!({ "error": error }), status)
+}
+
+async fn body(req: &mut Request) -> Option<Value> {
+    let text = req.text().await.ok()?;
+    if text.len() > MAX_DATA * 2 {
+        return None;
+    }
+    serde_json::from_str(&text).ok()
+}
+
+fn ip(req: &Request) -> String {
+    req.headers()
+        .get("cf-connecting-ip")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "unknown".into())
+}
+
+async fn count(kv: &KvStore, key: &str) -> Result<u32> {
+    Ok(kv
+        .get(key)
+        .text()
+        .await?
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0))
+}
+
+async fn new_session(kv: &KvStore, name: &str) -> Result<String> {
+    let token = random(32);
+    kv.put(&format!("session:{}", sha256(token.as_bytes())), name)?
+        .expiration_ttl(SESSION_TTL)
+        .execute()
+        .await?;
+    Ok(token)
+}
+
+/// The signed-in profile: (name, session key).
+async fn auth(kv: &KvStore, req: &Request) -> Result<Option<(String, String)>> {
+    let header = req.headers().get("authorization")?.unwrap_or_default();
+    let Some(token) = header.strip_prefix("Bearer ").filter(|t| valid_key(t)) else {
+        return Ok(None);
+    };
+    let id = format!("session:{}", sha256(token.as_bytes()));
+    let Some(name) = kv.get(&id).text().await? else {
+        return Ok(None);
+    };
+    // A deleted profile's other sessions stop working too.
+    if kv.get(&format!("user:{name}")).text().await?.is_none() {
+        return Ok(None);
+    }
+    Ok(Some((name, id)))
+}
+
+/// (name as typed, key) from a sign-in body.
+fn credentials(b: &Option<Value>) -> (String, String) {
+    let get = |k: &str| {
+        b.as_ref()
+            .and_then(|b| b[k].as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    (get("name"), get("key"))
+}
+
+fn signed_in(user: &User, name: &str, token: &str) -> Result<Response> {
+    let display = if user.display.is_empty() {
+        name
+    } else {
+        &user.display
+    };
+    reply(json!({ "name": display, "token": token }), 200)
+}
+
+async fn signup(kv: &KvStore, mut req: Request) -> Result<Response> {
+    let (display, key) = credentials(&body(&mut req).await);
+    let name = display.to_ascii_lowercase();
+    if !valid_name(&name) {
+        return fail(400, "name");
+    }
+    if !valid_key(&key) {
+        return fail(400, "key");
+    }
+    let limit = format!("signup:{}", ip(&req));
+    let made = count(kv, &limit).await?;
+    if made >= MAX_SIGNUPS {
+        return fail(429, "too_many");
+    }
+    let user_key = format!("user:{name}");
+    if kv.get(&user_key).text().await?.is_some() {
+        return fail(409, "taken");
+    }
+    let salt = random(16);
+    let user = User {
+        display,
+        hash: hash_key(&salt, &key).unwrap_or_default(),
+        salt,
+        created: worker::Date::now().as_millis() as f64,
+    };
+    kv.put(&user_key, serde_json::to_string(&user)?)?
+        .execute()
+        .await?;
+    kv.put(&limit, (made + 1).to_string())?
+        .expiration_ttl(3600)
+        .execute()
+        .await?;
+    let token = new_session(kv, &name).await?;
+    signed_in(&user, &name, &token)
+}
+
+async fn login(kv: &KvStore, mut req: Request) -> Result<Response> {
+    let (name, key) = credentials(&body(&mut req).await);
+    let name = name.to_ascii_lowercase();
+    if !valid_name(&name) || !valid_key(&key) {
+        return fail(401, "wrong");
+    }
+    let fail_key = format!("fail:{name}:{}", ip(&req));
+    let fails = count(kv, &fail_key).await?;
+    if fails >= MAX_FAILS {
+        return fail(429, "locked");
+    }
+    let user: Option<User> = kv.get(&format!("user:{name}")).json().await?;
+    let user = user.filter(|u| hash_key(&u.salt, &key).is_some_and(|h| same(&h, &u.hash)));
+    let Some(user) = user else {
+        kv.put(&fail_key, (fails + 1).to_string())?
+            .expiration_ttl(900)
+            .execute()
+            .await?;
+        return fail(401, "wrong");
+    };
+    let token = new_session(kv, &name).await?;
+    signed_in(&user, &name, &token)
+}
+
+async fn progress(kv: &KvStore, mut req: Request, name: &str) -> Result<Response> {
+    let key = format!("progress:{name}");
+    let stored: Stored = kv.get(&key).json().await?.unwrap_or_default();
+    if req.method() == Method::Get {
+        return reply(json!({ "rev": stored.rev, "data": stored.data }), 200);
+    }
+    let Some(b) = body(&mut req).await else {
+        return fail(400, "data");
+    };
+    let Some(data) = b["data"].as_object() else {
+        return fail(400, "data");
+    };
+    if data.iter().any(|(k, v)| k.len() > 32 || !v.is_string()) {
+        return fail(400, "data");
+    }
+    let new = Stored {
+        rev: stored.rev + 1,
+        data: data.clone(),
+        updated: worker::Date::now().as_millis() as f64,
+    };
+    let text = serde_json::to_string(&new)?;
+    if text.len() > MAX_DATA {
+        return fail(413, "too_big");
+    }
+    // Changed elsewhere since this device last read it: it merges and tries again.
+    if b["rev"].as_u64() != Some(stored.rev) {
+        return reply(json!({ "rev": stored.rev, "data": stored.data }), 409);
+    }
+    kv.put(&key, text)?.execute().await?;
+    reply(json!({ "rev": new.rev }), 200)
+}
+
+async fn account(kv: &KvStore, name: &str) -> Result<Response> {
+    let user: Option<User> = kv.get(&format!("user:{name}")).json().await?;
+    let picture = kv.get(&format!("picture:{name}")).text().await?;
+    let display = user
+        .as_ref()
+        .map(|u| u.display.as_str())
+        .filter(|d| !d.is_empty())
+        .unwrap_or(name);
+    reply(
+        json!({ "name": display, "created": user.map(|u| u.created), "picture": picture }),
+        200,
+    )
+}
+
+async fn set_picture(kv: &KvStore, mut req: Request, name: &str) -> Result<Response> {
+    let pic = body(&mut req)
+        .await
+        .and_then(|b| b["picture"].as_str().map(String::from))
+        .unwrap_or_default();
+    let key = format!("picture:{name}");
+    if pic.is_empty() {
+        kv.delete(&key).await?;
+    } else if valid_picture(&pic) {
+        kv.put(&key, pic)?.execute().await?;
+    } else {
+        return fail(400, "picture");
+    }
+    reply(json!({}), 200)
+}
+
+async fn route(req: Request, env: Env) -> Result<Response> {
+    let Ok(kv) = env.kv("PROFILES") else {
+        return fail(503, "off");
+    };
+    let url = req.url()?;
+    let path = url.path().trim_start_matches("/api/").to_string();
+    let method = req.method();
+    // Bodies come from this site only.
+    if method != Method::Get && method != Method::Head {
+        if let Some(origin) = req.headers().get("origin")? {
+            if origin != url.origin().ascii_serialization() {
+                return fail(403, "origin");
+            }
+        }
+    }
+    match (path.as_str(), &method) {
+        ("account/signup", Method::Post) => return signup(&kv, req).await,
+        ("account/login", Method::Post) => return login(&kv, req).await,
+        _ => {}
+    }
+    let who = auth(&kv, &req).await?;
+    if (path.as_str(), &method) == ("account/logout", &Method::Post) {
+        if let Some((_, session)) = who {
+            kv.delete(&session).await?;
+        }
+        return reply(json!({}), 200);
+    }
+    let Some((name, session)) = who else {
+        return fail(401, "signed_out");
+    };
+    match (path.as_str(), method) {
+        ("account", Method::Get) => account(&kv, &name).await,
+        ("account", Method::Delete) => {
+            for k in [
+                format!("user:{name}"),
+                format!("progress:{name}"),
+                format!("picture:{name}"),
+                session,
+            ] {
+                kv.delete(&k).await?;
+            }
+            reply(json!({}), 200)
+        }
+        ("account/picture", Method::Put) => set_picture(&kv, req, &name).await,
+        ("progress", Method::Get | Method::Put) => progress(&kv, req, &name).await,
+        _ => fail(404, "not_found"),
+    }
+}
+
+#[event(fetch)]
+async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    // Everything outside /api is the static site (web/_routes.json normally keeps those
+    // requests away from the worker).
+    if !req.path().starts_with("/api/") {
+        return env.assets("ASSETS")?.fetch_request(req).await;
+    }
+    match route(req, env).await {
+        Ok(r) => Ok(r),
+        Err(_) => fail(500, "server"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks() {
+        assert!(valid_name("mr_colinski-2"));
+        assert!(!valid_name("Mr") && !valid_name("a b c") && !valid_name("ab"));
+        assert!(valid_key(&"ab".repeat(32)) && !valid_key(&"AB".repeat(32)));
+        assert!(valid_picture("data:image/jpeg;base64,/9j/4AAQ=="));
+        assert!(!valid_picture("data:image/svg+xml;base64,PHN2Zz4="));
+        assert!(!valid_picture("data:image/png;base64,<script>"));
+        assert!(same("abc", "abc") && !same("abc", "abd") && !same("ab", "abc"));
+        let h = hash_key(&"00".repeat(16), &"11".repeat(32)).unwrap();
+        assert_eq!(h.len(), 64);
+        assert_eq!(hash_key("0", "11"), None);
+    }
+}

@@ -11,3 +11,13 @@ curl -sSfL -o "$TRUNK_TGZ" "$TRUNK_URL"
 echo "$TRUNK_SHA256  $TRUNK_TGZ" | sha256sum -c --quiet -
 tar -xzf "$TRUNK_TGZ" -C "$HOME/.cargo/bin"
 cd web && trunk build --release
+# The profile API (server/, Rust) runs as the site's worker for /api/* (web/_routes.json).
+cd ../server
+cargo install worker-build --version 0.9.0 --locked
+worker-build --release
+mkdir -p ../web/dist/_worker.js
+cp build/index.js ../web/dist/_worker.js/server.js
+cp build/index_bg.wasm ../web/dist/_worker.js/
+# Pages wants a plain { fetch } export; worker-build exports a class. One-line adapter:
+echo 'import S from "./server.js"; export default { fetch: (r, env, ctx) => new S(ctx, env).fetch(r) };' \
+  > ../web/dist/_worker.js/index.js

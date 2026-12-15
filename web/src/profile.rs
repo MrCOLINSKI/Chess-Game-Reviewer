@@ -13,6 +13,8 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
 const STORE: &str = "profile";
+const PIC: &str = "profile_pic";
+const SINCE: &str = "profile_since";
 const ROUNDS: u32 = 600_000;
 /// Minimum time between automatic syncs (ms).
 const QUIET_MS: f64 = 15_000.0;
@@ -47,6 +49,9 @@ pub enum Status {
 #[derive(Clone, Copy)]
 pub struct Sync {
     pub who: RwSignal<Option<String>>,
+    /// Profile picture (data URL) and sign-up time (ms), cached in localStorage.
+    pub picture: RwSignal<Option<String>>,
+    pub since: RwSignal<Option<f64>>,
     pub status: RwSignal<Status>,
     pub pulled: RwSignal<u32>,
 }
@@ -65,6 +70,8 @@ thread_local! {
 pub fn start() {
     let s = Sync {
         who: RwSignal::new(session().map(|s| s.name)),
+        picture: RwSignal::new(util::store_get(PIC)),
+        since: RwSignal::new(util::store_get(SINCE).and_then(|t| t.parse().ok())),
         status: RwSignal::new(Status::Idle),
         pulled: RwSignal::new(0),
     };
@@ -77,6 +84,9 @@ pub fn start() {
         }
     };
     soon();
+    if session().is_some() {
+        leptos::task::spawn_local(load_account(s));
+    }
     let a = window_event_listener(leptos::ev::hashchange, move |_| soon());
     let b = window_event_listener(leptos::ev::visibilitychange, move |_| {
         // Leaving: send what was just done. Coming back: fetch what changed meanwhile.
@@ -115,8 +125,7 @@ pub fn sync_now(s: Sync) {
                 }
             }
             Err(Error::SignedOut) => {
-                forget();
-                s.who.set(None);
+                forget(s);
                 s.status.set(Status::Failed(
                     "You were signed out (the profile was deleted, or the session expired).".into(),
                 ));
@@ -257,11 +266,38 @@ async fn derive_key(name: &str, password: &str) -> Result<String, Error> {
         .collect())
 }
 
-fn forget() {
-    util::store_remove(STORE);
+/// Signs this device out (local progress stays).
+fn forget(s: Sync) {
+    for k in [STORE, PIC, SINCE] {
+        util::store_remove(k);
+    }
+    s.who.set(None);
+    s.picture.set(None);
+    s.since.set(None);
 }
 
-fn valid_name(n: &str) -> bool {
+/// Picture, sign-up date and display name from the server.
+async fn load_account(s: Sync) {
+    let Some(sess) = session() else { return };
+    let Ok((200, v)) = send(authed(Request::get("/api/account"), &sess).build()).await else {
+        return;
+    };
+    match v["picture"].as_str() {
+        Some(p) => util::store_set(PIC, p),
+        None => util::store_remove(PIC),
+    }
+    s.picture.set(v["picture"].as_str().map(String::from));
+    if let Some(t) = v["created"].as_f64() {
+        util::store_set(SINCE, &t.to_string());
+        s.since.set(Some(t));
+    }
+    if let Some(n) = v["name"].as_str().filter(|n| *n != sess.name) {
+        util::store_set(STORE, &format!("{n}\t{}", sess.token));
+        s.who.set(Some(n.to_string()));
+    }
+}
+
+pub fn valid_name(n: &str) -> bool {
     (3..=24).contains(&n.len())
         && n.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
@@ -269,8 +305,9 @@ fn valid_name(n: &str) -> bool {
 
 /// Signs in, or creates the profile first; then syncs.
 async fn enter(s: Sync, name: String, password: String, create: bool) -> Result<(), Error> {
-    let name = name.trim().to_ascii_lowercase();
-    let key = derive_key(&name, &password).await?;
+    let name = name.trim().to_string();
+    // The key is salted with the lower-case name: sign-in ignores case.
+    let key = derive_key(&name.to_ascii_lowercase(), &password).await?;
     let path = if create {
         "/api/account/signup"
     } else {
@@ -293,6 +330,7 @@ async fn enter(s: Sync, name: String, password: String, create: bool) -> Result<
     s.who.set(Some(name.to_string()));
     LAST.set(f64::NEG_INFINITY);
     sync_now(s);
+    leptos::task::spawn_local(load_account(s));
     Ok(())
 }
 
@@ -307,24 +345,116 @@ async fn leave(s: Sync, delete: bool) -> Result<(), Error> {
     if delete && code != 200 && code != 401 {
         return Err(status_error(code));
     }
-    forget();
-    s.who.set(None);
+    forget(s);
     s.status.set(Status::Idle);
     Ok(())
 }
 
-const ICON: &str = r#"<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>"#;
+/// Side of the square picture kept for a profile (px).
+const PIC_SIZE: u32 = 192;
 
-/// Top bar link to the profile page; a dot shows when signed in.
+/// The chosen image cropped to a centred square and shrunk to a small JPEG data URL.
+async fn shrink(file: web_sys::File) -> Result<String, String> {
+    let bad = || "That file couldn\u{2019}t be read as a picture.".to_string();
+    let url = web_sys::Url::create_object_url_with_blob(&file).map_err(|_| bad())?;
+    let img = web_sys::HtmlImageElement::new().map_err(|_| bad())?;
+    img.set_src(&url);
+    let loaded = JsFuture::from(img.decode()).await;
+    let _ = web_sys::Url::revoke_object_url(&url);
+    loaded.map_err(|_| bad())?;
+    let (w, h) = (img.natural_width() as f64, img.natural_height() as f64);
+    let side = w.min(h);
+    if side < 1.0 {
+        return Err(bad());
+    }
+    let canvas: web_sys::HtmlCanvasElement = util::window()
+        .document()
+        .and_then(|d| d.create_element("canvas").ok())
+        .ok_or_else(bad)?
+        .unchecked_into();
+    canvas.set_width(PIC_SIZE);
+    canvas.set_height(PIC_SIZE);
+    let ctx: web_sys::CanvasRenderingContext2d = canvas
+        .get_context("2d")
+        .ok()
+        .flatten()
+        .ok_or_else(bad)?
+        .unchecked_into();
+    let s = PIC_SIZE as f64;
+    ctx.draw_image_with_html_image_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+        &img,
+        (w - side) / 2.0,
+        (h - side) / 2.0,
+        side,
+        side,
+        0.0,
+        0.0,
+        s,
+        s,
+    )
+    .map_err(|_| bad())?;
+    for q in [0.85, 0.7, 0.5] {
+        let data = canvas
+            .to_data_url_with_type_and_encoder_options("image/jpeg", &JsValue::from_f64(q))
+            .map_err(|_| bad())?;
+        if data.len() < 46_000 {
+            return Ok(data);
+        }
+    }
+    Err(bad())
+}
+
+/// Saves (or with `None` removes) the profile picture.
+async fn set_picture(s: Sync, pic: Option<String>) -> Result<(), String> {
+    let Some(sess) = session() else { return Ok(()) };
+    let body = serde_json::json!({ "picture": pic.clone().unwrap_or_default() });
+    match send(with_json(
+        authed(Request::put("/api/account/picture"), &sess),
+        &body,
+    ))
+    .await
+    {
+        Ok((200, _)) => {
+            match &pic {
+                Some(p) => util::store_set(PIC, p),
+                None => util::store_remove(PIC),
+            }
+            s.picture.set(pic);
+            Ok(())
+        }
+        Ok((c, _)) => Err(status_error(c).to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+const ICON: &str = r#"<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.6"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/></svg>"#;
+
+/// A round profile picture: the photo, else the name's first letter, else a person icon.
+#[component]
+pub fn Avatar(#[prop(optional)] class: &'static str) -> impl IntoView {
+    let s = ctx();
+    view! {
+        <span class=format!("avatar-c {class}")>
+            {move || match (s.picture.get(), s.who.get()) {
+                (Some(p), Some(_)) => view! { <img src=p alt=""/> }.into_any(),
+                (_, Some(n)) => view! { <span class="avatar-letter">{n.chars().next().unwrap_or('?').to_uppercase().to_string()}</span> }.into_any(),
+                _ => view! { <span class="avatar-none" inner_html=ICON></span> }.into_any(),
+            }}
+        </span>
+    }
+}
+
+/// Top bar link to the profile page.
 #[component]
 pub fn ProfileButton(active: Signal<bool>) -> impl IntoView {
     let s = ctx();
     view! {
-        <a class="sound-btn profile-btn" href="#/account" class:on=move || s.who.get().is_some()
+        <a class="profile-btn" href="#/account" class:on=move || s.who.get().is_some()
             class:active=move || active.get()
             aria-label=move || match s.who.get() { Some(n) => format!("Profile: {n}"), None => "Profile".into() }
-            title=move || match s.who.get() { Some(n) => format!("Signed in as {n}"), None => "Sign in to sync progress".into() }
-            inner_html=ICON></a>
+            title=move || match s.who.get() { Some(n) => format!("Signed in as {n}"), None => "Sign in to sync progress".into() }>
+            <Avatar/>
+        </a>
     }
 }
 
@@ -335,6 +465,104 @@ fn ago(ms: f64) -> String {
         60..=3599 => format!("{} min ago", s / 60),
         _ => format!("{} h ago", s / 3600),
     }
+}
+
+fn month_year(ms: f64) -> String {
+    let d = js_sys::Date::new(&JsValue::from_f64(ms));
+    const M: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    format!("{} {}", M[d.get_month() as usize % 12], d.get_full_year())
+}
+
+/// Progress on this device, for the stat tiles.
+struct Stats {
+    rating: Option<i32>,
+    played: u32,
+    streak: u32,
+    lines: usize,
+    openings: usize,
+    due: usize,
+}
+
+fn stats() -> Stats {
+    let played = util::store_get("puz_played")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    Stats {
+        rating: util::store_get("puz_rating")
+            .and_then(|v| v.parse().ok())
+            .filter(|_| played > 0),
+        played,
+        streak: crate::learn::streak(),
+        lines: crate::learn::all_memory()
+            .iter()
+            .filter(|(_, m)| m.level >= 1)
+            .count(),
+        openings: util::store_get("op_learned")
+            .map(|v| v.split(',').filter(|x| !x.trim().is_empty()).count())
+            .unwrap_or(0),
+        due: crate::learn::due().len(),
+    }
+}
+
+fn tiles(st: &Stats) -> impl IntoView {
+    let tile = |n: String, label: &'static str, href: &'static str, icon: Option<&'static str>| {
+        view! {
+            <a class="acct-tile" href=href>
+                <span class="acct-tile-n">
+                    {icon.map(|i| view! { <span class="acct-tile-ico" inner_html=crate::icons::ui(i)></span> })}
+                    {n}
+                </span>
+                <span class="acct-tile-l">{label}</span>
+            </a>
+        }
+    };
+    view! {
+        <div class="acct-tiles">
+            {tile(st.rating.map(|r| r.to_string()).unwrap_or("\u{2013}".into()), "Puzzle rating", "#/puzzles", None)}
+            {tile(st.played.to_string(), "Puzzles played", "#/puzzles", None)}
+            {tile(st.streak.to_string(), "Day streak", "#/openings", (st.streak > 0).then_some("flame"))}
+            {tile(st.lines.to_string(), "Course lines learned", "#/openings", None)}
+            {tile(st.openings.to_string(), "Openings learned", "#/openings", None)}
+            {tile(st.due.to_string(), "Lines to review today", if st.due > 0 { "#/learn/review" } else { "#/openings" }, None)}
+        </div>
+    }
+}
+
+fn course_rows() -> impl IntoView {
+    let mem = crate::learn::all_memory();
+    review_core::course::courses()
+        .iter()
+        .enumerate()
+        .map(|(ci, c)| {
+            let total = c.chapters.len();
+            let done = (0..total)
+                .filter(|&i| {
+                    let k = crate::learn::chapter_key(c, i);
+                    mem.iter().any(|(mk, m)| *mk == k && m.level >= 1)
+                })
+                .count();
+            view! {
+                <a class="acct-course" href=crate::app::Route::Course(ci).to_hash()>
+                    <span class="acct-course-name">{c.name.clone()}</span>
+                    <span class="op-bar"><span style=format!("width:{}%", done * 100 / total.max(1))></span></span>
+                    <span class="muted small">{format!("{done}/{total}")}</span>
+                </a>
+            }
+        })
+        .collect_view()
 }
 
 #[component]
@@ -396,61 +624,113 @@ pub fn Account() -> impl IntoView {
             }
         });
     };
+    let picture = move |pic: Option<web_sys::File>| {
+        busy.set(true);
+        err.set(None);
+        leptos::task::spawn_local(async move {
+            let r = match pic {
+                Some(f) => match shrink(f).await {
+                    Ok(p) => set_picture(s, Some(p)).await,
+                    Err(e) => Err(e),
+                },
+                None => set_picture(s, None).await,
+            };
+            busy.set(false);
+            if let Err(e) = r {
+                err.set(Some(e));
+            }
+        });
+    };
+    let on_file = move |ev: leptos::ev::Event| {
+        let input: web_sys::HtmlInputElement = event_target(&ev);
+        let file = input.files().and_then(|f| f.get(0));
+        input.set_value("");
+        if let Some(f) = file {
+            picture(Some(f));
+        }
+    };
 
     let signed_in = move || {
-        let who = s.who.get().unwrap_or_default();
+        // Redrawn when a sync brings progress from another device.
+        s.pulled.track();
+        let st = stats();
         view! {
-            <h1>"Profile"</h1>
-            <p class="acct-who">"Signed in as "<b>{who}</b></p>
-            <p class="muted acct-status">{move || {
-                tick.track();
-                match s.status.get() {
-                    Status::Idle => "Your courses, learned openings and puzzle rating sync to every device you sign in on.".to_string(),
-                    Status::Syncing => "Syncing\u{2026}".into(),
-                    Status::Synced(t) => format!("Progress synced {}.", ago(t)),
-                    Status::Failed(e) => format!("Not synced: {e}"),
-                }
-            }}</p>
-            <div class="row acct-actions">
-                <button class="btn primary" disabled=move || busy.get() || s.status.get() == Status::Syncing
+            <div class="acct-head">
+                <label class="acct-pic" title="Change picture">
+                    <Avatar class="big"/>
+                    <span class="acct-pic-edit" inner_html=crate::icons::ui("camera")></span>
+                    <input type="file" accept="image/*" class="visually-hidden" on:change=on_file
+                        disabled=move || busy.get() aria-label="Change profile picture"/>
+                </label>
+                <div class="acct-id">
+                    <h1>{move || s.who.get().unwrap_or_default()}</h1>
+                    <p class="muted acct-meta">
+                        {move || s.since.get().map(|t| format!("Member since {}", month_year(t)))}
+                        <span class="acct-sync" class:bad=move || matches!(s.status.get(), Status::Failed(_))>{move || {
+                            tick.track();
+                            match s.status.get() {
+                                Status::Idle => "Not synced yet".to_string(),
+                                Status::Syncing => "Syncing\u{2026}".into(),
+                                Status::Synced(t) => format!("Synced {}", ago(t)),
+                                Status::Failed(e) => format!("Not synced: {e}"),
+                            }
+                        }}</span>
+                    </p>
+                </div>
+                <button class="btn acct-sync-btn" disabled=move || busy.get() || s.status.get() == Status::Syncing
                     on:click=move |_| sync_now(s)>"Sync now"</button>
-                <button class="btn" disabled=move || busy.get() on:click=move |_| out(false)>"Sign out"</button>
-                <button class="btn ghost acct-delete" disabled=move || busy.get() on:click=move |_| out(true)>"Delete profile"</button>
             </div>
             <p class="err">{move || err.get()}</p>
+            {tiles(&st)}
+            <h3 class="op-section">"Courses"</h3>
+            <div class="acct-courses">{course_rows()}</div>
+            <div class="acct-foot">
+                <button class="btn" disabled=move || busy.get() on:click=move |_| out(false)>"Sign out"</button>
+                {move || s.picture.get().is_some().then(|| view! {
+                    <button class="btn ghost" disabled=move || busy.get() on:click=move |_| picture(None)>"Remove picture"</button>
+                })}
+                <button class="btn ghost acct-delete" disabled=move || busy.get() on:click=move |_| out(true)>"Delete profile"</button>
+            </div>
         }
     };
     let signed_out = move || {
+        let st = stats();
         view! {
-            <h1>{move || if create.get() { "Create a profile" } else { "Sign in" }}</h1>
-            <p class="muted">"Sign in on each device and your courses, learned openings and puzzle rating stay in sync. Progress already on this device is kept and added in."</p>
-            <form class="acct-form" on:submit=move |ev| { ev.prevent_default(); submit(); }>
-                <label>"Username"
-                    <input type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24"
-                        prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/>
-                </label>
-                <label>"Password"
-                    <input type="password" minlength="8"
-                        autocomplete=move || if create.get() { "new-password" } else { "current-password" }
-                        prop:value=move || pass.get() on:input=move |ev| pass.set(event_target_value(&ev))/>
-                </label>
-                <p class="form-hint show">{move || if create.get() {
-                    "3\u{2013}24 letters, numbers, - or _. Password at least 8 characters. There\u{2019}s no email, so write the password down: it can\u{2019}t be reset."
-                } else { "" }}</p>
-                <div class="row">
-                    <button type="submit" class="btn primary" disabled=move || busy.get() || !ok()>
+            <div class="acct-split">
+                <form class="acct-form" on:submit=move |ev| { ev.prevent_default(); submit(); }>
+                    <span class="acct-pic"><Avatar class="big"/></span>
+                    <h1>{move || if create.get() { "Create a profile" } else { "Sign in" }}</h1>
+                    <p class="muted">"Keep your courses, openings and puzzle rating on every device."</p>
+                    <label>"Username"
+                        <input type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24"
+                            prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/>
+                    </label>
+                    <label>"Password"
+                        <input type="password" minlength="8"
+                            autocomplete=move || if create.get() { "new-password" } else { "current-password" }
+                            prop:value=move || pass.get() on:input=move |ev| pass.set(event_target_value(&ev))/>
+                    </label>
+                    <p class="form-hint show">{move || if create.get() {
+                        "3\u{2013}24 letters, numbers, - or _. Password at least 8 characters. There\u{2019}s no email, so write the password down: it can\u{2019}t be reset."
+                    } else { "" }}</p>
+                    <button type="submit" class="btn primary acct-submit" disabled=move || busy.get() || !ok()>
                         {move || match (busy.get(), create.get()) {
                             (true, _) => "Please wait\u{2026}",
                             (false, true) => "Create profile",
                             (false, false) => "Sign in",
                         }}
                     </button>
+                    <p class="err">{move || err.get()}</p>
                     <button type="button" class="link-btn" on:click=move |_| { create.update(|c| *c = !*c); err.set(None); }>
-                        {move || if create.get() { "I have a profile" } else { "New here? Create a profile" }}
+                        {move || if create.get() { "I already have a profile" } else { "New here? Create a profile" }}
                     </button>
+                </form>
+                <div class="acct-preview">
+                    <h3 class="op-section">"On this device"</h3>
+                    <p class="muted small">"Signing in keeps all of this and adds it to your profile."</p>
+                    {tiles(&st)}
                 </div>
-                <p class="err">{move || err.get()}</p>
-            </form>
+            </div>
         }
     };
     view! {
