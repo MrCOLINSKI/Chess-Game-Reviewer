@@ -63,6 +63,8 @@ pub fn ctx() -> Sync {
 thread_local! {
     static BUSY: Cell<bool> = const { Cell::new(false) };
     static LAST: Cell<f64> = const { Cell::new(f64::NEG_INFINITY) };
+    /// A sync was asked for while one ran: run another after it (it may have missed changes).
+    static AGAIN: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Sets up the shared state and the automatic syncs: now, when the tab comes back into
@@ -110,13 +112,16 @@ pub fn start() {
 pub fn sync_now(s: Sync) {
     let Some(sess) = session() else { return };
     if BUSY.replace(true) {
+        AGAIN.set(true);
         return;
     }
+    AGAIN.set(false);
     LAST.set(js_sys::Date::now());
     s.status.set(Status::Syncing);
     leptos::task::spawn_local(async move {
         let r = sync(&sess).await;
         BUSY.set(false);
+        let again = AGAIN.replace(false) && r.is_ok();
         match r {
             Ok(changed) => {
                 s.status.set(Status::Synced(js_sys::Date::now()));
@@ -131,6 +136,9 @@ pub fn sync_now(s: Sync) {
                 ));
             }
             Err(e) => s.status.set(Status::Failed(e.to_string())),
+        }
+        if again {
+            sync_now(s);
         }
     });
 }
@@ -748,6 +756,7 @@ fn linked_accounts() -> impl IntoView {
         }
     };
     let any = move || !sc.linked.get().accounts().is_empty();
+    let scanning = move || sc.progress.get().total > 0;
     view! {
         <div class="acct-links">
             {row(Site::ChessCom)}
@@ -756,7 +765,7 @@ fn linked_accounts() -> impl IntoView {
             {move || any().then(|| view! {
                 <p class="muted small acct-links-note">
                     "Openings are read from every game you\u{2019}ve played with the opening book. Review a game for its accuracy too. "
-                    <button class="link-btn" disabled=move || (sc.progress.get().total > 0)
+                    <button class="link-btn" disabled=scanning
                         on:click=move |_| crate::scan::run(sc, true)>"Rescan now"</button>
                 </p>
             })}

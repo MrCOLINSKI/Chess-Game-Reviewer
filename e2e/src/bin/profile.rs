@@ -179,11 +179,16 @@ async fn main() -> anyhow::Result<()> {
         a.exists(".acct-fav-list", "Philidor Defense").await,
         "scanned game's opening listed",
     );
-    b.click("button", "Sync now").await?;
-    run.check(
-        b.wait_for(".acct-link-name", "testuser", 15).await,
-        "link follows to the other device",
-    );
+    // Cloudflare KV can serve the previous copy for up to a minute at other edges.
+    let mut followed = false;
+    for _ in 0..10 {
+        b.click("button", "Sync now").await?;
+        if b.wait_for(".acct-link-name", "testuser", 10).await {
+            followed = true;
+            break;
+        }
+    }
+    run.check(followed, "link follows to the other device");
     run.check(
         b.wait_for(".acct-link-status", "3 games scanned", 30).await,
         "other device scans it too",
