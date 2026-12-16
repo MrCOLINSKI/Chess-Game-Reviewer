@@ -23,9 +23,20 @@ fn index() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The saved review at `depth`, or else one made at a greater depth (just as good, and
+/// already there).
 pub fn load(game: &Game, depth: u32) -> Option<Vec<Option<PosEval>>> {
-    let text = util::store_get(&key(game, depth))?;
-    cache::decode(&text, game.positions.len())
+    std::iter::once(depth)
+        .chain(
+            crate::app::DEPTHS
+                .iter()
+                .map(|d| d.0)
+                .filter(|&d| d > depth),
+        )
+        .find_map(|d| {
+            let text = util::store_get(&key(game, d))?;
+            cache::decode(&text, game.positions.len())
+        })
 }
 
 pub fn save(game: &Game, depth: u32, evals: &[Option<PosEval>]) {

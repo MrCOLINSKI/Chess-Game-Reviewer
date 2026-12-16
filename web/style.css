@@ -938,3 +938,6 @@ svg.ui .f { fill: currentColor; }
   .acct-pieces { flex-direction: column; gap: 10px; }
   .piece-pick { justify-content: flex-start; }
 }
+
+/* Review board: horizontal swipes step through the game, vertical ones scroll. */
+section.review .board-wrap .board { touch-action: pan-y; -webkit-user-select: none; user-select: none; }
