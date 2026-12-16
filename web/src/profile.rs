@@ -1,5 +1,5 @@
 //! Profiles: sign in with a username and password and course, opening and puzzle progress
-//! follows you to every device. The server side is `functions/api/[[route]].js`.
+//! follows you to every device. The server side is the `server` crate (a Rust worker).
 //!
 //! The password stays in the browser: it is stretched with PBKDF2 into a key, and only the
 //! key is sent. Progress is merged, never overwritten (`review_core::sync::merge`), so
@@ -151,6 +151,7 @@ enum Error {
     Taken,
     TooMany,
     Locked,
+    TooBig,
     Server,
 }
 
@@ -164,6 +165,7 @@ impl std::fmt::Display for Error {
             Error::Taken => "That username is taken.",
             Error::TooMany => "Too many new profiles from this network. Try again in an hour.",
             Error::Locked => "Too many wrong passwords. Try again in 15 minutes.",
+            Error::TooBig => "Your progress is too large to sync.",
             Error::Server => "Something went wrong on the server. Try again.",
         })
     }
@@ -173,6 +175,7 @@ fn status_error(code: u16) -> Error {
     match code {
         503 => Error::Off,
         401 => Error::SignedOut,
+        413 => Error::TooBig,
         _ => Error::Server,
     }
 }
@@ -404,6 +407,9 @@ async fn shrink(file: web_sys::File) -> Result<String, String> {
         .ok_or_else(bad)?
         .unchecked_into();
     let s = PIC_SIZE as f64;
+    // JPEG has no transparency: see-through parts of a PNG or WebP turn white, not black.
+    ctx.set_fill_style_str("#fff");
+    ctx.fill_rect(0.0, 0.0, s, s);
     ctx.draw_image_with_html_image_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
         &img,
         (w - side) / 2.0,

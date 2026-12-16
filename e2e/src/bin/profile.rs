@@ -242,6 +242,15 @@ async fn main() -> anyhow::Result<()> {
     a.click(".acct-appearance .site-opt", "Dark").await?;
     let bg = "getComputedStyle(document.body).backgroundColor";
     run.check(a.eval(bg).await? == "rgb(21, 23, 21)", "dark theme applies");
+    let bar = a
+        .eval(
+            "[...document.querySelectorAll('meta[name=theme-color]')].map(m => m.media).join('|')",
+        )
+        .await?;
+    run.check(
+        bar == "not all|all",
+        format!("browser bar follows the chosen theme ({bar})"),
+    );
     a.reload().await?;
     a.wait(".acct-appearance").await?;
     let theme = a.eval("document.documentElement.dataset.theme").await?;
