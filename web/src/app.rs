@@ -59,6 +59,8 @@ pub enum Route {
     Pgn,
     Puzzles,
     Openings,
+    /// One opening family's lines, by variation.
+    OpeningFamily(String),
     /// A book line; `true` starts practising it right away.
     Opening(usize, bool),
     /// A course's overview.
@@ -128,6 +130,7 @@ impl Route {
             ["pgn"] => Route::Pgn,
             ["puzzles"] => Route::Puzzles,
             ["openings"] => Route::Openings,
+            ["openings", "family", f] => Route::OpeningFamily(dec(f)),
             ["openings", i] => i
                 .parse()
                 .map(|i| Route::Opening(i, false))
@@ -191,6 +194,7 @@ impl Route {
             Route::Pgn => "#/pgn".into(),
             Route::Puzzles => "#/puzzles".into(),
             Route::Openings => "#/openings".into(),
+            Route::OpeningFamily(f) => format!("#/openings/family/{}", enc(f)),
             Route::Opening(i, false) => format!("#/openings/{i}"),
             Route::Opening(i, true) => format!("#/openings/{i}/practice"),
             Route::Course(c) => format!("#/learn/{}", slug(*c)),
@@ -243,6 +247,7 @@ fn page_title(r: &Route) -> String {
         Route::Games { user, .. } => format!("{user}'s games"),
         Route::Review { .. } | Route::Pgn => "Game review".into(),
         Route::Puzzles => "Puzzles".into(),
+        Route::OpeningFamily(f) => f.clone(),
         Route::Openings | Route::Opening(..) | Route::BookLesson(..) => "Openings".into(),
         Route::Course(c) | Route::Lesson(c, ..) => course(*c),
         Route::ReviewDue | Route::ReviewNext => "Your lines".into(),
@@ -379,7 +384,11 @@ pub fn App() -> impl IntoView {
         // in progress.
         if matches!(
             r,
-            Route::Home | Route::Openings | Route::Course(_) | Route::ReviewDue
+            Route::Home
+                | Route::Openings
+                | Route::OpeningFamily(_)
+                | Route::Course(_)
+                | Route::ReviewDue
         ) {
             pulled.track();
         }
@@ -400,6 +409,7 @@ pub fn App() -> impl IntoView {
         Route::Puzzles => view! { <crate::puzzles::Puzzles/> }.into_any(),
         // The openings pages need the opening book, which is fetched on first use.
         Route::Openings => view! { <WithBook><crate::openings::Openings/></WithBook> }.into_any(),
+        Route::OpeningFamily(f) => view! { <WithBook><crate::openings::Openings family=f.clone()/></WithBook> }.into_any(),
         Route::Opening(i, p) => view! { <WithBook><crate::openings::Opening index=i practice=p/></WithBook> }.into_any(),
         Route::Course(c) => view! { <crate::learn::CoursePage index=c/> }.into_any(),
         Route::Lesson(c, i, d) => {
@@ -416,6 +426,7 @@ pub fn App() -> impl IntoView {
         matches!(
             route.get(),
             Route::Openings
+                | Route::OpeningFamily(_)
                 | Route::Opening(..)
                 | Route::Course(..)
                 | Route::Lesson(..)

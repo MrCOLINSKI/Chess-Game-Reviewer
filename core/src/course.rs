@@ -139,9 +139,12 @@ pub struct Memory {
 
 impl Memory {
     /// After a drill from memory on `today`: a clean run waits longer each time,
-    /// a run with mistakes starts the ladder again and is due tomorrow.
+    /// a run with mistakes starts the ladder again and is due tomorrow. A clean run before
+    /// the line is due changes nothing, so playing it five times in a row doesn't master it.
     pub fn after_drill(self, mistakes: u32, today: u32) -> Memory {
-        if mistakes == 0 {
+        if mistakes == 0 && self.level > 0 && self.due > today {
+            self
+        } else if mistakes == 0 {
             let level = (self.level + 1).min(MAX_LEVEL);
             Memory {
                 level,
@@ -221,9 +224,15 @@ mod tests {
         let m = m.after_drill(0, 101).after_drill(0, 104);
         assert_eq!(m, Memory { level: 3, due: 111 });
         assert_eq!(m.after_drill(2, 111), Memory { level: 1, due: 112 });
+        // Practising again before it's due: no progress, same date; a mistake still counts.
+        let early = Memory { level: 1, due: 101 };
+        assert_eq!(early.after_drill(0, 100), early);
+        assert_eq!(early.after_drill(0, 100).after_drill(0, 100), early);
+        assert_eq!(early.after_drill(1, 100), early);
+        assert_eq!(m.after_drill(1, 105), Memory { level: 1, due: 106 });
         let mut top = m;
         for _ in 0..9 {
-            top = top.after_drill(0, 0);
+            top = top.after_drill(0, top.due);
         }
         assert_eq!(top.level, MAX_LEVEL);
         let all = vec![
