@@ -122,6 +122,14 @@ fn fail(status: u16, error: &str) -> Result<Response> {
 }
 
 async fn body(req: &mut Request) -> Option<Value> {
+    // Refused before reading when the size is announced, so a huge upload isn't buffered.
+    let announced = req.headers().get("content-length").ok().flatten();
+    if announced
+        .and_then(|n| n.parse::<usize>().ok())
+        .is_some_and(|n| n > MAX_DATA * 2)
+    {
+        return None;
+    }
     let text = req.text().await.ok()?;
     if text.len() > MAX_DATA * 2 {
         return None;
@@ -155,8 +163,8 @@ async fn new_session(kv: &KvStore, name: &str) -> Result<String> {
     Ok(token)
 }
 
-/// The signed-in profile: (name, session key).
-async fn auth(kv: &KvStore, req: &Request) -> Result<Option<(String, String)>> {
+/// The signed-in profile: (name, session key, profile).
+async fn auth(kv: &KvStore, req: &Request) -> Result<Option<(String, String, User)>> {
     let header = req.headers().get("authorization")?.unwrap_or_default();
     let Some(token) = header.strip_prefix("Bearer ").filter(|t| valid_key(t)) else {
         return Ok(None);
@@ -166,10 +174,8 @@ async fn auth(kv: &KvStore, req: &Request) -> Result<Option<(String, String)>> {
         return Ok(None);
     };
     // A deleted profile's other sessions stop working too.
-    if kv.get(&format!("user:{name}")).text().await?.is_none() {
-        return Ok(None);
-    }
-    Ok(Some((name, id)))
+    let user: Option<User> = kv.get(&format!("user:{name}")).json().await?;
+    Ok(user.map(|u| (name, id, u)))
 }
 
 /// (name as typed, key) from a sign-in body.
@@ -241,14 +247,18 @@ async fn login(kv: &KvStore, mut req: Request) -> Result<Response> {
         return fail(429, "locked");
     }
     let user: Option<User> = kv.get(&format!("user:{name}")).json().await?;
-    let user = user.filter(|u| hash_key(&u.salt, &key).is_some_and(|h| same(&h, &u.hash)));
     let Some(user) = user else {
+        // No such profile: nothing to protect, so no count is written (KV writes are the
+        // scarce resource, and random names would otherwise each cost one).
+        return fail(401, "wrong");
+    };
+    if !hash_key(&user.salt, &key).is_some_and(|h| same(&h, &user.hash)) {
         kv.put(&fail_key, (fails + 1).to_string())?
             .expiration_ttl(900)
             .execute()
             .await?;
         return fail(401, "wrong");
-    };
+    }
     let token = new_session(kv, &name).await?;
     signed_in(&user, &name, &token)
 }
@@ -281,20 +291,21 @@ async fn progress(kv: &KvStore, mut req: Request, name: &str) -> Result<Response
     if b["rev"].as_u64() != Some(stored.rev) {
         return reply(json!({ "rev": stored.rev, "data": stored.data }), 409);
     }
+    // Nothing new: no write.
+    if *data == stored.data {
+        return reply(json!({ "rev": stored.rev }), 200);
+    }
     kv.put(&key, text)?.execute().await?;
     reply(json!({ "rev": new.rev }), 200)
 }
 
-async fn account(kv: &KvStore, name: &str) -> Result<Response> {
-    let user: Option<User> = kv.get(&format!("user:{name}")).json().await?;
+async fn account(kv: &KvStore, name: &str, user: &User) -> Result<Response> {
     let picture = kv.get(&format!("picture:{name}")).text().await?;
-    let display = user
-        .as_ref()
-        .map(|u| u.display.as_str())
+    let display = Some(user.display.as_str())
         .filter(|d| !d.is_empty())
         .unwrap_or(name);
     reply(
-        json!({ "name": display, "created": user.map(|u| u.created), "picture": picture }),
+        json!({ "name": display, "created": user.created, "picture": picture }),
         200,
     )
 }
@@ -337,16 +348,16 @@ async fn route(req: Request, env: Env) -> Result<Response> {
     }
     let who = auth(&kv, &req).await?;
     if (path.as_str(), &method) == ("account/logout", &Method::Post) {
-        if let Some((_, session)) = who {
+        if let Some((_, session, _)) = who {
             kv.delete(&session).await?;
         }
         return reply(json!({}), 200);
     }
-    let Some((name, session)) = who else {
+    let Some((name, session, user)) = who else {
         return fail(401, "signed_out");
     };
     match (path.as_str(), method) {
-        ("account", Method::Get) => account(&kv, &name).await,
+        ("account", Method::Get) => account(&kv, &name, &user).await,
         ("account", Method::Delete) => {
             for k in [
                 format!("user:{name}"),

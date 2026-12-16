@@ -132,11 +132,27 @@ pub fn set_theme(t: &str, save: bool) {
             store_set("theme", t);
         }
     }
-    if let Some(el) = window().document().and_then(|d| d.document_element()) {
+    let Some(doc) = window().document() else {
+        return;
+    };
+    if let Some(el) = doc.document_element() {
         let _ = if t.is_empty() {
             el.remove_attribute("data-theme")
         } else {
             el.set_attribute("data-theme", t)
         };
+    }
+    // The browser's bar colour (one <meta name=theme-color> per system scheme): a chosen
+    // theme uses its own colour whatever the system says.
+    for scheme in ["light", "dark"] {
+        let sel = format!("meta[name=theme-color][data-scheme={scheme}]");
+        if let Ok(Some(m)) = doc.query_selector(&sel) {
+            let media = match t {
+                "" => format!("(prefers-color-scheme: {scheme})"),
+                _ if t == scheme => "all".into(),
+                _ => "not all".into(),
+            };
+            let _ = m.set_attribute("media", &media);
+        }
     }
 }

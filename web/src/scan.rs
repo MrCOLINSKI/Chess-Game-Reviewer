@@ -15,6 +15,9 @@ use std::cell::Cell;
 const LINKED: &str = "linked";
 /// Automatic rescans at most this often (ms); the Rescan button skips the wait.
 const AUTO_EVERY_MS: f64 = 6.0 * 3600.0 * 1000.0;
+/// While scanning, found games are stored (and shown) at most this often (ms): storing
+/// rewrites every game found so far, so doing it per month is quadratic in a long history.
+const SAVE_EVERY_MS: f64 = 2000.0;
 
 fn key(site: Site) -> &'static str {
     match site {
@@ -248,8 +251,20 @@ async fn scan_account(s: Scanner, site: Site, name: &str, gen: u32) -> Result<()
     // Lichess's "Latest games" overlaps the months; the months cover everything.
     let months: Vec<_> = months.into_iter().filter(|m| m.year != 0).collect();
     let total = months.len();
+    let mut saved_at = js_sys::Date::now();
+    let mut unsaved = false;
+    // Stopped early: keep what was found, unless the account was unlinked meanwhile.
+    let keep = |st: &Stored| {
+        if account(&linked(), site).is_some_and(|n| n.eq_ignore_ascii_case(name)) {
+            save(site, st);
+            s.found.update(|n| *n += 1);
+        }
+    };
     for (i, m) in months.iter().enumerate() {
         if GEN.get() != gen {
+            if unsaved {
+                keep(&st);
+            }
             return Ok(());
         }
         s.progress.set(Progress {
@@ -262,7 +277,22 @@ async fn scan_account(s: Scanner, site: Site, name: &str, gen: u32) -> Result<()
         if st.months.contains(&tag) {
             continue;
         }
-        let games = crate::api::games(site, m, name).await.map_err(|e| e.msg)?;
+        let games = crate::api::games(site, m, name).await;
+        let games = match games {
+            Ok(g) if GEN.get() == gen => g,
+            Ok(_) => {
+                if unsaved {
+                    keep(&st);
+                }
+                return Ok(());
+            }
+            Err(e) => {
+                if unsaved {
+                    keep(&st);
+                }
+                return Err(e.msg);
+            }
+        };
         let mut found = Vec::with_capacity(games.len());
         for (n, g) in games.iter().enumerate() {
             if let Some(p) = played::from_summary(g) {
@@ -273,14 +303,24 @@ async fn scan_account(s: Scanner, site: Site, name: &str, gen: u32) -> Result<()
                 crate::assets::sleep(0).await;
             }
         }
-        st.games = played::combine(&st.games, &found);
+        if !found.is_empty() {
+            st.games = played::combine(&st.games, &found);
+        }
         if (m.year, m.month) != current {
             st.months.push(tag);
         }
-        save(site, &st);
-        s.found.update(|n| *n += 1);
+        unsaved = true;
+        if js_sys::Date::now() - saved_at >= SAVE_EVERY_MS {
+            save(site, &st);
+            s.found.update(|n| *n += 1);
+            saved_at = js_sys::Date::now();
+            unsaved = false;
+        }
     }
     st.at = js_sys::Date::now();
     save(site, &st);
+    if unsaved {
+        s.found.update(|n| *n += 1);
+    }
     Ok(())
 }
