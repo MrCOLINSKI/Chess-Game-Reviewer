@@ -68,20 +68,27 @@ async fn load_game(
     month: u32,
     id: &str,
 ) -> Result<ReviewData, api::ApiError> {
-    let s = match site {
-        Site::ChessCom => {
-            let m = Month {
-                year,
-                month,
-                url: month_url(user, year, month),
-            };
-            api::games(site, &m, user)
-                .await?
-                .into_iter()
-                .find(|g| game_id(&g.game.url) == id)
-        }
+    let find = |list: Vec<review_core::chesscom::GameSummary>| {
+        list.into_iter().find(|g| game_id(&g.game.url) == id)
+    };
+    let m = match site {
+        Site::ChessCom => Month {
+            year,
+            month,
+            url: month_url(user, year, month),
+        },
+        Site::Lichess => review_core::lichess::month(user, year, month),
+    };
+    // Opened from the game list: the list is already loaded.
+    let cached = (!user.is_empty())
+        .then(|| api::cached_games(site, &m, user))
+        .flatten()
+        .and_then(find);
+    let s = match (cached, site) {
+        (Some(s), _) => Some(s),
+        (None, Site::ChessCom) => find(api::games(site, &m, user).await?),
         // Lichess serves any game by id.
-        Site::Lichess => {
+        (None, Site::Lichess) => {
             let g = api::lichess_game(id).await?;
             review_core::chesscom::summarize(vec![g], user)
                 .into_iter()
@@ -209,7 +216,8 @@ struct Progress {
 
 /// Quick pass over every position, then a refining pass at `depth` that
 /// replaces each evaluation. Finished reviews are saved and reused.
-fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) {
+/// Returns the run's generation.
+fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) -> u32 {
     let gen = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     engine::sf_stop();
     let n = game.positions.len();
@@ -219,7 +227,7 @@ fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) {
         let _ = p.evals.try_set(saved);
         let _ = p.refined.try_set(n);
         let _ = p.from_cache.try_set(true);
-        return;
+        return gen;
     }
     let _ = p.evals.try_set(vec![None; n]);
     let _ = p.refined.try_set(0);
@@ -289,6 +297,7 @@ fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) {
             saved::save(&game, depth, &v);
         }
     });
+    gen
 }
 
 #[component]
@@ -327,16 +336,24 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let step = move |d: isize| ply.update(|p| *p = p.saturating_add_signed(d).min(n));
     let flip = move || flipped.update(|f| *f = !*f);
 
+    // This screen's analysis run; closing the screen stops it, but not a run that
+    // another review screen has started since.
+    let run = Arc::new(AtomicU32::new(0));
     {
-        let game = game.clone();
+        let (game, run) = (game.clone(), run.clone());
         Effect::new(move |_| {
             restart.track();
-            start_analysis(game.clone(), depth.get(), analysis);
+            run.store(
+                start_analysis(game.clone(), depth.get(), analysis),
+                Ordering::SeqCst,
+            );
         });
     }
-    on_cleanup(|| {
-        GENERATION.fetch_add(1, Ordering::SeqCst);
-        engine::sf_stop();
+    on_cleanup(move || {
+        if is_current(run.load(Ordering::SeqCst)) {
+            GENERATION.fetch_add(1, Ordering::SeqCst);
+            engine::sf_stop();
+        }
     });
 
     let rev = {
@@ -440,6 +457,26 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         ev.prevent_default();
     });
     on_cleanup(move || kb.remove());
+
+    // Swiping across the board steps through the game (left: next move, right: back).
+    // Vertical swipes still scroll the page (`touch-action: pan-y`).
+    let swipe_start = StoredValue::new(None::<(i32, i32, i32)>);
+    let swipe_down = move |ev: leptos::ev::PointerEvent| {
+        if ev.pointer_type() != "mouse" && ev.is_primary() {
+            swipe_start.set_value(Some((ev.pointer_id(), ev.client_x(), ev.client_y())));
+        }
+    };
+    let swipe_up = move |ev: leptos::ev::PointerEvent| {
+        let Some((id, x, y)) = swipe_start.get_value() else {
+            return;
+        };
+        swipe_start.set_value(None);
+        let (dx, dy) = (ev.client_x() - x, ev.client_y() - y);
+        if id == ev.pointer_id() && dx.abs() >= 40 && dx.abs() * 2 > dy.abs() * 3 {
+            step(if dx < 0 { 1 } else { -1 });
+        }
+    };
+    let swipe_cancel = move |_: leptos::ev::PointerEvent| swipe_start.set_value(None);
 
     let board_html = {
         let game = game.clone();
@@ -698,7 +735,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                             <div class="eb-white" style:height=move || format!("{:.1}%", white_pct.get())></div>
                             <span class="eb-label">{move || cur_eval.get().map(bar_label).unwrap_or_else(|| "…".into())}</span>
                         </div>
-                        <div class="board" inner_html=board_html></div>
+                        <div class="board" inner_html=board_html on:pointerdown=swipe_down on:pointerup=swipe_up on:pointercancel=swipe_cancel></div>
                     </div>
                     <div class="pname">{bottom_name}</div>
                     <div class="controls">

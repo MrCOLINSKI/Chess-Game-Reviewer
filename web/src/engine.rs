@@ -56,6 +56,9 @@ struct Slot {
 
 thread_local! {
     static SLOTS: Vec<Rc<Slot>> = (0..slot_count()).map(|_| Rc::new(Slot::default())).collect();
+    /// Bumped by `sf_stop`: a search asked for earlier but not yet sent to its engine
+    /// (still waiting for the engine to load or to finish another search) is dropped.
+    static STOPS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// What the device can take, worked out once.
@@ -143,6 +146,7 @@ pub fn sf_slots() -> u32 {
 
 /// Stops every running search (each still answers with its best move so far).
 pub fn sf_stop() {
+    STOPS.with(|c| c.set(c.get().wrapping_add(1)));
     SLOTS.with(|s| {
         for sl in s {
             if let Some(r) = sl.running.borrow().as_ref() {
@@ -246,12 +250,17 @@ async fn boot(s: &Slot) -> Result<(), String> {
 /// bestmove line. A crashed or silent engine is restarted on the next search.
 async fn search(i: u32, cmds: &[String], movetime_ms: u32) -> Result<Vec<String>, String> {
     let s = slot(i);
+    let asked = STOPS.with(|c| c.get());
+    let stopped = || STOPS.with(|c| c.get()) != asked;
     let _turn = s.turn.lock().await;
     // A search dropped midway takes the reply channel with it: start that engine afresh.
     if s.running.borrow().as_ref().is_some_and(|r| r.rx.is_none()) {
         drop(s.running.borrow_mut().take());
     }
     boot(&s).await?;
+    if stopped() {
+        return Err("Analysis stopped".into());
+    }
     let (mut rx, worker) = {
         let mut r = s.running.borrow_mut();
         let r = r.as_mut().ok_or("Engine not running")?;

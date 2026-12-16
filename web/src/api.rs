@@ -325,6 +325,17 @@ pub async fn games(site: Site, month: &Month, user: &str) -> Result<Vec<GameSumm
     }
 }
 
+/// A month's games if its list is in the cache, however old: a finished game never
+/// changes, so a game opened from the list needs no second request.
+pub fn cached_games(site: Site, month: &Month, user: &str) -> Option<Vec<GameSummary>> {
+    let t = CACHE.with(|c| c.borrow().get(&month.url, |_| true))?;
+    match site {
+        Site::ChessCom => chesscom::parse_games(&t, user),
+        Site::Lichess => lichess::parse_games(&t, user),
+    }
+    .ok()
+}
+
 pub async fn profile(site: Site, user: &str) -> Option<Profile> {
     match site {
         Site::ChessCom => {

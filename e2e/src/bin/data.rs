@@ -177,6 +177,14 @@ async fn main() -> anyhow::Result<()> {
             profile == 1,
             format!("Lichess profile fetched once ({api:?})"),
         );
+        // A game opened from the list comes from the list, not a second request.
+        p.click(".game:not([disabled])", "").await?;
+        p.wait(".review .board svg").await?;
+        let api = p.requested(|u| u.starts_with("https://lichess.org"));
+        run.check(
+            !api.iter().any(|u| u.starts_with("/game/export")),
+            format!("game opened from the list isn't fetched again ({api:?})"),
+        );
     }
 
     // A request that never answers gives up and offers Retry.
