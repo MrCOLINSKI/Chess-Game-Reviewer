@@ -1151,9 +1151,21 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                     }}
                 }.into_any()
             } else {
+                // Working through the due lines: a slip shouldn't block the rest of the queue
+                // (this line comes back tomorrow anyway).
+                let onward = (reviewing || picked).then(|| next.clone()).flatten();
                 view! {
                     <button class="pz-tool" on:click=move |_| start(Phase::Learn)><span class="pz-tool-ico"><Ico name="book"/></span>"Show me"</button>
-                    {play_on()}
+                    {match onward {
+                        Some(r) => {
+                            // Short: it sits beside two other buttons on a phone.
+                            let label = if picked { "Your lines".to_string() } else {
+                                match due_picked().len() { 0 => "Finish".to_string(), left => format!("Next ({left})") }
+                            };
+                            view! { <button class="pz-tool" on:click=move |_| go(r.clone())><span class="pz-tool-ico"><Ico name="next"/></span>{label}</button> }.into_any()
+                        }
+                        None => play_on().into_any(),
+                    }}
                     <button class="pz-tool pz-next primary-tool" on:click=move |_| start(Phase::Drill)>"Try again"</button>
                 }.into_any()
             }

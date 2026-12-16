@@ -183,6 +183,44 @@ fn numbered<S: AsRef<str>>(moves: &[S]) -> String {
     out
 }
 
+/// Whether `numbered(moves)`, lower-cased, starts with `q` (already lower case). Runs for
+/// every line on each key typed, so it compares as it goes instead of building the text.
+fn numbered_starts_with(moves: &[&str], q: &str) -> bool {
+    /// Takes `s` off the front of `q`; true if it matched (or `q` ran out on the way).
+    fn eat(q: &mut std::str::Bytes, s: &[u8]) -> bool {
+        s.iter()
+            .all(|&c| q.next().is_none_or(|x| x == c.to_ascii_lowercase()))
+    }
+    let mut q = q.bytes();
+    let mut num = [0u8; 12];
+    for (i, m) in moves.iter().enumerate() {
+        if i > 0 && !eat(&mut q, b" ") {
+            return false;
+        }
+        if i % 2 == 0 {
+            // "12. " written backwards into the end of `num`.
+            let mut k = num.len() - 2;
+            num[k..].copy_from_slice(b". ");
+            let mut n = i / 2 + 1;
+            while n > 0 {
+                k -= 1;
+                num[k] = b'0' + (n % 10) as u8;
+                n /= 10;
+            }
+            if !eat(&mut q, &num[k..]) {
+                return false;
+            }
+        }
+        if !eat(&mut q, m.as_bytes()) {
+            return false;
+        }
+        if q.len() == 0 {
+            return true;
+        }
+    }
+    q.len() == 0
+}
+
 /// One line per opening name, and the other move orders of each name. The book often has
 /// several lines with the same name (transpositions, e.g. 17 ways into the Giuoco
 /// Pianissimo); the one kept is the shortest, so lists show each opening once.
@@ -288,15 +326,34 @@ fn group_of(l: &Line) -> Option<&'static str> {
         .map(|v| v.split(',').next().unwrap_or(v).trim())
 }
 
-/// One family's openings, each variation a collapsible group with its sub-lines.
-fn family_groups(fam: &'static str, done: &std::collections::HashSet<usize>) -> impl IntoView {
-    let idx = families()
-        .iter()
-        .find(|(f, _)| *f == fam)
-        .map(|(_, v)| v.clone())
-        .unwrap_or_default();
+/// A variation group of a family: its name (`None` for the family's own lines), the moves
+/// of its shortest line, and the lines listed under it.
+type Group = (Option<&'static str>, String, Vec<usize>);
+
+/// Every family's groups as the family page lists them, worked out once.
+fn grouped() -> &'static std::collections::HashMap<&'static str, Vec<Group>> {
+    static G: std::sync::OnceLock<std::collections::HashMap<&'static str, Vec<Group>>> =
+        std::sync::OnceLock::new();
+    G.get_or_init(|| {
+        families()
+            .iter()
+            .map(|(f, idx)| (*f, groups_of(idx)))
+            .collect()
+    })
+}
+
+/// The lines a family page lists: what its card counts.
+fn shown(fam: &str) -> impl Iterator<Item = usize> + '_ {
+    grouped()
+        .get(fam)
+        .into_iter()
+        .flatten()
+        .flat_map(|(_, _, v)| v.iter().copied())
+}
+
+fn groups_of(idx: &[usize]) -> Vec<Group> {
     let mut groups: Vec<(Option<&'static str>, Vec<usize>)> = Vec::new();
-    for i in idx {
+    for &i in idx {
         let g = group_of(&lines()[i]);
         match groups.iter_mut().find(|(k, _)| *k == g) {
             Some((_, v)) => v.push(i),
@@ -323,14 +380,29 @@ fn family_groups(fam: &'static str, done: &std::collections::HashSet<usize>) -> 
         })
         .collect();
     groups.sort_by_key(|(g, _, v)| (std::cmp::Reverse(v.len()), *g));
+    groups
+}
+
+/// One family's openings, each variation a collapsible group with its sub-lines.
+fn family_groups(fam: &'static str, done: &std::collections::HashSet<usize>) -> impl IntoView {
+    let groups: &'static [Group] = grouped().get(fam).map(Vec::as_slice).unwrap_or_default();
     let total: usize = groups.iter().map(|(_, _, v)| v.len()).sum();
     let single = groups.len() == 1;
+    // Groups left open, so Back from a line finds the family as it was.
+    let opened = crate::util::session_get("op_open").unwrap_or_default();
     let rows = groups
-        .into_iter()
+        .iter()
         .map(|(g, preview, v)| {
+            let (g, preview) = (*g, preview.clone());
             let n = v.len();
             let got = v.iter().filter(|i| done.contains(i)).count();
-            let title = g.unwrap_or(fam).to_string();
+            // A group down to one line is that line: name it fully ("Najdorf Variation,
+            // English Attack"), not just the group it would have opened.
+            let title = if n == 1 && !single {
+                lines()[v[0]].variation().or(g).unwrap_or(fam).to_string()
+            } else {
+                g.unwrap_or(fam).to_string()
+            };
             let items = v
                 .iter()
                 .map(|&i| {
@@ -356,8 +428,18 @@ fn family_groups(fam: &'static str, done: &std::collections::HashSet<usize>) -> 
                 }
                 .into_any();
             }
+            let key = format!("{fam}/{title}");
+            let open = single || opened.lines().any(|l| l == key);
             view! {
-                <details class="op-group" open=single>
+                <details class="op-group" open=open on:toggle=move |ev| {
+                    let now = event_target::<web_sys::Element>(&ev).has_attribute("open");
+                    let all = crate::util::session_get("op_open").unwrap_or_default();
+                    let mut keep: Vec<&str> = all.lines().filter(|l| *l != key).collect();
+                    if now {
+                        keep.push(&key);
+                    }
+                    crate::util::session_set("op_open", &keep.join("\n"));
+                }>
                     <summary>
                         <span class="op-group-name">{title}</span>
                         <span class="op-moves">{preview}</span>
@@ -414,25 +496,47 @@ fn featured(
         .collect_view()
 }
 
+/// The Openings page, or one family's page (its own URL, so Back from a line returns to it).
+/// The search, the Gambits filter and how far the list was shown are kept for the session,
+/// so Back from a line finds them as they were.
 #[component]
-pub fn Openings() -> impl IntoView {
-    let query = RwSignal::new(String::new());
-    let gambits = RwSignal::new(false);
-    let family = RwSignal::new(None::<&'static str>);
-    let visible = RwSignal::new(PAGE);
+pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
     let fams = families();
+    let family: Option<&'static str> = family
+        .as_deref()
+        .and_then(|f| fams.iter().find(|(n, _)| *n == f).map(|(n, _)| *n));
+    // Not playing the due lines any more: a lesson opened from here is just a lesson.
+    crate::util::session_set("crs_review", "");
+    let query = RwSignal::new(crate::util::session_get("op_q").unwrap_or_default());
+    let gambits = RwSignal::new(crate::util::session_get("op_g").as_deref() == Some("1"));
+    let visible = RwSignal::new(
+        crate::util::session_get("op_vis")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(PAGE),
+    );
+    // Name search needs every name folded; do it while the page sits idle, not on the
+    // first key typed.
+    set_timeout(
+        || {
+            name_keys();
+        },
+        Duration::from_millis(300),
+    );
     let total = unique().keep.len();
     let done = learned();
     let done_count = unique().keep.iter().filter(|i| done.contains(i)).count();
     let done = StoredValue::new(done);
     let all_fams = RwSignal::new(false);
     Effect::new(move |prev: Option<()>| {
-        query.track();
-        gambits.track();
-        family.track();
-        visible.set(PAGE);
-        // Picking a family or filter far down the page: bring the explorer's top back into view.
+        query.with(|q| crate::util::session_set("op_q", q));
+        crate::util::session_set("op_g", if gambits.get() { "1" } else { "" });
+        // Kept as it was when coming back to the page; a new search starts from the top.
         if prev.is_some() {
+            // Setting it notifies even when equal, which would draw the list twice.
+            if visible.get_untracked() != PAGE {
+                visible.set(PAGE);
+            }
+            // A filter changed far down the page: bring the explorer's top back into view.
             if let Some(el) = crate::util::window()
                 .document()
                 .and_then(|d| d.query_selector(".op-explorer-head").ok().flatten())
@@ -443,10 +547,11 @@ pub fn Openings() -> impl IntoView {
             }
         }
     });
+    Effect::new(move |_| crate::util::session_set("op_vis", &visible.get().to_string()));
 
     // Practise a random line: from the open family, the gambits, or everything.
     let drill = move || {
-        let fam = family.get_untracked();
+        let fam = family;
         let g = gambits.get_untracked();
         let pool: Vec<usize> = unique()
             .keep
@@ -467,7 +572,7 @@ pub fn Openings() -> impl IntoView {
         let q = query.get().trim().to_lowercase();
         let qk = review_core::book::search_key(&q);
         let g = gambits.get();
-        if q.is_empty() && !g && family.get().is_none() {
+        if q.is_empty() && !g && family.is_none() {
             return done.with_value(|d| view! {
                 <h3 class="op-section">"Famous gambits"</h3>
                 <div class="op-feats">{featured(&GAMBITS, d)}</div>
@@ -477,10 +582,10 @@ pub fn Openings() -> impl IntoView {
                         let f = *f;
                         // The family's main line: its shortest.
                         let main = idx.iter().map(|&i| &lines()[i]).min_by_key(|l| l.moves.len()).unwrap();
-                        let n = idx.len();
-                        let got = idx.iter().filter(|i| d.contains(i)).count();
+                        // Counted as the family's page lists them.
+                        let (n, got) = shown(f).fold((0, 0), |(n, got), i| (n + 1, got + d.contains(&i) as usize));
                         view! {
-                            <button class="op-card" on:click=move |_| family.set(Some(f))>
+                            <button class="op-card" on:click=move |_| go(Route::OpeningFamily(f.to_string()))>
                                 <span class="op-card-name">{f}</span>
                                 <span class="op-moves">{numbered(&main.moves[..main.moves.len().min(6)])}</span>
                                 <span class="muted small">{if got > 0 { format!("{got} of {n} learned") } else { format!("{n} line{}", if n == 1 { "" } else { "s" }) }}</span>
@@ -495,7 +600,7 @@ pub fn Openings() -> impl IntoView {
             }
             .into_any());
         }
-        let fam = family.get();
+        let fam = family;
         if let (Some(f), true, false) = (fam, q.is_empty(), g) {
             return done.with_value(|d| family_groups(f, d).into_any());
         }
@@ -511,12 +616,7 @@ pub fn Openings() -> impl IntoView {
                 q.is_empty()
                     || keys[*i].matches(&qk)
                     || l.eco.eq_ignore_ascii_case(&q)
-                    // Every move adds at least two characters, so the first q.len() moves
-                    // are enough to compare against.
-                    || (by_moves
-                        && numbered(&l.moves[..l.moves.len().min(q.len())])
-                            .to_lowercase()
-                            .starts_with(&q))
+                    || (by_moves && numbered_starts_with(&l.moves, &q))
             })
             .map(|(i, _)| i)
             .collect();
@@ -543,7 +643,7 @@ pub fn Openings() -> impl IntoView {
 
     // Searching or filtering: results go straight under the search bar, courses step aside.
     let browsing = Memo::new(move |_| {
-        query.with(|q| q.trim().is_empty()) && !gambits.get() && family.get().is_none()
+        query.with(|q| q.trim().is_empty()) && !gambits.get() && family.is_none()
     });
 
     view! {
@@ -563,8 +663,8 @@ pub fn Openings() -> impl IntoView {
                     <button class="chip" class:active=move || gambits.get() on:click=move |_| gambits.set(true)>"Gambits"</button>
                 </div>
                 <div class="row">
-                    {move || family.get().map(|f| view! {
-                        <button class="btn ghost" on:click=move |_| family.set(None)><Ico name="back"/>{f}</button>
+                    {family.map(|f| view! {
+                        <button class="btn ghost" on:click=move |_| go(Route::Openings)><Ico name="back"/>{f}</button>
                     })}
                     <button class="btn primary" on:click=move |_| drill()>"Practise a random line"</button>
                 </div>
@@ -648,6 +748,9 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     );
     let token = RwSignal::new(0u32);
     let mistakes = RwSignal::new(0u32);
+    // A hint counts like a mistake (once per move), as it does in lessons: a line done with
+    // hints isn't known yet.
+    let hinted = StoredValue::new(None::<usize>);
     // Where the current practice run started; only a run from move 1 marks the line learned.
     let from = RwSignal::new(0usize);
     let is_learned = RwSignal::new(learned().contains(&index));
@@ -710,7 +813,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                     note.set(Some("You know this line! Marked as learned.".into()));
                 } else {
                     note.set(Some(format!(
-                        "Line done with {m} mistake{}. Do it once without mistakes to mark it learned.",
+                        "Line done with {m} mistake{} or hint{0}. Do it once without help to mark it learned.",
                         if m == 1 { "" } else { "s" }
                     )));
                 }
@@ -736,6 +839,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let practice_from = move |p0: usize| {
         reset_line();
         mistakes.set(0);
+        hinted.set_value(None);
         from.set(p0);
         mode.set(Mode::Practice);
         flipped.set(side.get_untracked() == Color::Black);
@@ -877,6 +981,10 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let hint = move || {
         let p = ply.get_untracked();
         if mode.get_untracked() == Mode::Practice && p < n {
+            if hinted.get_value() != Some(p) {
+                hinted.set_value(Some(p));
+                mistakes.update(|m| *m += 1);
+            }
             selected.set(Some(move_squares(&moves.with_untracked(|ms| ms[p])).0));
         }
     };
