@@ -289,7 +289,12 @@ fn group_of(l: &Line) -> Option<&'static str> {
 }
 
 /// One family's openings, each variation a collapsible group with its sub-lines.
-fn family_groups(fam: &'static str, done: &std::collections::HashSet<usize>) -> impl IntoView {
+/// `opened` holds the titles of the groups that are open, so Back reopens them.
+fn family_groups(
+    fam: &'static str,
+    done: &std::collections::HashSet<usize>,
+    opened: RwSignal<Vec<String>>,
+) -> impl IntoView {
     let idx = families()
         .iter()
         .find(|(f, _)| *f == fam)
@@ -356,8 +361,27 @@ fn family_groups(fam: &'static str, done: &std::collections::HashSet<usize>) -> 
                 }
                 .into_any();
             }
+            let open = single || opened.with_untracked(|o| o.contains(&title));
+            let key = title.clone();
+            let toggle = move |ev: leptos::ev::Event| {
+                let Some(d) = ev
+                    .target()
+                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                else {
+                    return;
+                };
+                let now = d.has_attribute("open");
+                if now != opened.with_untracked(|o| o.contains(&key)) {
+                    opened.update(|o| {
+                        o.retain(|k| *k != key);
+                        if now {
+                            o.push(key.clone());
+                        }
+                    });
+                }
+            };
             view! {
-                <details class="op-group" open=single>
+                <details class="op-group" open=open on:toggle=toggle>
                     <summary>
                         <span class="op-group-name">{title}</span>
                         <span class="op-moves">{preview}</span>
@@ -416,23 +440,63 @@ fn featured(
 
 #[component]
 pub fn Openings() -> impl IntoView {
-    let query = RwSignal::new(String::new());
-    let gambits = RwSignal::new(false);
-    let family = RwSignal::new(None::<&'static str>);
-    let visible = RwSignal::new(PAGE);
     let fams = families();
+    // Coming Back from a line: the list as it was left ("rows\tgambits\tall families\tfamily\tquery").
+    let saved = crate::util::history_get("op").unwrap_or_default();
+    let mut saved = saved.splitn(5, '\t');
+    let rows = saved.next().and_then(|v| v.parse().ok()).unwrap_or(PAGE);
+    let is_on = |v: Option<&str>| v == Some("1");
+    let (g, all) = (is_on(saved.next()), is_on(saved.next()));
+    let fam = saved
+        .next()
+        .and_then(|f| fams.iter().map(|(n, _)| *n).find(|n| *n == f));
+    let query = RwSignal::new(saved.next().unwrap_or_default().to_string());
+    let gambits = RwSignal::new(g);
+    let family = RwSignal::new(fam);
+    let visible = RwSignal::new(rows);
     let total = unique().keep.len();
     let done = learned();
     let done_count = unique().keep.iter().filter(|i| done.contains(i)).count();
     let done = StoredValue::new(done);
-    let all_fams = RwSignal::new(false);
+    let all_fams = RwSignal::new(all);
+    let opened = RwSignal::new(
+        crate::util::history_get("op_open")
+            .map(|v| {
+                v.split('\n')
+                    .filter(|t| !t.is_empty())
+                    .map(String::from)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default(),
+    );
+    Effect::new(move |_| crate::util::history_set("op_open", &opened.get().join("\n")));
+    Effect::new(move |_| {
+        let bit = |b: bool| if b { "1" } else { "0" };
+        crate::util::history_set(
+            "op",
+            &format!(
+                "{}\t{}\t{}\t{}\t{}",
+                visible.get(),
+                bit(gambits.get()),
+                bit(all_fams.get()),
+                family.get().unwrap_or(""),
+                query.get()
+            ),
+        );
+    });
     Effect::new(move |prev: Option<()>| {
         query.track();
         gambits.track();
         family.track();
-        visible.set(PAGE);
         // Picking a family or filter far down the page: bring the explorer's top back into view.
         if prev.is_some() {
+            // Only when it changed: a set re-runs everything that reads it, even with the same value.
+            if visible.get_untracked() != PAGE {
+                visible.set(PAGE);
+            }
+            if opened.with_untracked(|o| !o.is_empty()) {
+                opened.set(Vec::new());
+            }
             if let Some(el) = crate::util::window()
                 .document()
                 .and_then(|d| d.query_selector(".op-explorer-head").ok().flatten())
@@ -497,7 +561,7 @@ pub fn Openings() -> impl IntoView {
         }
         let fam = family.get();
         if let (Some(f), true, false) = (fam, q.is_empty(), g) {
-            return done.with_value(|d| family_groups(f, d).into_any());
+            return done.with_value(|d| family_groups(f, d, opened).into_any());
         }
         let keys = name_keys();
         let by_moves = q.starts_with(|c: char| c.is_ascii_digit());

@@ -938,3 +938,6 @@ svg.ui .f { fill: currentColor; }
   .acct-pieces { flex-direction: column; gap: 10px; }
   .piece-pick { justify-content: flex-start; }
 }
+/* Board thumbnails have a fixed size: off-screen ones skip style, layout and paint (a page of
+   courses and openings has dozens, each a full SVG board). */
+.op-thumb { content-visibility: auto; }

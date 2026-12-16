@@ -43,7 +43,12 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
     let months = RwSignal::new(None::<Result<Vec<Month>, api::ApiError>>);
     let games = RwSignal::new(None::<Result<Vec<GameSummary>, api::ApiError>>);
     let profile = RwSignal::new(None::<Profile>);
-    let filter = RwSignal::new(FILTERS[0]);
+    // Coming Back from a review: the filter and list length as they were left.
+    let filter = RwSignal::new(
+        util::history_get("g_filter")
+            .and_then(|f| FILTERS.into_iter().find(|x| x.0 == f))
+            .unwrap_or(FILTERS[0]),
+    );
     let selected = RwSignal::new(None::<Month>);
     let retry = RwSignal::new(0u32);
 
@@ -213,51 +218,65 @@ fn GameList(
     user: String,
     selected: RwSignal<Option<Month>>,
 ) -> impl IntoView {
-    let visible = RwSignal::new(PAGE);
+    let visible = RwSignal::new(
+        util::history_get("g_rows")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(PAGE),
+    );
     Effect::new(move |_| {
-        filter.track();
-        games.track();
-        visible.set(PAGE);
+        util::history_set("g_filter", filter.get().0);
+        util::history_set("g_rows", &visible.get().to_string());
     });
+    // A new filter starts at the first page. (A new month is a new page altogether.)
+    Effect::new(move |prev: Option<()>| {
+        filter.track();
+        // Only when it changed: a set re-runs everything that reads it, even with the same value.
+        if prev.is_some() && visible.get_untracked() != PAGE {
+            visible.set(PAGE);
+        }
+    });
+    // Rebuilt when the month or filter changes; "Show more" only appends a page of rows.
     move || {
         let f = filter.get();
-        let limit = visible.get();
-        // Borrow the month's games; clone only the rows actually rendered.
-        let page = games.with(|g| match g {
+        let count = games.with(|g| match g {
             None => None,
             Some(Err(e)) => Some(Err(e.clone())),
-            Some(Ok(list)) => {
-                let count = list.iter().filter(|g| keeps(f, g)).count();
-                let rows: Vec<GameSummary> = list
-                    .iter()
-                    .filter(|g| keeps(f, g))
-                    .take(limit)
-                    .cloned()
-                    .collect();
-                Some(Ok((count, rows)))
-            }
+            Some(Ok(list)) => Some(Ok(list.iter().filter(|g| keeps(f, g)).count())),
         });
-        match page {
+        match count {
             None => view! { <SkeletonList/> }.into_any(),
             Some(Err(e)) => view! { <ErrorBox err=e retry=retry/> }.into_any(),
-            Some(Ok((count, shown))) => {
-                if shown.is_empty() {
-                    return view! { <div class="empty"><div class="empty-ico" inner_html=crate::icons::piece("wn")></div><p>"No games here. Try another month or filter."</p></div> }.into_any();
-                }
+            Some(Ok(0)) => view! { <div class="empty"><div class="empty-ico" inner_html=crate::icons::piece("wn")></div><p>"No games here. Try another month or filter."</p></div> }.into_any(),
+            Some(Ok(count)) => {
                 let Some(month) = selected.get_untracked() else {
                     return ().into_any();
                 };
-                let more = count.saturating_sub(limit);
+                let user = user.clone();
+                // Clone only the rows of one page.
+                let page_rows = move |p: usize| {
+                    games.with_untracked(|g| match g {
+                        Some(Ok(list)) => list
+                            .iter()
+                            .filter(|g| keeps(f, g))
+                            .skip(p * PAGE)
+                            .take(PAGE)
+                            .map(|g| game_row(site, g.clone(), &user, &month))
+                            .collect_view(),
+                        _ => Vec::new(),
+                    })
+                };
+                let pages = move || 0..visible.get().min(count).div_ceil(PAGE);
+                let more = move || count.saturating_sub(visible.get());
                 view! {
                 <div class="muted small count">{format!("{count} game{}", if count == 1 { "" } else { "s" })}</div>
                 <div class="list">
                     <div class="game-head" aria-hidden="true">
                         <span>"Time"</span><span>"Players"</span><span class="c">"Result"</span><span></span><span class="c">"Moves"</span><span class="r">"Date"</span>
                     </div>
-                    {shown.into_iter().map(|g| game_row(site, g, &user, &month)).collect_view()}
+                    <For each=pages key=|p| *p children=page_rows/>
                 </div>
-                {(more > 0).then(|| view! {
-                    <button class="btn more" on:click=move |_| visible.update(|v| *v += PAGE)>{format!("Show {} more", more.min(PAGE))}</button>
+                {move || (more() > 0).then(|| view! {
+                    <button class="btn more" on:click=move |_| visible.update(|v| *v += PAGE)>{format!("Show {} more", more().min(PAGE))}</button>
                 })}
             }.into_any()
             }
