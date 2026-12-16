@@ -1,0 +1,267 @@
+//! The book behind the page: featured lines, learned lines, and the openings
+//! deduplicated by name and grouped by family.
+use review_core::book::lines;
+
+/// Hand-picked starting points: book name and what the line is about.
+const CLASSICS: [(&str, &str); 12] = [
+    (
+        "Italian Game",
+        "Develop fast and aim the bishop at f7. The classic first opening.",
+    ),
+    (
+        "Ruy Lopez",
+        "Pressure the knight that guards e5. Centuries of top-level theory.",
+    ),
+    (
+        "Sicilian Defense",
+        "Black\u{2019}s sharpest answer to 1. e4: unbalanced, and played to win.",
+    ),
+    (
+        "French Defense",
+        "A solid pawn chain; Black hits back at White\u{2019}s centre with ...c5.",
+    ),
+    (
+        "Caro-Kann Defense",
+        "Like the French, but the light-squared bishop gets out. Rock solid.",
+    ),
+    (
+        "Queen's Gambit",
+        "Offer the c-pawn to win the centre. Black can\u{2019}t really keep it.",
+    ),
+    (
+        "Queen's Pawn Game: London System",
+        "The same setup almost every game: d4, Bf4, e3, c3. Easy to learn.",
+    ),
+    (
+        "King's Indian Defense",
+        "Let White build a big centre, then strike back on the kingside.",
+    ),
+    (
+        "Scandinavian Defense",
+        "Challenge e4 at once; Black\u{2019}s queen comes out early.",
+    ),
+    (
+        "English Opening",
+        "Start with the c-pawn and fight for d5 from the side.",
+    ),
+    (
+        "Slav Defense",
+        "Black props up d5 with ...c6 and keeps the light-squared bishop free.",
+    ),
+    (
+        "Scotch Game",
+        "Open the centre at once with 3. d4: clear, active piece play.",
+    ),
+];
+pub(super) const GAMBITS: [(&str, &str); 12] = [
+    (
+        "King's Gambit",
+        "Give a pawn on move two to tear open the f-file. Romantic chess.",
+    ),
+    (
+        "Italian Game: Evans Gambit",
+        "A pawn for time and a big centre. Kasparov used it to beat Anand in 1995.",
+    ),
+    (
+        "Italian Game: Two Knights Defense, Fried Liver Attack",
+        "Sacrifice the knight on f7 and drag Black\u{2019}s king into the open.",
+    ),
+    (
+        "Italian Game: Two Knights Defense, Traxler Counterattack",
+        "Black ignores the threat to f7 and goes straight for f2.",
+    ),
+    (
+        "Sicilian Defense: Smith-Morra Gambit",
+        "A pawn against the Sicilian for fast development and open lines.",
+    ),
+    (
+        "Danish Gambit",
+        "Up to two pawns for two bishops raking the board.",
+    ),
+    (
+        "Blackmar-Diemer Gambit",
+        "White gives the e-pawn against 1...d5 for an attack.",
+    ),
+    (
+        "Benko Gambit",
+        "Black gives a queenside pawn for lasting pressure on the a- and b-files.",
+    ),
+    (
+        "Queen's Gambit Declined: Albin Countergambit",
+        "Black answers the Queen\u{2019}s Gambit with ...e5 and a pawn wedge on d4.",
+    ),
+    (
+        "Englund Gambit",
+        "A cheeky reply to 1. d4 with traps for the unwary.",
+    ),
+    (
+        "Latvian Gambit",
+        "Black\u{2019}s wildest answer to 2. Nf3: risky and full of traps.",
+    ),
+    (
+        "Elephant Gambit",
+        "Black hits back in the centre with ...d5 on move two.",
+    ),
+];
+
+pub(super) fn find(name: &str) -> Option<usize> {
+    lines().iter().position(|l| l.name == name)
+}
+
+/// Short description for a featured line.
+pub(super) fn blurb(name: &str) -> Option<&'static str> {
+    CLASSICS
+        .iter()
+        .chain(GAMBITS.iter())
+        .find(|(n, _)| *n == name)
+        .map(|(_, b)| *b)
+}
+
+/// Lines practised start to finish without a mistake (indices into `lines()`).
+/// Lines practised cleanly; a line counts for every move order of the same opening.
+pub(super) fn learned() -> std::collections::HashSet<usize> {
+    let mut set: std::collections::HashSet<usize> = crate::util::store_get("op_learned")
+        .map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect())
+        .unwrap_or_default();
+    if !lines().is_empty() {
+        let extra: Vec<usize> = set
+            .iter()
+            .filter_map(|i| unique().others.get(i))
+            .flatten()
+            .copied()
+            .collect();
+        set.extend(extra);
+    }
+    set
+}
+
+pub fn mark_learned(i: usize) {
+    let mut all: Vec<usize> = learned().into_iter().collect();
+    if !all.contains(&i) {
+        all.push(i);
+        all.sort_unstable();
+        crate::util::store_set(
+            "op_learned",
+            &all.iter()
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>()
+                .join(","),
+        );
+    }
+}
+
+/// "1. e4 c5 2. Nf3" from SAN moves.
+pub(super) fn numbered<S: AsRef<str>>(moves: &[S]) -> String {
+    let mut out = String::new();
+    for (i, m) in moves.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        if i % 2 == 0 {
+            out.push_str(&format!("{}. ", i / 2 + 1));
+        }
+        out.push_str(m.as_ref());
+    }
+    out
+}
+
+/// Whether `numbered(moves)`, lower-cased, starts with `q` (already lower case). Runs for
+/// every line on each key typed, so it compares as it goes instead of building the text.
+pub(super) fn numbered_starts_with(moves: &[&str], q: &str) -> bool {
+    /// Takes `s` off the front of `q`; true if it matched (or `q` ran out on the way).
+    fn eat(q: &mut std::str::Bytes, s: &[u8]) -> bool {
+        s.iter()
+            .all(|&c| q.next().is_none_or(|x| x == c.to_ascii_lowercase()))
+    }
+    let mut q = q.bytes();
+    let mut num = [0u8; 12];
+    for (i, m) in moves.iter().enumerate() {
+        if i > 0 && !eat(&mut q, b" ") {
+            return false;
+        }
+        if i % 2 == 0 {
+            // "12. " written backwards into the end of `num`.
+            let mut k = num.len() - 2;
+            num[k..].copy_from_slice(b". ");
+            let mut n = i / 2 + 1;
+            while n > 0 {
+                k -= 1;
+                num[k] = b'0' + (n % 10) as u8;
+                n /= 10;
+            }
+            if !eat(&mut q, &num[k..]) {
+                return false;
+            }
+        }
+        if !eat(&mut q, m.as_bytes()) {
+            return false;
+        }
+        if q.len() == 0 {
+            return true;
+        }
+    }
+    q.len() == 0
+}
+
+/// One line per opening name, and the other move orders of each name. The book often has
+/// several lines with the same name (transpositions, e.g. 17 ways into the Giuoco
+/// Pianissimo); the one kept is the shortest, so lists show each opening once.
+pub(super) struct Unique {
+    pub(super) keep: Vec<usize>,
+    pub(super) others: std::collections::HashMap<usize, Vec<usize>>,
+}
+
+pub(super) fn unique() -> &'static Unique {
+    static U: std::sync::OnceLock<Unique> = std::sync::OnceLock::new();
+    U.get_or_init(|| {
+        let mut by_name: std::collections::HashMap<&'static str, Vec<usize>> = Default::default();
+        let mut order: Vec<&'static str> = Vec::new();
+        for (i, l) in lines().iter().enumerate() {
+            by_name
+                .entry(l.name)
+                .or_insert_with(|| {
+                    order.push(l.name);
+                    Vec::new()
+                })
+                .push(i);
+        }
+        let mut keep = Vec::with_capacity(order.len());
+        let mut others = std::collections::HashMap::new();
+        for name in order {
+            let mut v = by_name.remove(name).unwrap_or_default();
+            v.sort_by_key(|&i| (lines()[i].moves.len(), i));
+            let main = v[0];
+            keep.push(main);
+            if v.len() > 1 {
+                for &i in &v {
+                    others.insert(i, v.iter().copied().filter(|&j| j != i).collect());
+                }
+            }
+        }
+        keep.sort_unstable();
+        Unique { keep, others }
+    })
+}
+
+/// Index of every opening (one per name), grouped by family, biggest families first.
+pub(super) fn families() -> &'static [(&'static str, Vec<usize>)] {
+    static FAMILIES: std::sync::OnceLock<Vec<(&'static str, Vec<usize>)>> =
+        std::sync::OnceLock::new();
+    if lines().is_empty() {
+        return &[];
+    }
+    FAMILIES.get_or_init(|| {
+        let mut out: Vec<(&'static str, Vec<usize>)> = Vec::new();
+        let mut index: std::collections::HashMap<&'static str, usize> = Default::default();
+        for &i in &unique().keep {
+            let l = &lines()[i];
+            let slot = *index.entry(l.family()).or_insert_with(|| {
+                out.push((l.family(), Vec::new()));
+                out.len() - 1
+            });
+            out[slot].1.push(i);
+        }
+        out.sort_by_key(|(f, v)| (std::cmp::Reverse(v.len()), *f));
+        out
+    })
+}

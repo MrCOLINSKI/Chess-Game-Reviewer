@@ -1,0 +1,193 @@
+//! The Openings page: search, featured lines and the family list, or one family's page.
+use super::book::{families, learned, numbered, numbered_starts_with, unique, GAMBITS};
+use super::rows::{family_groups, featured, line_row, shown};
+use crate::app::{go, Route};
+use crate::ui::icons::Ico;
+use leptos::prelude::*;
+use review_core::book::{lines, name_keys};
+use std::time::Duration;
+
+/// Rows rendered at a time in a flat list.
+const PAGE: usize = 60;
+
+/// Families listed before "Show all".
+const FAMS_SHOWN: usize = 24;
+
+/// The Openings page, or one family's page (its own URL, so Back from a line returns to it).
+/// The search, the Gambits filter and how far the list was shown are kept for the session,
+/// so Back from a line finds them as they were.
+#[component]
+pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
+    let fams = families();
+    let family: Option<&'static str> = family
+        .as_deref()
+        .and_then(|f| fams.iter().find(|(n, _)| *n == f).map(|(n, _)| *n));
+    // Not playing the due lines any more: a lesson opened from here is just a lesson.
+    crate::util::session_set("crs_review", "");
+    let query = RwSignal::new(crate::util::session_get("op_q").unwrap_or_default());
+    let gambits = RwSignal::new(crate::util::session_get("op_g").as_deref() == Some("1"));
+    let visible = RwSignal::new(
+        crate::util::session_get("op_vis")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(PAGE),
+    );
+    // Name search needs every name folded; do it while the page sits idle, not on the
+    // first key typed.
+    set_timeout(
+        || {
+            name_keys();
+        },
+        Duration::from_millis(300),
+    );
+    let total = unique().keep.len();
+    let done = learned();
+    let done_count = unique().keep.iter().filter(|i| done.contains(i)).count();
+    let done = StoredValue::new(done);
+    let all_fams = RwSignal::new(false);
+    Effect::new(move |prev: Option<()>| {
+        query.with(|q| crate::util::session_set("op_q", q));
+        crate::util::session_set("op_g", if gambits.get() { "1" } else { "" });
+        // Kept as it was when coming back to the page; a new search starts from the top.
+        if prev.is_some() {
+            // Setting it notifies even when equal, which would draw the list twice.
+            if visible.get_untracked() != PAGE {
+                visible.set(PAGE);
+            }
+            // A filter changed far down the page: bring the explorer's top back into view.
+            if let Some(el) = crate::util::window()
+                .document()
+                .and_then(|d| d.query_selector(".op-explorer-head").ok().flatten())
+            {
+                if el.get_bounding_client_rect().top() < 0.0 {
+                    el.scroll_into_view();
+                }
+            }
+        }
+    });
+    Effect::new(move |_| crate::util::session_set("op_vis", &visible.get().to_string()));
+
+    // Practise a random line: from the open family, the gambits, or everything.
+    let drill = move || {
+        let fam = family;
+        let g = gambits.get_untracked();
+        let pool: Vec<usize> = unique()
+            .keep
+            .iter()
+            .map(|&i| (i, &lines()[i]))
+            .filter(|(_, l)| fam.is_none_or(|f| l.family() == f) && (!g || l.is_gambit()))
+            .filter(|(_, l)| l.moves.len() >= 4)
+            .map(|(i, _)| i)
+            .collect();
+        if !pool.is_empty() {
+            let i = pool[(js_sys::Math::random() * pool.len() as f64) as usize % pool.len()];
+            crate::util::session_set("op_side", "");
+            go(Route::Opening(i, true));
+        }
+    };
+
+    let body = move || {
+        let q = query.get().trim().to_lowercase();
+        let qk = review_core::book::search_key(&q);
+        let g = gambits.get();
+        if q.is_empty() && !g && family.is_none() {
+            return done.with_value(|d| view! {
+                <h3 class="op-section">"Famous gambits"</h3>
+                <div class="op-feats">{featured(&GAMBITS, d)}</div>
+                <h3 class="op-section">"Every family"</h3>
+                <div class="op-grid">
+                    {fams.iter().take(if all_fams.get() { usize::MAX } else { FAMS_SHOWN }).map(|(f, idx)| {
+                        let f = *f;
+                        // The family's main line: its shortest.
+                        let main = idx.iter().map(|&i| &lines()[i]).min_by_key(|l| l.moves.len()).unwrap();
+                        // Counted as the family's page lists them.
+                        let (n, got) = shown(f).fold((0, 0), |(n, got), i| (n + 1, got + d.contains(&i) as usize));
+                        view! {
+                            <button class="op-card" on:click=move |_| go(Route::OpeningFamily(f.to_string()))>
+                                <span class="op-card-name">{f}</span>
+                                <span class="op-moves">{numbered(&main.moves[..main.moves.len().min(6)])}</span>
+                                <span class="muted small">{if got > 0 { format!("{got} of {n} learned") } else { format!("{n} line{}", if n == 1 { "" } else { "s" }) }}</span>
+                                <span class="op-bar"><span style=format!("width:{}%", got * 100 / n.max(1))></span></span>
+                            </button>
+                        }
+                    }).collect_view()}
+                </div>
+                {(!all_fams.get() && fams.len() > FAMS_SHOWN).then(|| view! {
+                    <button class="btn more" on:click=move |_| all_fams.set(true)>{format!("Show all {} families", fams.len())}</button>
+                })}
+            }
+            .into_any());
+        }
+        let fam = family;
+        if let (Some(f), true, false) = (fam, q.is_empty(), g) {
+            return done.with_value(|d| family_groups(f, d).into_any());
+        }
+        let keys = name_keys();
+        let by_moves = q.starts_with(|c: char| c.is_ascii_digit());
+        let mut hits: Vec<usize> = unique()
+            .keep
+            .iter()
+            .map(|&i| (i, &lines()[i]))
+            .filter(|(_, l)| fam.is_none_or(|f| l.family() == f))
+            .filter(|(_, l)| !g || l.is_gambit())
+            .filter(|(i, l)| {
+                q.is_empty()
+                    || keys[*i].matches(&qk)
+                    || l.eco.eq_ignore_ascii_case(&q)
+                    || (by_moves && numbered_starts_with(&l.moves, &q))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        // The opening named first, then main lines before deep sidelines.
+        hits.sort_by_key(|&i| {
+            let r = if qk.is_empty() { 0 } else { keys[i].rank(&qk) };
+            (r, lines()[i].moves.len())
+        });
+        let limit = visible.get();
+        let more = hits.len().saturating_sub(limit);
+        view! {
+            <div class="muted small count">{format!("{} line{}", hits.len(), if hits.len() == 1 { "" } else { "s" })}</div>
+            {if hits.is_empty() {
+                view! { <div class="empty"><p>"No openings match. Try another name, an ECO code like B90, or moves like “1. e4 c5”."</p></div> }.into_any()
+            } else {
+                done.with_value(|d| view! { <div class="list">{hits.iter().take(limit).map(|&i| line_row(i, d.contains(&i))).collect_view()}</div> }.into_any())
+            }}
+            {(more > 0).then(|| view! {
+                <button class="btn more" on:click=move |_| visible.update(|v| *v += PAGE)>{format!("Show {} more", more.min(PAGE))}</button>
+            })}
+        }
+        .into_any()
+    };
+
+    // Searching or filtering: results go straight under the search bar, courses step aside.
+    let browsing = Memo::new(move |_| {
+        query.with(|q| q.trim().is_empty()) && !gambits.get() && family.is_none()
+    });
+
+    view! {
+        <section class="openings">
+            <div class="pz-head op-explorer-head">
+                <h1>"Openings"</h1>
+                <div class="muted small">{format!("{total} openings · {done_count} practised")}</div>
+            </div>
+            <div class="search op-search">
+                <span class="search-icon" aria-hidden="true"><Ico name="search"/></span>
+                <input type="search" placeholder="Search: Sicilian, King's Gambit, B90, 1. e4 e5 2. f4…" aria-label="Search openings"
+                    prop:value=move || query.get() on:input=move |ev| query.set(event_target_value(&ev))/>
+            </div>
+            <div class="toolbar">
+                <div class="chips">
+                    <button class="chip" class:active=move || !gambits.get() on:click=move |_| gambits.set(false)>"All openings"</button>
+                    <button class="chip" class:active=move || gambits.get() on:click=move |_| gambits.set(true)>"Gambits"</button>
+                </div>
+                <div class="row">
+                    {family.map(|f| view! {
+                        <button class="btn ghost" on:click=move |_| go(Route::Openings)><Ico name="back"/>{f}</button>
+                    })}
+                    <button class="btn primary" on:click=move |_| drill()>"Practise a random line"</button>
+                </div>
+            </div>
+            {move || browsing.get().then(crate::pages::learn::courses_section)}
+            {body}
+        </section>
+    }
+}
