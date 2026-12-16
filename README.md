@@ -100,6 +100,10 @@ npx wrangler pages dev web/dist --kv PROFILES --port 8790 &
 cargo run -p e2e --bin profile -- http://localhost:8790/
 ```
 
+## License
+
+Hindsight's code is licensed under the [GNU GPL v3.0 or later](LICENSE). Bundled third-party assets keep their own licences, listed below.
+
 ## Credits / licences
 
 - Stockfish 19 — GPLv3 (`web/assets/stockfish/COPYING.txt`), WASM port by Nathan Rugg.

@@ -2,6 +2,7 @@
 name = "server"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-or-later"
 
 # The profile API: a Cloudflare Worker run by the Pages project (web/dist/_worker.js),
 # built with `worker-build --release` (see build.sh).
