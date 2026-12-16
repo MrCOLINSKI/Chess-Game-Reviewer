@@ -415,30 +415,49 @@ fn precompressed_type(path: &str) -> Option<&'static str> {
 /// which is 10-20% smaller than what the CDN compresses on the fly, and sent as they are.
 async fn static_file(req: Request, env: Env) -> Result<Response> {
     let assets = env.assets("ASSETS")?;
+    // Any trouble with the brotli copy falls back to the plain file: never break the site.
+    if let Ok(Some(r)) = precompressed(&req, &assets).await {
+        return Ok(r);
+    }
+    assets.fetch_request(req).await
+}
+
+async fn precompressed(req: &Request, assets: &worker::Fetcher) -> Result<Option<Response>> {
     let path = req.path();
     let accepts_br = req
         .headers()
         .get("accept-encoding")?
         .is_some_and(|a| a.split(',').any(|e| e.trim().starts_with("br")));
-    if let (Some(kind), true, Method::Get) = (precompressed_type(&path), accepts_br, req.method()) {
-        let url = format!(
-            "{}.br",
-            req.url()?.as_str().split(['?', '#']).next().unwrap_or("")
-        );
-        let br = assets.fetch(url, None).await?;
-        if br.status_code() == 200 {
-            let headers = Headers::new();
-            headers.set("content-type", kind)?;
-            headers.set("content-encoding", "br")?;
-            headers.set("vary", "accept-encoding")?;
-            headers.set("cache-control", "public, max-age=31536000, immutable")?;
-            headers.set("x-content-type-options", "nosniff")?;
-            return Ok(Response::from_body(br.body().clone())?
-                .with_headers(headers)
-                .with_encode_body(EncodeBody::Manual));
-        }
+    let Some(kind) = precompressed_type(&path) else {
+        return Ok(None);
+    };
+    if !accepts_br || req.method() != Method::Get {
+        return Ok(None);
     }
-    assets.fetch_request(req).await
+    let url = format!(
+        "{}.br",
+        req.url()?.as_str().split(['?', '#']).next().unwrap_or("")
+    );
+    let br = assets.fetch(url, None).await?;
+    // A missing file comes back as the app's index.html (single-page fallback), also 200.
+    let html = br
+        .headers()
+        .get("content-type")?
+        .is_some_and(|t| t.starts_with("text/html"));
+    if br.status_code() != 200 || html {
+        return Ok(None);
+    }
+    let headers = Headers::new();
+    headers.set("content-type", kind)?;
+    headers.set("content-encoding", "br")?;
+    headers.set("vary", "accept-encoding")?;
+    headers.set("cache-control", "public, max-age=31536000, immutable")?;
+    headers.set("x-content-type-options", "nosniff")?;
+    Ok(Some(
+        Response::from_body(br.body().clone())?
+            .with_headers(headers)
+            .with_encode_body(EncodeBody::Manual),
+    ))
 }
 
 #[cfg(test)]
