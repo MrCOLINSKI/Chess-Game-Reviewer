@@ -5,6 +5,11 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 
 [dependencies]
-shakmaty = "0.30"
+# Without "magics": shakmaty's magic-bitboard table is 700 KB of static data, most of the
+# web app's WebAssembly. Native builds (tools, tests) keep the faster lookup.
+shakmaty = { version = "0.30", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+shakmaty = { version = "0.30", features = ["magics"] }

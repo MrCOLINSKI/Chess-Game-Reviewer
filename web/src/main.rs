@@ -25,5 +25,12 @@ fn main() {
     util::store_remove("puz_hist");
     util::set_theme(&util::theme(), false);
     update::watch();
+    // The placeholder top bar from index.html; the app draws the real one.
+    if let Some(boot) = util::window()
+        .document()
+        .and_then(|d| d.get_element_by_id("boot"))
+    {
+        boot.remove();
+    }
     leptos::mount::mount_to_body(app::App);
 }
