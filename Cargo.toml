@@ -11,3 +11,6 @@ panic = "abort"
 # UI crate is optimised for download size; the analysis core for speed.
 [profile.release.package.review-core]
 opt-level = 3
+# Move generation: built for speed too, since the web build leaves out its magic tables.
+[profile.release.package.shakmaty]
+opt-level = 3
