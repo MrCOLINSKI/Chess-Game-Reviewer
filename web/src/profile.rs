@@ -480,6 +480,7 @@ pub fn ProfileButton(active: Signal<bool>) -> impl IntoView {
     view! {
         <a class="profile-btn" href="#/account" class:on=move || s.who.get().is_some()
             class:active=move || active.get()
+            aria-current=move || active.get().then_some("page")
             aria-label=move || match s.who.get() { Some(n) => format!("Profile: {n}"), None => "Profile".into() }
             title=move || match s.who.get() { Some(n) => format!("Signed in as {n}"), None => "Sign in to sync progress".into() }>
             <Avatar/>

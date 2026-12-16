@@ -974,7 +974,8 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
   .topbar-nav .profile-btn { padding: 3px; }
 }
 
-/* Review: a long name on an accuracy card ends in "…" instead of being cut mid-rating */
-.acc-name { display: block; }
-.acc-name .dot { display: inline-block; vertical-align: -1px; margin-right: 6px; }
-.acc-name .rt { margin-left: 4px; }
+/* Review: a long name on an accuracy card ends in "…"; the dot and rating always show */
+.acc-name { gap: 0; }
+.acc-name .dot { flex: none; margin-right: 6px; }
+.acc-name .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.acc-name .rt { flex: none; margin-left: 4px; }

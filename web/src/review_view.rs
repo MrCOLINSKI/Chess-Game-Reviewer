@@ -623,7 +623,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 let rating = p.rating.map(|r| format!("({r})")).unwrap_or_default();
                 view! {
                     <div class=format!("acc {cls}")>
-                        <div class="acc-name"><span class=format!("dot {dot}")></span>{p.name.clone()}<span class="rt">{rating}</span></div>
+                        <div class="acc-name"><span class=format!("dot {dot}")></span><span class="nm">{p.name.clone()}</span><span class="rt">{rating}</span></div>
                         <div class="acc-num">{acc(a)}</div>
                         <div class="muted small">"Accuracy"</div>
                     </div>
