@@ -19,7 +19,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use worker::{event, kv::KvStore, Context, Env, Method, Request, Response, Result};
+use worker::{
+    event, kv::KvStore, Context, EncodeBody, Env, Headers, Method, Request, Response, Result,
+};
 
 const SESSION_TTL: u64 = 180 * 24 * 3600;
 const MAX_FAILS: u32 = 10;
@@ -380,7 +382,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     // Everything outside /api is the static site (web/_routes.json normally keeps those
     // requests away from the worker).
     if !req.path().starts_with("/api/") {
-        return env.assets("ASSETS")?.fetch_request(req).await;
+        return static_file(req, env).await;
     }
     match route(req, env).await {
         Ok(r) => Ok(r),
@@ -388,9 +390,82 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     }
 }
 
+/// The content type of a build file that has a brotli copy next to it (see tools/src/bin/
+/// precompress.rs); None for everything else.
+fn precompressed_type(path: &str) -> Option<&'static str> {
+    let hashed = path.starts_with("/web-")
+        || path.starts_with("/style-")
+        || path.starts_with("/stockfish/")
+        || path.starts_with("/puzzles/")
+        || path == "/openings.txt";
+    if !hashed || path.contains("..") {
+        return None;
+    }
+    match path.rsplit_once('.')?.1 {
+        "wasm" => Some("application/wasm"),
+        "js" => Some("text/javascript; charset=utf-8"),
+        "css" => Some("text/css; charset=utf-8"),
+        "txt" => Some("text/plain; charset=utf-8"),
+        _ => None,
+    }
+}
+
+/// Serves the static site. The largest files (app and engine WebAssembly, opening book,
+/// puzzles, styles) are stored brotli-compressed at the strongest level at build time,
+/// which is 10-20% smaller than what the CDN compresses on the fly, and sent as they are.
+async fn static_file(req: Request, env: Env) -> Result<Response> {
+    let assets = env.assets("ASSETS")?;
+    let path = req.path();
+    let accepts_br = req
+        .headers()
+        .get("accept-encoding")?
+        .is_some_and(|a| a.split(',').any(|e| e.trim().starts_with("br")));
+    if let (Some(kind), true, Method::Get) = (precompressed_type(&path), accepts_br, req.method()) {
+        let url = format!(
+            "{}.br",
+            req.url()?.as_str().split(['?', '#']).next().unwrap_or("")
+        );
+        let br = assets.fetch(url, None).await?;
+        if br.status_code() == 200 {
+            let headers = Headers::new();
+            headers.set("content-type", kind)?;
+            headers.set("content-encoding", "br")?;
+            headers.set("vary", "accept-encoding")?;
+            headers.set("cache-control", "public, max-age=31536000, immutable")?;
+            headers.set("x-content-type-options", "nosniff")?;
+            return Ok(Response::from_body(br.body().clone())?
+                .with_headers(headers)
+                .with_encode_body(EncodeBody::Manual));
+        }
+    }
+    assets.fetch_request(req).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn precompressed() {
+        assert_eq!(
+            precompressed_type("/web-12ab_bg.wasm"),
+            Some("application/wasm")
+        );
+        assert_eq!(
+            precompressed_type("/puzzles/03.txt"),
+            Some("text/plain; charset=utf-8")
+        );
+        assert_eq!(
+            precompressed_type("/openings.txt"),
+            Some("text/plain; charset=utf-8")
+        );
+        assert_eq!(precompressed_type("/index.html"), None);
+        assert_eq!(
+            precompressed_type("/stockfish/COPYING.txt"),
+            Some("text/plain; charset=utf-8")
+        );
+        assert_eq!(precompressed_type("/brand/icon.svg"), None);
+    }
 
     #[test]
     fn checks() {

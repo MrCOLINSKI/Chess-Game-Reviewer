@@ -65,4 +65,10 @@ hindsight → Settings → Bindings → Add → KV namespace). Without it the AP
 profile page says profiles aren't switched on.
 
 `web/_headers` (copied into `dist`) sets long cache lifetimes for the engine and assets, and
-security headers (no framing, no plugins); `web/_routes.json` sends only `/api/*` to the worker.
+security headers (no framing, no plugins).
+
+`web/_routes.json` sends `/api/*` and the large build files (app and engine WebAssembly, styles,
+opening book, puzzles) to the worker. The end of `build.sh` runs `precompress/`, which writes a
+strongest-level brotli copy (`.br`) of each; the worker sends that copy as it is to browsers that
+accept brotli. The CDN only compresses on the fly at a fast level, so this is 10-20% less to
+download (the app's WebAssembly: 634 KB -> 504 KB).

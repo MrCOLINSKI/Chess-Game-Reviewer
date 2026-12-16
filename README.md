@@ -28,7 +28,8 @@ More detail: [docs/features.md](docs/features.md).
 |---|---|
 | `core/` | Chess logic: PGN, review and classification, opening book, courses, puzzles, sync. Unit-tested natively. |
 | `web/` | The app (Leptos, compiled to WebAssembly). `src/pages/` one module per page, `src/ui/` board, icons and sounds, `src/services/` APIs, Stockfish pool, storage. Static files in `assets/`. |
-| `server/` | Profile API, a Rust Cloudflare worker for `/api/*`. |
+| `server/` | Profile API, a Rust Cloudflare worker for `/api/*`; also sends the big build files precompressed. |
+| `precompress/` | Build step: strongest-level brotli copies of the big build files. |
 | `tools/` | Offline Rust tools that build the data files (puzzles, opening lines, piece sprites) and a local server. |
 | `e2e/` | Browser tests in Rust (Chromium over the DevTools protocol, fake chess.com/Lichess APIs). |
 | `docs/` | [Features in detail](docs/features.md), [development, testing and deploy](docs/development.md). |

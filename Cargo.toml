@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "web", "tools", "server", "e2e"]
+members = ["core", "web", "tools", "server", "e2e", "precompress"]
 
 [profile.release]
 opt-level = "z"

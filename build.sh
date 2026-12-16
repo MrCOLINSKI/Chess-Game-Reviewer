@@ -21,3 +21,6 @@ cp build/index_bg.wasm ../web/dist/_worker.js/
 # Pages wants a plain { fetch } export; worker-build exports a class. One-line adapter:
 echo 'import S from "./server.js"; export default { fetch: (r, env, ctx) => new S(ctx, env).fetch(r) };' \
   > ../web/dist/_worker.js/index.js
+# Strongest-level brotli copies of the biggest files, which the worker sends as they are.
+cd ..
+cargo run --release -p precompress -- web/dist
