@@ -1,209 +1,22 @@
 //! Tactics trainer over the bundled Lichess puzzles (CC0): tap a piece, tap where it goes.
-use crate::services::assets::PUZZLE_BANDS;
+mod data;
+mod run;
 use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
 use crate::ui::icons::Ico;
 use crate::ui::sound;
 use crate::util;
+use data::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use review_core::pgn::move_squares;
-use review_core::puzzle::{accepts, coach, move_between, parse_all, rating_change, Puzzle};
-use shakmaty::{Chess, Color, Move, Position};
-use std::cell::RefCell;
+use review_core::puzzle::{accepts, coach, move_between, rating_change, Puzzle};
+use run::*;
+use shakmaty::{Color, Position};
 use std::sync::Arc;
 use std::time::Duration;
 
 /// Pause before the opponent's reply, so the solver sees their own move land.
 const REPLY_MS: u64 = 450;
-
-/// Puzzles are loaded this far either side of the player's rating.
-const WINDOW: i32 = 250;
-
-/// Bands loaded so far (or on their way), and their puzzles together.
-struct Loaded {
-    bands: Vec<bool>,
-    all: Arc<Vec<Puzzle<'static>>>,
-}
-
-thread_local! {
-    static LOADED: RefCell<Loaded> = RefCell::new(Loaded {
-        bands: vec![false; PUZZLE_BANDS.len()],
-        all: Arc::new(Vec::new()),
-    });
-}
-
-/// How far `rating` is outside a band's range (0 inside it).
-fn gap(rating: i32, &(_, _, lo, hi): &(&str, &str, u16, u16)) -> i32 {
-    (lo as i32 - rating).max(rating - hi as i32).max(0)
-}
-
-/// The band nearest `rating` (the one holding it, if any).
-fn nearest_band(rating: i32) -> usize {
-    (0..PUZZLE_BANDS.len())
-        .min_by_key(|&i| gap(rating, &PUZZLE_BANDS[i]))
-        .unwrap_or(0)
-}
-
-/// Bands with puzzles within `WINDOW` of `rating`, or else the nearest one.
-fn bands_for(rating: i32) -> Vec<usize> {
-    let near: Vec<usize> = (0..PUZZLE_BANDS.len())
-        .filter(|&i| gap(rating, &PUZZLE_BANDS[i]) <= WINDOW)
-        .collect();
-    if near.is_empty() {
-        vec![nearest_band(rating)]
-    } else {
-        near
-    }
-}
-
-/// Whether the bands around `rating` still have to be fetched.
-fn missing(rating: i32) -> bool {
-    LOADED.with(|l| bands_for(rating).iter().any(|&i| !l.borrow().bands[i]))
-}
-
-/// Fetches the bands around `rating` not loaded yet and returns every puzzle loaded.
-async fn load(rating: i32) -> Result<Arc<Vec<Puzzle<'static>>>, String> {
-    load_bands(bands_for(rating)).await
-}
-
-/// Fetches those of `bands` not loaded yet; returns every puzzle loaded.
-async fn load_bands(bands: Vec<usize>) -> Result<Arc<Vec<Puzzle<'static>>>, String> {
-    let need: Vec<usize> = LOADED.with(|l| {
-        let mut l = l.borrow_mut();
-        let need: Vec<usize> = bands.into_iter().filter(|&i| !l.bands[i]).collect();
-        for &i in &need {
-            l.bands[i] = true;
-        }
-        need
-    });
-    let texts = futures::future::join_all(
-        need.iter()
-            .map(|&i| crate::services::assets::fetch_text((PUZZLE_BANDS[i].0, PUZZLE_BANDS[i].1))),
-    )
-    .await;
-    LOADED.with(|l| {
-        let mut l = l.borrow_mut();
-        let mut all: Vec<Puzzle<'static>> = l.all.as_ref().clone();
-        for (&i, text) in need.iter().zip(texts) {
-            // Kept for the life of the page: the puzzles borrow their text from it.
-            let got = text
-                .map(|t| parse_all(Box::leak(t.into_boxed_str())))
-                .unwrap_or_default();
-            // A failed band (or an error page in its place) is tried again next time.
-            if got.is_empty() {
-                l.bands[i] = false;
-            }
-            all.extend(got);
-        }
-        l.all = Arc::new(all);
-        if l.all.is_empty() {
-            Err("Couldn\u{2019}t load the puzzles. Check your connection and try again.".into())
-        } else {
-            Ok(l.all.clone())
-        }
-    })
-}
-
-thread_local! {
-    static FILLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Recently seen puzzle ids, so they don't come back straight away (kept across visits
-    /// to the page).
-    static RECENT: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Once play has started, downloads the remaining bands one at a time, nearest to `rating`
-/// first, so puzzles keep coming after the connection drops (with the site still open).
-/// Runs once per page load; `all` gets each band as it arrives.
-fn fill_in_background(
-    rating: i32,
-    all: RwSignal<Option<Result<Arc<Vec<Puzzle<'static>>>, String>>>,
-) {
-    if FILLING.with(|f| f.replace(true)) {
-        return;
-    }
-    spawn_local(async move {
-        let mut order: Vec<usize> = (0..PUZZLE_BANDS.len()).collect();
-        order.sort_by_key(|&i| gap(rating, &PUZZLE_BANDS[i]));
-        for i in order {
-            if LOADED.with(|l| l.borrow().bands[i]) {
-                continue;
-            }
-            match load_bands(vec![i]).await {
-                Ok(more) => {
-                    let _ = all.try_set(Some(Ok(more)));
-                }
-                // Offline already: stop, and try again on the next visit to Puzzles.
-                Err(_) => break,
-            }
-            if !LOADED.with(|l| l.borrow().bands[i]) {
-                break;
-            }
-        }
-        FILLING.with(|f| f.set(false));
-    });
-}
-
-/// Where the solver is in the current puzzle.
-#[derive(Clone, Copy, PartialEq)]
-enum Status {
-    /// The opponent's set-up move (or reply) is about to be played.
-    Waiting,
-    YourMove,
-    /// A wrong move is on the board; Retry, Solution or Next.
-    Wrong,
-    Solved,
-    /// The solution was shown.
-    Revealed,
-}
-
-/// One puzzle being played: its full line and how far into it the board is.
-#[derive(Clone)]
-struct Run {
-    puzzle: Arc<Puzzle<'static>>,
-    start: Chess,
-    line: Arc<Vec<(Chess, Move)>>,
-    solver: Color,
-    /// Moves of `line` on the board.
-    step: usize,
-    /// A move played off the line: a different mate (solves it) or a mistake (shown until Retry).
-    extra: Option<(Chess, Move)>,
-}
-
-impl Run {
-    fn new(p: &Puzzle<'static>) -> Option<Run> {
-        Some(Run {
-            start: p.initial()?,
-            line: Arc::new(p.line()?),
-            solver: p.solver()?,
-            puzzle: Arc::new(p.clone()),
-            step: 0,
-            extra: None,
-        })
-    }
-    fn current(&self) -> (&Chess, Option<&Move>) {
-        match (&self.extra, self.step) {
-            (Some((pos, m)), _) => (pos, Some(m)),
-            (None, 0) => (&self.start, None),
-            (None, s) => (&self.line[s - 1].0, Some(&self.line[s - 1].1)),
-        }
-    }
-    /// Play the next move of the line, with its sound.
-    fn step_forward(&mut self) {
-        if let Some((_, m)) = self.line.get(self.step) {
-            sound::play_move(self.current().0, m);
-            self.step += 1;
-        }
-    }
-    fn at_end(&self) -> bool {
-        self.step == self.line.len()
-    }
-}
-
-fn stored<T: std::str::FromStr>(key: &str, default: T) -> T {
-    util::store_get(key)
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
-}
 
 /// Starting puzzle rating for a new player.
 const START_RATING: i32 = 800;
@@ -522,74 +335,17 @@ pub fn Puzzles() -> impl IntoView {
     };
 
     let bubble = move || {
-        let (title, text, cls) = match status.get() {
-            Status::Wrong => (
-                "Incorrect".to_string(),
-                "That wasn\u{2019}t it. Want to try again?".to_string(),
-                "bad",
-            ),
-            Status::Solved => {
-                // `delta` stays for the whole puzzle; `fresh` only for this attempt, so a
-                // replay after Again isn't credited a second time.
-                let (title, text) = match (fresh.get(), delta.get()) {
-                    (Some(d), _) if d > 0 => (
-                        "Solved!",
-                        format!("Nice work. Your puzzle rating went up {d}."),
-                    ),
-                    (None, Some(d)) if d > 0 => (
-                        "Solved",
-                        "Solved again. Replays don\u{2019}t change your rating.".to_string(),
-                    ),
-                    (_, Some(d)) if d < 0 => (
-                        "Solved",
-                        format!(
-                            "You got there. The help or miss on the way cost {} rating points.",
-                            -d
-                        ),
-                    ),
-                    _ => ("Solved", "You got there.".to_string()),
-                };
-                (title.to_string(), text, "good")
-            }
-            Status::Revealed => (
-                "Solution".to_string(),
-                "Here\u{2019}s how it goes. On to the next one.".to_string(),
-                "",
-            ),
-            _ if hint.get() == 1 => (
-                "Hint".to_string(),
-                format!(
-                    "{} The ringed piece makes the move.",
-                    coach_text().map(|c| c.1).unwrap_or("")
-                )
-                .trim_start()
-                .to_string(),
-                "hint",
-            ),
-            _ if hint.get() > 1 => (
-                "Hint".to_string(),
-                "The arrow shows the move. Play it to carry on.".to_string(),
-                "hint",
-            ),
-            _ => {
-                let s = if side() == Color::White {
-                    "White"
-                } else {
-                    "Black"
-                };
-                let correct =
-                    run.with(|r| r.as_ref().is_some_and(|r| r.step > 1)) && verdict.get().is_none();
-                (
-                    format!("{s} to move"),
-                    if correct {
-                        "Correct. Keep going!".to_string()
-                    } else {
-                        coach_text().map(|c| c.0).unwrap_or_default()
-                    },
-                    if correct { "good" } else { "" },
-                )
-            }
-        };
+        let correct =
+            run.with(|r| r.as_ref().is_some_and(|r| r.step > 1)) && verdict.get().is_none();
+        let (title, text, cls) = message(
+            status.get(),
+            fresh.get(),
+            delta.get(),
+            hint.get(),
+            side(),
+            correct,
+            coach_text(),
+        );
         let swatch = if side() == Color::White {
             "white"
         } else {
@@ -670,7 +426,8 @@ pub fn Puzzles() -> impl IntoView {
                 }.into_any(),
                 Some(Ok(_)) => view! {
                     <div class="pz-layout">
-                        <div class="pz-main">
+                        // data-step: line moves on the board (lets tests wait for a reply).
+                        <div class="pz-main" data-step=move || run.with(|r| r.as_ref().map_or(0, |r| r.step))>
                             {bubble}
                             <PlayBoard html=Signal::derive(board) flipped=black selected=selected lifted=lifted piece_at=piece_at on_square=tap side=Signal::derive(side)/>
                         </div>
@@ -694,69 +451,4 @@ pub fn Puzzles() -> impl IntoView {
             }}
         </section>
     }
-}
-
-/// Plays the rest of the line, one move at a time, from the puzzle's start.
-fn begin_reveal(
-    run: RwSignal<Option<Run>>,
-    status: RwSignal<Status>,
-    verdict: RwSignal<Option<(u8, bool)>>,
-    selected: RwSignal<Option<u8>>,
-    hint: RwSignal<u8>,
-    token: RwSignal<u32>,
-) {
-    token.update(|t| *t += 1);
-    // Drop a wrong move; keep the correct ones already played.
-    run.update(|r| {
-        if let Some(r) = r {
-            r.extra = None;
-            r.step = r.step.max(1);
-        }
-    });
-    selected.set(None);
-    verdict.set(None);
-    hint.set(0);
-    status.set(Status::Revealed);
-    fn step(run: RwSignal<Option<Run>>, token: RwSignal<u32>) {
-        let t = token.get_untracked();
-        set_timeout(
-            move || {
-                if token.try_get_untracked() != Some(t) {
-                    return;
-                }
-                let more = run
-                    .try_update(|r| {
-                        r.as_mut().map(|r| {
-                            r.step_forward();
-                            !r.at_end()
-                        })
-                    })
-                    .flatten()
-                    .unwrap_or(false);
-                if more {
-                    step(run, token);
-                }
-            },
-            Duration::from_millis(600),
-        );
-    }
-    step(run, token);
-}
-
-fn theme_label(tag: &str) -> String {
-    let mut out = String::new();
-    for (i, ch) in tag.chars().enumerate() {
-        if i == 0 {
-            out.extend(ch.to_uppercase());
-        } else if ch.is_ascii_uppercase() {
-            out.push(' ');
-            out.push(ch.to_ascii_lowercase());
-        } else if ch.is_ascii_digit() && !out.ends_with(|c: char| c.is_ascii_digit()) {
-            out.push(' ');
-            out.push(ch);
-        } else {
-            out.push(ch);
-        }
-    }
-    out
 }

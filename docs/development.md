@@ -48,7 +48,7 @@ The same commands work against the live site (`https://hindsight-5ru.pages.dev/`
 |---|---|
 | `cargo run -p tools --release --bin pick_puzzles -- lichess_db_puzzle.csv.zst` | Picks the puzzle set from the Lichess puzzle dump into `web/assets/puzzles/` |
 | `cargo run -p tools --release --bin deepen_openings` | Extends every opening line with master-book moves, then Stockfish |
-| `cargo run -p tools --bin piece_sprites -- <dir> <out.svg> "<credit>"` | Builds a piece-set sprite for `web/src/ui/pieces/` |
+| `cargo run -p tools --bin piece_sprites -- <dir> <out.svg> "<credit>"` | Builds a piece-set sprite for `web/src/ui/board/pieces/` |
 | `cargo run -p tools --release --bin calibrate` | Calibrates accuracy and move classes against reference reviews |
 
 ## Deploy

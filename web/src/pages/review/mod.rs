@@ -1,0 +1,119 @@
+mod analysis;
+mod cells;
+mod load;
+mod screen;
+use crate::app::{ctx, go, ErrorBox, Route, Site, DEPTHS};
+use crate::services::api;
+use crate::services::engine;
+use crate::services::saved;
+use crate::ui::board::{board_svg, graph_svg, BoardState};
+use crate::ui::icons::class_color;
+use crate::ui::icons::class_icon;
+use crate::ui::icons::Ico;
+use crate::util::{self, format_date, game_id};
+use analysis::{has_quick_pass, start_analysis, Progress};
+use cells::{bar_label, grade_words, move_cell};
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use load::load_game;
+pub use load::{Player, ReviewData};
+use review_core::book::Book;
+use review_core::chesscom::{clean_username, month_url, Month};
+use review_core::pgn::{self, Game};
+use review_core::review::{review, Class, PosEval, Review};
+use review_core::score::Score;
+use screen::ReviewScreen;
+use shakmaty::{Color, Position};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use wasm_bindgen::JsCast;
+
+/// Bumped whenever a new analysis starts or the screen closes; older runs see
+/// the mismatch and stop.
+static GENERATION: AtomicU32 = AtomicU32::new(0);
+
+// Drawn icons for the board controls (Unicode media symbols turn into emoji on iOS).
+pub(crate) const ICON_FIRST: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5l-9 7 9 7z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>"#;
+pub(crate) const ICON_PREV: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l-9 7 9 7z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>"#;
+pub(crate) const ICON_NEXT: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l9 7-9 7z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>"#;
+pub(crate) const ICON_LAST: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l9 7-9 7z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>"#;
+pub(crate) const ICON_FLIP: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
+
+fn is_current(gen: u32) -> bool {
+    GENERATION.load(Ordering::SeqCst) == gen
+}
+
+/// Loads a chess.com or Lichess game by route params, then shows the review.
+#[component]
+pub fn SiteReview(site: Site, user: String, year: u32, month: u32, id: String) -> impl IntoView {
+    let user = clean_username(&user);
+    let state = RwSignal::new(None::<Result<ReviewData, api::ApiError>>);
+    let retry = RwSignal::new(0u32);
+    {
+        let user = user.clone();
+        Effect::new(move |_| {
+            retry.track();
+            let _ = state.try_set(None);
+            let (user, id) = (user.clone(), id.clone());
+            spawn_local(async move {
+                // The review grades book moves, so the opening book loads alongside the game.
+                let (game, book) = futures::join!(
+                    load_game(site, &user, year, month, &id),
+                    crate::services::assets::opening_book()
+                );
+                let res = match (game, book) {
+                    (Err(e), _) => Err(e),
+                    (Ok(_), Err(e)) => Err(api::ApiError::retryable(e)),
+                    (Ok(data), Ok(())) => Ok(data),
+                };
+                let _ = state.try_set(Some(res));
+            });
+        });
+    }
+    // A game opened from a pasted link has no player list to go back to.
+    let back = if user.is_empty() {
+        Route::Home
+    } else {
+        Route::Games {
+            site,
+            user,
+            month: Some((year, month)),
+        }
+    };
+    move || {
+        match state.get() {
+        None => view! { <div class="loading-page"><div class="spinner"></div><p class="muted">"Loading game…"</p></div> }.into_any(),
+        Some(Err(e)) => view! { <ErrorBox err=e retry=retry icon="bq" back=("Back", back.clone())/> }.into_any(),
+        Some(Ok(data)) => view! { <ReviewScreen data=data back=back.clone()/> }.into_any(),
+    }
+    }
+}
+
+#[component]
+pub fn PgnReview() -> impl IntoView {
+    match util::session_get("pgn").as_deref().map(pgn::parse) {
+        Some(Ok(game)) => {
+            let player = |name: &str, elo: &str, fallback: &str| Player {
+                name: game.known_header(name).unwrap_or(fallback).to_string(),
+                rating: game.header(elo).and_then(|v| v.parse().ok()),
+            };
+            let data = ReviewData {
+                white: player("White", "WhiteElo", "White"),
+                black: player("Black", "BlackElo", "Black"),
+                user_color: None,
+                subtitle: ["Event", "Date"].iter().filter_map(|k| game.known_header(k)).collect::<Vec<_>>().join(" · "),
+                link: None,
+                        game: Arc::new(game),
+            };
+            // The review grades book moves: wait for the opening book.
+            view! { <crate::services::assets::WithBook><ReviewScreen data=data.clone() back=Route::Home/></crate::services::assets::WithBook> }.into_any()
+        }
+        _ => view! {
+            <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("bp")></div><p>"No PGN loaded. Paste one on the home page."</p>
+            <button class="btn primary" on:click=move |_| go(Route::Home)>"Go home"</button></div>
+        }
+        .into_any(),
+    }
+}

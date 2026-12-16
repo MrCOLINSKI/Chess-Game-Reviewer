@@ -5,6 +5,7 @@ mod drill;
 mod lesson;
 mod play_on;
 mod review;
+mod texts;
 
 pub use courses::{courses_section, CoursePage};
 pub use lesson::{BookLesson, Lesson};

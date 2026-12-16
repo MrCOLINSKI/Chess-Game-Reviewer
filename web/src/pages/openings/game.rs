@@ -1,0 +1,172 @@
+//! The game shown on an opening page: the book line plus any moves played against
+//! Stockfish, and what's derived from it (move notes, the named opening so far).
+use crate::services::engine::{level_label, LEVELS as ELOS};
+use crate::ui::sound;
+use leptos::prelude::*;
+use review_core::book::{lines, Line};
+use review_core::pgn::move_number as move_no;
+use shakmaty::{Chess, Color, Move, Position};
+use std::time::Duration;
+
+#[derive(Clone, Copy)]
+pub(super) struct Game {
+    pub(super) positions: RwSignal<Vec<Chess>>,
+    pub(super) moves: RwSignal<Vec<Move>>,
+    pub(super) sans: RwSignal<Vec<String>>,
+    pub(super) ply: RwSignal<usize>,
+    /// The side the player plays.
+    pub(super) side: RwSignal<Color>,
+    /// Bumped to cancel a pending engine move.
+    pub(super) token: RwSignal<u32>,
+    /// Message under the board (mistakes, game over).
+    pub(super) note: RwSignal<Option<String>>,
+    pub(super) elo: RwSignal<u32>,
+}
+
+impl Game {
+    pub(super) fn len(self) -> usize {
+        self.moves.with(Vec::len)
+    }
+
+    fn last(self) -> Option<Chess> {
+        self.positions.with_untracked(|ps| ps.last().cloned())
+    }
+
+    /// Adds a move to the end of the game and shows it.
+    pub(super) fn push(self, m: Move) {
+        let Some(pos) = self.last() else {
+            return;
+        };
+        let san = shakmaty::san::San::from_move(&pos, m).to_string();
+        let Ok(next) = pos.play(m) else { return };
+        self.positions.update(|v| v.push(next));
+        self.moves.update(|v| v.push(m));
+        self.sans.update(|v| v.push(san));
+        self.ply.set(self.len());
+    }
+
+    /// Ends the game if it's over; true when it is.
+    pub(super) fn check_over(self) -> bool {
+        let Some(pos) = self.last() else {
+            return true;
+        };
+        let msg = if pos.is_checkmate() {
+            if pos.turn() == self.side.get_untracked() {
+                "Checkmate. Stockfish wins."
+            } else {
+                "Checkmate. You win!"
+            }
+        } else if pos.is_stalemate() {
+            "Stalemate. It\u{2019}s a draw."
+        } else if pos.is_insufficient_material() {
+            "Draw: not enough material to mate."
+        } else {
+            return false;
+        };
+        self.note.set(Some(msg.into()));
+        if msg.ends_with("win!") {
+            set_timeout(|| sound::play("solved"), Duration::from_millis(180));
+        }
+        true
+    }
+
+    /// Asks Stockfish for its move and plays it, unless the page moved on meanwhile.
+    pub(super) fn engine_turn(self) {
+        let t = self.token.get_untracked();
+        let Some(pos) = self.last() else {
+            return;
+        };
+        let fen =
+            shakmaty::fen::Fen::from_position(&pos, shakmaty::EnPassantMode::Legal).to_string();
+        let strength = self.elo.get_untracked();
+        self.note.set(None);
+        leptos::task::spawn_local(async move {
+            let res = crate::services::engine::play(&fen, strength).await;
+            if self.token.try_get_untracked() != Some(t) {
+                return;
+            }
+            match res
+                .ok()
+                .and_then(|u| review_core::review::uci_to_move(&pos, &u))
+            {
+                Some(m) => {
+                    self.push(m);
+                    self.check_over();
+                }
+                None => self
+                    .note
+                    .set(Some("Stockfish couldn\u{2019}t move. Try again.".into())),
+            }
+        });
+    }
+
+    /// Note on the move just played, while watching the book line (`n` book moves).
+    pub(super) fn watch_note(self, n: usize, gambit: bool) -> Option<String> {
+        let p = self.ply.get();
+        if p == 0 || p > n {
+            return None;
+        }
+        let (before, mv) = self
+            .positions
+            .with(|ps| self.moves.with(|ms| (ps[p - 1].clone(), ms[p - 1])));
+        // The book's reply: the line's next move, or the main continuation past its end.
+        let next = self.moves.with(|ms| ms.get(p).copied()).or_else(|| {
+            let here: Vec<String> = self.sans.with(|s| s[..p].to_vec());
+            let (san, _, _) = review_core::teach::alternatives(&here).into_iter().next()?;
+            let after = self.positions.with(|ps| ps[p].clone());
+            shakmaty::san::San::from_ascii(san.as_bytes())
+                .ok()?
+                .to_move(&after)
+                .ok()
+        });
+        let note = review_core::teach::move_note(&before, &mv, next.as_ref(), gambit);
+        let san = self.sans.with(|s| s[p - 1].clone());
+        Some(format!("{} {san}: {note}", move_no(p - 1)))
+    }
+
+    /// The named opening reached so far (within the first `n` moves).
+    pub(super) fn so_far(self, n: usize) -> Option<&'static str> {
+        let p = self.ply.get().min(n);
+        if p == 0 {
+            return None;
+        }
+        let here: Vec<String> = self.sans.with(|s| s[..p].to_vec());
+        review_core::teach::named_so_far(&here).map(|l| l.name)
+    }
+}
+
+/// Longer lines that continue this one (next steps in the tree), direct ones first.
+pub(super) fn next_lines(line: &Line) -> Vec<usize> {
+    let named = line.moves.len();
+    let mut next: Vec<usize> = lines()
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.moves.len() > named && l.moves.starts_with(&line.moves))
+        .map(|(i, _)| i)
+        .collect();
+    next.sort_by_key(|&i| lines()[i].moves.len());
+    next.truncate(12);
+    next
+}
+
+/// The line this one grows out of.
+pub(super) fn parent(line: &Line) -> Option<usize> {
+    let named = line.moves.len();
+    lines()
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.moves.len() < named && line.moves.starts_with(&l.moves))
+        .max_by_key(|(_, l)| l.moves.len())
+        .map(|(i, _)| i)
+}
+
+/// Stockfish strength picker.
+pub(super) fn elo_picker(elo: RwSignal<u32>) -> impl IntoView {
+    view! {
+        <select class="select" aria-label="Stockfish strength" on:change=move |ev| {
+            if let Ok(e) = event_target_value(&ev).parse() { elo.set(e) }
+        }>
+            {ELOS.iter().map(|&e| view! { <option value=e.to_string() selected=move || elo.get() == e>{level_label(e)}</option> }).collect_view()}
+        </select>
+    }
+}

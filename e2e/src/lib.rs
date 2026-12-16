@@ -308,7 +308,20 @@ impl Tab {
     }
 
     /// Clicks the first element matching `sel` (with that text) with the mouse.
+    /// Retries when the page redraws the element between finding and clicking it.
     pub async fn click(&self, sel: &str, text: &str) -> Result<()> {
+        let mut last = None;
+        for _ in 0..4 {
+            match self.click_once(sel, text).await {
+                Ok(()) => return Ok(()),
+                Err(e) => last = Some(e),
+            }
+            self.sleep(150).await;
+        }
+        Err(last.unwrap_or_else(|| anyhow!("click {sel} {text:?} failed")))
+    }
+
+    async fn click_once(&self, sel: &str, text: &str) -> Result<()> {
         self.wait_text(sel, text).await?;
         let mark = "data-e2e-target";
         self.eval(&format!(
@@ -366,17 +379,27 @@ impl Tab {
 
     /// Types into an input (focused by clicking).
     pub async fn fill(&self, sel: &str, text: &str) -> Result<()> {
-        self.wait(sel).await?;
-        let el = self.page.find_element(sel).await?;
-        el.click().await?;
-        el.type_str(text).await?;
+        self.click(sel, "").await?;
+        self.page
+            .find_element(":focus")
+            .await?
+            .type_str(text)
+            .await?;
         Ok(())
     }
 
     /// Presses a key ("End", "ArrowLeft"…) on the page.
     pub async fn press(&self, key: &str) -> Result<()> {
-        self.page.find_element("body").await?.press_key(key).await?;
-        Ok(())
+        // Looking up a node can race a redraw or reload; try again.
+        let mut last = None;
+        for _ in 0..4 {
+            match self.page.find_element("body").await {
+                Ok(body) => return Ok(body.press_key(key).await.map(|_| ())?),
+                Err(e) => last = Some(e),
+            }
+            self.sleep(150).await;
+        }
+        Err(last.map_or_else(|| anyhow!("press {key} failed"), Into::into))
     }
 
     pub async fn text(&self, sel: &str) -> String {

@@ -3,6 +3,7 @@
 
 mod book;
 mod browse;
+mod game;
 mod line;
 mod rows;
 mod trainer;

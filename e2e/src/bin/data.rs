@@ -107,47 +107,44 @@ async fn main() -> anyhow::Result<()> {
         });
         p.goto(&format!("{base}#/puzzles")).await?;
         p.wait(".puzzles .board-hit").await?;
-        p.sleep(1200).await; // the opponent's opening move
         let scope = ".puzzles";
-        p.play(scope, "c1c3", true).await?;
-        p.sleep(1200).await; // the reply
-        p.play(scope, "e5c3", true).await?;
-        run.check(
-            p.wait_for(".pz-bubble-title", "Solved", 10).await,
-            "puzzle: playing the solution solves it",
-        );
+        // Waits until `n` moves of the line are on the board.
+        let at = |n: usize| {
+            let p = &p;
+            async move {
+                p.wait_for(&format!(".pz-main[data-step=\"{n}\"]"), "", 10)
+                    .await
+            }
+        };
+        let solve = || async {
+            at(1).await;
+            p.play(scope, "c1c3", true).await?;
+            at(3).await;
+            p.play(scope, "e5c3", true).await?;
+            anyhow::Ok(p.wait_for(".pz-bubble-title", "Solved", 10).await)
+        };
+        run.check(solve().await?, "puzzle: playing the solution solves it");
         let rating = p.local("puz_rating").await;
         run.check(
             rating.is_some(),
             format!("puzzle: a rated solve saves the rating ({rating:?})"),
         );
         p.click(".pz-tool", "Again").await?;
-        p.sleep(1200).await;
-        p.play(scope, "c1c3", true).await?;
-        p.sleep(1200).await;
-        p.play(scope, "e5c3", true).await?;
-        p.wait_for(".pz-bubble-title", "Solved", 10).await;
+        solve().await?;
         run.check(
             p.text(".pz-bubble-text").await.contains("Replays")
                 && p.local("puz_rating").await == rating,
             "puzzle: a replay says it doesn't count and leaves the rating",
         );
         p.click(".pz-tool", "Again").await?;
-        p.sleep(1200).await;
+        at(1).await;
         p.play(scope, "c1c2", true).await?;
         run.check(
             p.wait_for(".pz-retry", "Retry", 5).await,
             "puzzle: a wrong move offers Retry",
         );
         p.click(".pz-retry", "Retry").await?;
-        p.sleep(1200).await;
-        p.play(scope, "c1c3", true).await?;
-        p.sleep(1200).await;
-        p.play(scope, "e5c3", true).await?;
-        run.check(
-            p.wait_for(".pz-bubble-title", "Solved", 10).await,
-            "puzzle: Retry then the solution solves it",
-        );
+        run.check(solve().await?, "puzzle: Retry then the solution solves it");
         let errors = p.errors();
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }

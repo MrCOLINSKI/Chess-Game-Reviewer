@@ -1,7 +1,8 @@
 //! The lesson view: step through a line with arrows, then play it from memory.
 use super::courses::{plural, side_name};
 use super::drill::{confetti, reply, stage_rank, turn_of, Ctx, Phase, Src};
-use super::play_on::{done_bubble, note_for, PlayOn};
+use super::play_on::{done_bubble, PlayOn};
+use super::texts::{feed, next_target, step_bubble};
 use super::{chapter_key, due_picked};
 use crate::app::{go, Route};
 use crate::services::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
@@ -10,7 +11,7 @@ use crate::ui::icons::Ico;
 use crate::ui::sound;
 use leptos::prelude::*;
 use review_core::course::{courses, Chapter, Memory};
-use review_core::pgn::{move_number as move_label, move_squares};
+use review_core::pgn::move_squares;
 use review_core::puzzle::move_between;
 use shakmaty::{Chess, Color, Move};
 
@@ -308,70 +309,10 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                 streak_now.get(),
             );
         }
-        if p < n && ch.turn(p) == side {
-            if verdict.get().is_some() {
-                let t = if hint.get() {
-                    "Not that one. Follow the arrow."
-                } else {
-                    "Not that one. Try again."
-                };
-                return (t.into(), String::new(), "bad");
-            }
-            if ph == Phase::Learn {
-                return (
-                    format!("Play {} {}", move_label(p), ch.steps[p].san),
-                    note_for(ch, p),
-                    "learn",
-                );
-            }
-            let last = (p > 0).then(|| {
-                format!(
-                    "{} {}: {}",
-                    move_label(p - 1),
-                    ch.steps[p - 1].san,
-                    note_for(ch, p - 1)
-                )
-            });
-            let t = if hint.get() {
-                "Follow the arrow"
-            } else {
-                "Your move"
-            };
-            return (
-                t.into(),
-                last.unwrap_or_else(|| "Play the first move of the line.".into()),
-                "",
-            );
-        }
-        let last = (p > 0).then(|| {
-            format!(
-                "{} {}: {}",
-                move_label(p - 1),
-                ch.steps[p - 1].san,
-                note_for(ch, p - 1)
-            )
-        });
-        (
-            format!("{} to move\u{2026}", side_name(!side)),
-            last.unwrap_or_default(),
-            "",
-        )
+        step_bubble(ch, p, ph, verdict.get().is_some(), hint.get())
     };
 
-    let next_target = move || -> Option<Route> {
-        if reviewing {
-            return Some(Route::ReviewNext);
-        }
-        if picked {
-            return Some(Route::ReviewDue);
-        }
-        match src {
-            Src::Course(course, chapter) if chapter + 1 < courses()[course].chapters.len() => {
-                Some(Route::Lesson(course, chapter + 1, false))
-            }
-            _ => None,
-        }
-    };
+    let next_target = move || next_target(src, reviewing, picked);
 
     let play_on = move || {
         view! {
@@ -453,22 +394,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
     };
 
     // Moves so far with their notes, newest first.
-    let feed = move || {
-        let p = ply.get();
-        (0..p)
-            .rev()
-            .map(|i| {
-                let s = &ch.steps[i];
-                let mine = ch.turn(i) == side;
-                view! {
-                    <div class="crs-feed-row" class:mine=mine class:latest={i + 1 == p}>
-                        <span class="crs-feed-mv">{move_label(i)}" "{s.san.clone()}</span>
-                        <span class="crs-feed-note">{note_for(ch, i)}</span>
-                    </div>
-                }
-            })
-            .collect_view()
-    };
+    let feed = move || feed(ch, side, ply.get());
 
     let piece_at = move |sq: u8| {
         if phase.get_untracked() == Phase::Play {
