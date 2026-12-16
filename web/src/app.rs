@@ -1,5 +1,5 @@
 //! Top-level app: hash routing, shared state and the page shell.
-use crate::assets::WithBook;
+use crate::services::assets::WithBook;
 use crate::util;
 use leptos::prelude::*;
 
@@ -150,13 +150,15 @@ impl Route {
             ["learn", "review"] => Route::ReviewDue,
             ["learn", "review", "next"] => Route::ReviewNext,
             ["account"] => Route::Account,
-            ["learn", slug] => crate::learn::course_index(slug)
+            ["learn", slug] => crate::pages::learn::course_index(slug)
                 .map(Route::Course)
                 .unwrap_or(Route::Openings),
-            ["learn", slug, i, rest @ ..] => match (crate::learn::course_index(slug), i.parse()) {
-                (Some(c), Ok(i)) => Route::Lesson(c, i, rest == ["drill"]),
-                _ => Route::Openings,
-            },
+            ["learn", slug, i, rest @ ..] => {
+                match (crate::pages::learn::course_index(slug), i.parse()) {
+                    (Some(c), Ok(i)) => Route::Lesson(c, i, rest == ["drill"]),
+                    _ => Route::Openings,
+                }
+            }
             _ => Route::Home,
         }
     }
@@ -314,7 +316,7 @@ pub fn App() -> impl IntoView {
         .and_then(|d| d.parse().ok())
         .filter(|d| DEPTHS.iter().any(|(x, _)| x == d))
         // The JavaScript engine build is several times slower: start lighter.
-        .unwrap_or(if crate::engine::compat_engine() {
+        .unwrap_or(if crate::services::engine::compat_engine() {
             10
         } else {
             DEFAULT_DEPTH
@@ -363,21 +365,21 @@ pub fn App() -> impl IntoView {
         scroll.remove();
     });
 
-    let muted = RwSignal::new(crate::sound::muted());
+    let muted = RwSignal::new(crate::ui::sound::muted());
     let toggle_sound = move |_| {
         let m = !muted.get_untracked();
-        crate::sound::set_muted(m);
+        crate::ui::sound::set_muted(m);
         muted.set(m);
         if !m {
-            crate::sound::play("move");
+            crate::ui::sound::play("move");
         }
     };
 
-    let pieces = crate::board::Pieces(RwSignal::new(crate::board::piece_set()));
+    let pieces = crate::ui::board::Pieces(RwSignal::new(crate::ui::board::piece_set()));
     provide_context(pieces);
-    crate::profile::start();
-    crate::scan::start();
-    let pulled = crate::profile::ctx().pulled;
+    crate::pages::profile::start();
+    crate::services::scan::start();
+    let pulled = crate::pages::profile::ctx().pulled;
     let page = move || {
         let r = route.get();
         // Progress from another device redraws overview pages, never a drill or puzzle
@@ -393,9 +395,9 @@ pub fn App() -> impl IntoView {
             pulled.track();
         }
         match r {
-        Route::Home => view! { <crate::home::Home/> }.into_any(),
+        Route::Home => view! { <crate::pages::home::Home/> }.into_any(),
         Route::Games { site, user, month } => {
-            view! { <crate::games::Games site=site user=user month=month/> }.into_any()
+            view! { <crate::pages::games::Games site=site user=user month=month/> }.into_any()
         }
         Route::Review {
             site,
@@ -403,22 +405,22 @@ pub fn App() -> impl IntoView {
             year,
             month,
             id,
-        } => view! { <crate::review_view::SiteReview site=site user=user year=year month=month id=id/> }
+        } => view! { <crate::pages::review::SiteReview site=site user=user year=year month=month id=id/> }
             .into_any(),
-        Route::Pgn => view! { <crate::review_view::PgnReview/> }.into_any(),
-        Route::Puzzles => view! { <crate::puzzles::Puzzles/> }.into_any(),
+        Route::Pgn => view! { <crate::pages::review::PgnReview/> }.into_any(),
+        Route::Puzzles => view! { <crate::pages::puzzles::Puzzles/> }.into_any(),
         // The openings pages need the opening book, which is fetched on first use.
-        Route::Openings => view! { <WithBook><crate::openings::Openings/></WithBook> }.into_any(),
-        Route::OpeningFamily(f) => view! { <WithBook><crate::openings::Openings family=f.clone()/></WithBook> }.into_any(),
-        Route::Opening(i, p) => view! { <WithBook><crate::openings::Opening index=i practice=p/></WithBook> }.into_any(),
-        Route::Course(c) => view! { <crate::learn::CoursePage index=c/> }.into_any(),
+        Route::Openings => view! { <WithBook><crate::pages::openings::Openings/></WithBook> }.into_any(),
+        Route::OpeningFamily(f) => view! { <WithBook><crate::pages::openings::Openings family=f.clone()/></WithBook> }.into_any(),
+        Route::Opening(i, p) => view! { <WithBook><crate::pages::openings::Opening index=i practice=p/></WithBook> }.into_any(),
+        Route::Course(c) => view! { <crate::pages::learn::CoursePage index=c/> }.into_any(),
         Route::Lesson(c, i, d) => {
-            view! { <crate::learn::Lesson course=c chapter=i drill=d/> }.into_any()
+            view! { <crate::pages::learn::Lesson course=c chapter=i drill=d/> }.into_any()
         }
-        Route::ReviewDue => view! { <crate::learn::ReviewList/> }.into_any(),
-        Route::ReviewNext => view! { <crate::learn::Review/> }.into_any(),
-        Route::BookLesson(i, d) => view! { <WithBook><crate::learn::BookLesson index=i drill=d/></WithBook> }.into_any(),
-        Route::Account => view! { <crate::profile::Account/> }.into_any(),
+        Route::ReviewDue => view! { <crate::pages::learn::ReviewList/> }.into_any(),
+        Route::ReviewNext => view! { <crate::pages::learn::Review/> }.into_any(),
+        Route::BookLesson(i, d) => view! { <WithBook><crate::pages::learn::BookLesson index=i drill=d/></WithBook> }.into_any(),
+        Route::Account => view! { <crate::pages::profile::Account/> }.into_any(),
     }
     };
 
@@ -439,7 +441,7 @@ pub fn App() -> impl IntoView {
     let on_review = move || !on_openings() && !on_puzzles() && route.get() != Route::Account;
 
     view! {
-        <div inner_html=move || crate::board::sprite(pieces.0.get()) style="position:absolute;width:0;height:0;overflow:hidden"></div>
+        <div inner_html=move || crate::ui::board::sprite(pieces.0.get()) style="position:absolute;width:0;height:0;overflow:hidden"></div>
         <header class="topbar">
             <a class="brand" href="#/">
                 <span class="brand-mark" aria-hidden="true" inner_html=BRAND_GLYPH></span>
@@ -453,7 +455,7 @@ pub fn App() -> impl IntoView {
                     aria-label=move || if muted.get() { "Turn sound on" } else { "Turn sound off" }
                     title=move || if muted.get() { "Sound off" } else { "Sound on" }
                     inner_html=move || if muted.get() { ICON_MUTED } else { ICON_SOUND }></button>
-                <crate::profile::ProfileButton active=Signal::derive(move || route.get() == Route::Account)/>
+                <crate::pages::profile::ProfileButton active=Signal::derive(move || route.get() == Route::Account)/>
             </nav>
         </header>
         <main class="page">{page}</main>
@@ -466,14 +468,14 @@ pub fn App() -> impl IntoView {
 /// API error with a Retry button (when retrying can help) and an optional way out.
 #[component]
 pub fn ErrorBox(
-    err: crate::api::ApiError,
+    err: crate::services::api::ApiError,
     retry: RwSignal<u32>,
     #[prop(optional)] icon: Option<&'static str>,
     #[prop(optional)] back: Option<(&'static str, Route)>,
 ) -> impl IntoView {
     view! {
         <div class="empty">
-            {icon.map(|i| view! { <div class="empty-ico" inner_html=crate::icons::piece(i)></div> })}
+            {icon.map(|i| view! { <div class="empty-ico" inner_html=crate::ui::icons::piece(i)></div> })}
             <p>{err.msg}</p>
             <div class="row center">
                 {err.retry.then(|| view! { <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button> })}

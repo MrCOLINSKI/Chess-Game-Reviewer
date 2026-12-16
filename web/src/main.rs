@@ -1,21 +1,7 @@
-mod api;
 mod app;
-mod assets;
-mod board;
-mod engine;
-mod games;
-mod home;
-mod icons;
-mod learn;
-mod openings;
-mod profile;
-mod puzzles;
-mod review_view;
-mod samples;
-mod saved;
-mod scan;
-mod sound;
-mod update;
+mod pages;
+mod services;
+mod ui;
 mod util;
 
 fn main() {
@@ -24,7 +10,7 @@ fn main() {
     util::store_remove("recent_users");
     util::store_remove("puz_hist");
     util::set_theme(&util::theme(), false);
-    update::watch();
+    services::update::watch();
     // The placeholder top bar from index.html; the app draws the real one.
     if let Some(boot) = util::window()
         .document()

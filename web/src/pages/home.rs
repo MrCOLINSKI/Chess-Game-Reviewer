@@ -10,7 +10,7 @@ pub fn Home() -> impl IntoView {
     let pick = move |s: Site| {
         site.set(s);
         s.remember();
-        crate::api::preconnect(s);
+        crate::services::api::preconnect(s);
     };
     // A pasted link says which site it's from.
     Effect::new(move |_| {
@@ -86,9 +86,9 @@ pub fn Home() -> impl IntoView {
                     on:focus=move |_| {
                         // A review is likely next: start the engine and the opening book,
                         // and open the connection to the site's API.
-                        crate::engine::sf_warmup();
-                        crate::assets::prefetch_book();
-                        crate::api::preconnect(site.get_untracked());
+                        crate::services::engine::sf_warmup();
+                        crate::services::assets::prefetch_book();
+                        crate::services::api::preconnect(site.get_untracked());
                     }
                     prop:value=move || name.get()
                     on:input=move |ev| name.set(event_target_value(&ev))
@@ -98,7 +98,7 @@ pub fn Home() -> impl IntoView {
             <p class="form-hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && !valid() }>
                 "Usernames only contain letters, numbers, _ and -. You can also paste a profile link, or a Lichess game link."
             </p>
-            <button class="link-btn" on:click=move |_| { crate::assets::prefetch_book(); show_pgn.update(|v| *v = !*v) }>
+            <button class="link-btn" on:click=move |_| { crate::services::assets::prefetch_book(); show_pgn.update(|v| *v = !*v) }>
                 {move || if show_pgn.get() { "Hide PGN box" } else { "Or paste a PGN instead" }}
             </button>
             <Show when=move || show_pgn.get()>
@@ -125,7 +125,7 @@ pub fn Home() -> impl IntoView {
             <p class="muted">"Each move is scored by how much it lowered your winning chances compared with the engine\u{2019}s best move."</p>
             <ul class="legend-list">
                 {review_core::review::Class::ALL.into_iter().map(|c| view! {
-                    <li><span class="lg-ico" inner_html=crate::icons::class_icon(c)></span>
+                    <li><span class="lg-ico" inner_html=crate::ui::icons::class_icon(c)></span>
                     <b>{c.name()}</b><span class="muted">{c.describe()}</span></li>
                 }).collect_view()}
             </ul>
@@ -138,7 +138,7 @@ pub fn Home() -> impl IntoView {
 /// starts. The mouse wheel, a swipe or the dots switch games directly.
 #[component]
 fn SampleReview() -> impl IntoView {
-    use crate::samples::SAMPLES;
+    use crate::pages::samples::SAMPLES;
     use shakmaty::{Color, Position};
     use std::sync::Arc;
 
@@ -266,7 +266,7 @@ fn SampleReview() -> impl IntoView {
                 let ply = shown();
                 let mv = &g.moves[ply - 1];
                 let pos = &g.positions[ply];
-                crate::board::board_svg(&crate::board::BoardState {
+                crate::ui::board::board_svg(&crate::ui::board::BoardState {
                     pos,
                     flipped: black_moved,
                     last: Some((mv.from, mv.to)),
@@ -290,8 +290,8 @@ fn SampleReview() -> impl IntoView {
                 let num = before.fullmoves().get();
                 let san = g.moves[ply - 1].san.clone();
                 let cell = view! {
-                    <span class="mv" class:current=is_key style=format!("--c:{}", crate::icons::class_color(class))>
-                        {is_key.then(|| view! { <span class="mico" inner_html=crate::icons::class_icon(class)></span> })}
+                    <span class="mv" class:current=is_key style=format!("--c:{}", crate::ui::icons::class_color(class))>
+                        {is_key.then(|| view! { <span class="mico" inner_html=crate::ui::icons::class_icon(class)></span> })}
                         <span class="san">{san}</span>
                     </span>
                 };

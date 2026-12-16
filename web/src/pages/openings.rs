@@ -1,10 +1,10 @@
 //! Openings trainer: browse every named line of the book (Lichess `chess-openings`, CC0),
 //! step through it, or practise it against the board.
 use crate::app::{go, Route};
-use crate::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
-use crate::icons::Ico;
-use crate::review_view::{ICON_FIRST, ICON_FLIP, ICON_LAST, ICON_NEXT, ICON_PREV};
-use crate::sound;
+use crate::pages::review::{ICON_FIRST, ICON_FLIP, ICON_LAST, ICON_NEXT, ICON_PREV};
+use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::ui::icons::Ico;
+use crate::ui::sound;
 use leptos::prelude::*;
 use review_core::book::{lines, name_keys, Line};
 use review_core::pgn::{move_number as move_no, move_squares, turn_at};
@@ -669,7 +669,7 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
                     <button class="btn primary" on:click=move |_| drill()>"Practise a random line"</button>
                 </div>
             </div>
-            {move || browsing.get().then(crate::learn::courses_section)}
+            {move || browsing.get().then(crate::pages::learn::courses_section)}
             {body}
         </section>
     }
@@ -696,7 +696,7 @@ enum Mode {
     Play,
 }
 
-use crate::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
+use crate::services::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
 
 #[component]
 pub fn Opening(index: usize, practice: bool) -> impl IntoView {
@@ -901,7 +901,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
         let strength = elo.get_untracked();
         note.set(None);
         leptos::task::spawn_local(async move {
-            let res = crate::engine::play(&fen, strength).await;
+            let res = crate::services::engine::play(&fen, strength).await;
             if token.try_get_untracked() != Some(t) {
                 return;
             }

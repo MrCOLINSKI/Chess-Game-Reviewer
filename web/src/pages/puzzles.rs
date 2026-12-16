@@ -1,8 +1,8 @@
 //! Tactics trainer over the bundled Lichess puzzles (CC0): tap a piece, tap where it goes.
-use crate::assets::PUZZLE_BANDS;
-use crate::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
-use crate::icons::Ico;
-use crate::sound;
+use crate::services::assets::PUZZLE_BANDS;
+use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::ui::icons::Ico;
+use crate::ui::sound;
 use crate::util;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -78,7 +78,7 @@ async fn load_bands(bands: Vec<usize>) -> Result<Arc<Vec<Puzzle<'static>>>, Stri
     });
     let texts = futures::future::join_all(
         need.iter()
-            .map(|&i| crate::assets::fetch_text((PUZZLE_BANDS[i].0, PUZZLE_BANDS[i].1))),
+            .map(|&i| crate::services::assets::fetch_text((PUZZLE_BANDS[i].0, PUZZLE_BANDS[i].1))),
     )
     .await;
     LOADED.with(|l| {
@@ -599,10 +599,10 @@ pub fn Puzzles() -> impl IntoView {
             <div class=format!("pz-bubble {cls}")>
                 <div class="pz-bubble-title">
                     {match cls {
-                        "bad" => view! { <span class="pz-ico bad" inner_html=crate::icons::ui("cross")></span> }.into_any(),
-                        "good" => view! { <span class="pz-ico good" inner_html=crate::icons::ui("check")></span> }.into_any(),
-                        "hint" => view! { <span class="pz-ico hint" inner_html=crate::icons::ui("bulb")></span> }.into_any(),
-                        _ => view! { <span class="pz-side" inner_html=crate::icons::piece(if swatch == "white" { "wk" } else { "bk" })></span> }.into_any(),
+                        "bad" => view! { <span class="pz-ico bad" inner_html=crate::ui::icons::ui("cross")></span> }.into_any(),
+                        "good" => view! { <span class="pz-ico good" inner_html=crate::ui::icons::ui("check")></span> }.into_any(),
+                        "hint" => view! { <span class="pz-ico hint" inner_html=crate::ui::icons::ui("bulb")></span> }.into_any(),
+                        _ => view! { <span class="pz-side" inner_html=crate::ui::icons::piece(if swatch == "white" { "wk" } else { "bk" })></span> }.into_any(),
                     }}
                     {title}
                 </div>
@@ -641,7 +641,7 @@ pub fn Puzzles() -> impl IntoView {
         .into_any(),
         _ => view! {
             <button class="pz-tool" disabled={move || status.get() != Status::YourMove || hint.get() >= 2} on:click=move |_| use_hint()>
-                <span class="pz-tool-ico" inner_html=crate::icons::ui("bulb")></span>
+                <span class="pz-tool-ico" inner_html=crate::ui::icons::ui("bulb")></span>
                 {move || match hint.get() { 0 => "Hint", 1 => "Show move", _ => "Hint used" }}
             </button>
             <button class="pz-tool" on:click=move |_| reveal()><span class="pz-tool-ico"><Ico name="eye"/></span>"Solution"</button>

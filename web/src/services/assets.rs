@@ -1,8 +1,8 @@
 //! Data files fetched when first needed instead of being compiled into the app: the opening
 //! book (reviews and the openings pages) and the puzzle set. Each URL carries a hash of its
 //! file (see `build.rs`), so browsers can keep them for good and still see a new version.
-use crate::api::ApiError;
 use crate::app::ErrorBox;
+use crate::services::api::ApiError;
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use leptos::prelude::*;
 use std::cell::RefCell;

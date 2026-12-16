@@ -1,7 +1,7 @@
-use crate::api;
 use crate::app::{go, ErrorBox, Route, Site};
-use crate::engine;
-use crate::icons::Ico;
+use crate::services::api;
+use crate::services::engine;
+use crate::ui::icons::Ico;
 use crate::util::{self, format_date, game_id};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -127,7 +127,7 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
     // Get the engine and opening book ready while the user picks a game.
     engine::sf_warmup();
     spawn_local(async {
-        if crate::assets::opening_book().await.is_ok() {
+        if crate::services::assets::opening_book().await.is_ok() {
             // Build it now rather than when a review opens.
             review_core::book::Book::get();
         }
@@ -174,7 +174,7 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                 None => view! { <SkeletonList/> }.into_any(),
                 Some(Err(e)) => view! { <ErrorBox err=e retry=retry icon="bk" back=("Search again", Route::Home)/> }.into_any(),
                 Some(Ok(ms)) if ms.is_empty() => view! {
-                    <div class="empty"><div class="empty-ico" inner_html=crate::icons::piece("wp")></div><p>"This player hasn’t finished any games yet."</p>
+                    <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("wp")></div><p>"This player hasn’t finished any games yet."</p>
                     <button class="btn primary" on:click=move |_| go(Route::Home)>"Search another player"</button></div>
                 }.into_any(),
                 Some(Ok(ms)) => {
@@ -246,7 +246,7 @@ fn GameList(
         match count {
             None => view! { <SkeletonList/> }.into_any(),
             Some(Err(e)) => view! { <ErrorBox err=e retry=retry/> }.into_any(),
-            Some(Ok(0)) => view! { <div class="empty"><div class="empty-ico" inner_html=crate::icons::piece("wn")></div><p>"No games here. Try another month or filter."</p></div> }.into_any(),
+            Some(Ok(0)) => view! { <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("wn")></div><p>"No games here. Try another month or filter."</p></div> }.into_any(),
             Some(Ok(count)) => {
                 let Some(month) = selected.get_untracked() else {
                     return ().into_any();
@@ -294,7 +294,7 @@ fn game_row(site: Site, g: GameSummary, user: &str, month: &Month) -> impl IntoV
     let user_white = g.user_is_white;
     let moves = g.moves;
     let tc_label = g.time_label();
-    let tc_icon = crate::icons::time_icon(&g.game.time_class);
+    let tc_icon = crate::ui::icons::time_icon(&g.game.time_class);
     let ending = g.ending();
     let unsupported = g.unsupported_reason();
     let route = Route::Review {

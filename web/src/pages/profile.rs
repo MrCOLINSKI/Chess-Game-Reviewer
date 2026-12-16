@@ -535,15 +535,15 @@ fn stats() -> Stats {
             .and_then(|v| v.parse().ok())
             .filter(|_| played > 0),
         played,
-        streak: crate::learn::streak(),
-        lines: crate::learn::all_memory()
+        streak: crate::pages::learn::streak(),
+        lines: crate::pages::learn::all_memory()
             .iter()
             .filter(|(_, m)| m.level >= 1)
             .count(),
         openings: util::store_get("op_learned")
             .map(|v| v.split(',').filter(|x| !x.trim().is_empty()).count())
             .unwrap_or(0),
-        due: crate::learn::due().len(),
+        due: crate::pages::learn::due().len(),
     }
 }
 
@@ -552,7 +552,7 @@ fn tiles(st: &Stats) -> impl IntoView {
         view! {
             <a class="acct-tile" href=href>
                 <span class="acct-tile-n">
-                    {icon.map(|i| view! { <span class="acct-tile-ico" inner_html=crate::icons::ui(i)></span> })}
+                    {icon.map(|i| view! { <span class="acct-tile-ico" inner_html=crate::ui::icons::ui(i)></span> })}
                     {n}
                 </span>
                 <span class="acct-tile-l">{label}</span>
@@ -646,12 +646,12 @@ fn side_card(log: &[review_core::played::Played], white: bool) -> impl IntoView 
 
 /// Favourite openings as White and as Black, from scanned and reviewed games.
 fn favourites() -> impl IntoView {
-    let sc = crate::scan::ctx();
+    let sc = crate::services::scan::ctx();
     let s = ctx();
     move || {
         sc.found.track();
         s.pulled.track();
-        let log = crate::scan::all_games();
+        let log = crate::services::scan::all_games();
         if log.is_empty() {
             let linked = !sc.linked.get().accounts().is_empty();
             return view! {
@@ -679,7 +679,7 @@ fn favourites() -> impl IntoView {
 /// chess.com and Lichess accounts linked to the profile, with the scan's progress.
 fn linked_accounts() -> impl IntoView {
     use crate::app::Site;
-    let sc = crate::scan::ctx();
+    let sc = crate::services::scan::ctx();
     let row = move |site: Site| {
         let input = RwSignal::new(String::new());
         let busy = RwSignal::new(false);
@@ -693,12 +693,12 @@ fn linked_accounts() -> impl IntoView {
             err.set(None);
             leptos::task::spawn_local(async move {
                 // Checks the account exists before linking it.
-                let r = crate::api::archives(site, &name).await;
+                let r = crate::services::api::archives(site, &name).await;
                 match r {
                     Ok(_) => {
                         // The name as the player writes it, when the site says.
                         let clean = review_core::chesscom::clean_username(&name);
-                        let p = crate::api::profile(site, &clean).await;
+                        let p = crate::services::api::profile(site, &clean).await;
                         let shown = p
                             .and_then(|p| {
                                 p.url
@@ -711,7 +711,7 @@ fn linked_accounts() -> impl IntoView {
                             .unwrap_or(clean);
                         busy.set(false);
                         input.set(String::new());
-                        crate::scan::set_link(sc, site, &shown);
+                        crate::services::scan::set_link(sc, site, &shown);
                     }
                     Err(e) => {
                         busy.set(false);
@@ -728,7 +728,7 @@ fn linked_accounts() -> impl IntoView {
         view! {
             <div class="acct-link" data-site=slug>
                 <span class="acct-link-site">{site.name()}</span>
-                {move || match crate::scan::account(&sc.linked.get(), site) {
+                {move || match crate::services::scan::account(&sc.linked.get(), site) {
                     Some(name) => {
                         let games = crate::app::Route::Games { site, user: name.clone(), month: None }.to_hash();
                         let status = move || {
@@ -737,14 +737,14 @@ fn linked_accounts() -> impl IntoView {
                             if p.site == Some(site) && p.total > 0 {
                                 format!("Scanning games\u{2026} {} of {} months", p.done, p.total)
                             } else {
-                                let n = crate::scan::scanned_for(site);
+                                let n = crate::services::scan::scanned_for(site);
                                 plural(n, "game scanned", "games scanned")
                             }
                         };
                         view! {
                             <a class="acct-link-name" href=games>{name}</a>
                             <span class="muted small acct-link-status">{status}</span>
-                            <button class="btn sm ghost" on:click=move |_| crate::scan::set_link(sc, site, "")>"Unlink"</button>
+                            <button class="btn sm ghost" on:click=move |_| crate::services::scan::set_link(sc, site, "")>"Unlink"</button>
                         }.into_any()
                     }
                     None => view! {
@@ -773,7 +773,7 @@ fn linked_accounts() -> impl IntoView {
                 <p class="muted small acct-links-note">
                     "Openings are read from every game you\u{2019}ve played with the opening book. Review a game for its accuracy too. "
                     <button class="link-btn" disabled=scanning
-                        on:click=move |_| crate::scan::run(sc, true)>"Rescan now"</button>
+                        on:click=move |_| crate::services::scan::run(sc, true)>"Rescan now"</button>
                 </p>
             })}
         </div>
@@ -790,8 +790,8 @@ fn appearance() -> impl IntoView {
                 on:click=move |_| { util::set_theme(value, true); theme.set(value.to_string()); }>{label}</button>
         }
     };
-    let pieces = expect_context::<crate::board::Pieces>().0;
-    let sets = crate::board::PIECE_SETS
+    let pieces = expect_context::<crate::ui::board::Pieces>().0;
+    let sets = crate::ui::board::PIECE_SETS
         .iter()
         .map(|&(key, label, _)| {
             view! {
@@ -822,7 +822,7 @@ fn appearance() -> impl IntoView {
 /// A white and a black knight from one piece set, as a standalone picture (an image, so its
 /// ids and styles can't clash with the set in use).
 fn piece_sample(key: &str) -> String {
-    let sprite = crate::board::sprite(key);
+    let sprite = crate::ui::board::sprite(key);
     let pick = |id: &str| {
         let start = sprite.find(&format!(r#"id="{id}""#)).unwrap_or(0);
         let open = sprite[..start].rfind('<').unwrap_or(0);
@@ -861,7 +861,7 @@ fn piece_sample(key: &str) -> String {
 }
 
 fn course_rows() -> impl IntoView {
-    let mem = crate::learn::all_memory();
+    let mem = crate::pages::learn::all_memory();
     review_core::course::courses()
         .iter()
         .enumerate()
@@ -869,7 +869,7 @@ fn course_rows() -> impl IntoView {
             let total = c.chapters.len();
             let done = (0..total)
                 .filter(|&i| {
-                    let k = crate::learn::chapter_key(c, i);
+                    let k = crate::pages::learn::chapter_key(c, i);
                     mem.iter().any(|(mk, m)| *mk == k && m.level >= 1)
                 })
                 .count();
@@ -977,7 +977,7 @@ pub fn Account() -> impl IntoView {
             <div class="acct-head">
                 <label class="acct-pic" title="Change picture">
                     <Avatar class="big"/>
-                    <span class="acct-pic-edit" inner_html=crate::icons::ui("camera")></span>
+                    <span class="acct-pic-edit" inner_html=crate::ui::icons::ui("camera")></span>
                     <input type="file" accept="image/*" class="visually-hidden" on:change=on_file
                         disabled=move || busy.get() aria-label="Change profile picture"/>
                 </label>

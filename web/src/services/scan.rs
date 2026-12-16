@@ -110,7 +110,7 @@ pub fn scanned_for(site: Site) -> usize {
 
 /// Every known game of the player: scanned ones plus reviewed ones (with accuracy).
 pub fn all_games() -> Vec<Played> {
-    played::combine(&scanned(), &crate::profile::games())
+    played::combine(&scanned(), &crate::pages::profile::games())
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -128,7 +128,7 @@ pub struct Scanner {
     pub progress: RwSignal<Progress>,
     pub found: RwSignal<u32>,
     pub linked: RwSignal<Linked>,
-    sync: crate::profile::Sync,
+    sync: crate::pages::profile::Sync,
 }
 
 pub fn ctx() -> Scanner {
@@ -142,7 +142,7 @@ thread_local! {
 }
 
 pub fn start() {
-    let sync = crate::profile::ctx();
+    let sync = crate::pages::profile::ctx();
     let s = Scanner {
         progress: RwSignal::new(Progress::default()),
         found: RwSignal::new(0),
@@ -179,7 +179,7 @@ pub fn set_link(s: Scanner, site: Site, name: &str) {
     GEN.set(GEN.get() + 1);
     s.linked.set(l);
     s.found.update(|n| *n += 1);
-    crate::profile::sync_now(s.sync);
+    crate::pages::profile::sync_now(s.sync);
     run(s, false);
 }
 
@@ -213,7 +213,7 @@ pub fn run(s: Scanner, force: bool) {
         s.progress.set(Progress::default());
         let mut error = None;
         // Book first: it names the openings.
-        if let Err(e) = crate::assets::opening_book().await {
+        if let Err(e) = crate::services::assets::opening_book().await {
             error = Some(e);
         }
         for (site, name) in todo {
@@ -237,7 +237,9 @@ pub fn run(s: Scanner, force: bool) {
 }
 
 async fn scan_account(s: Scanner, site: Site, name: &str, gen: u32) -> Result<(), String> {
-    let months = crate::api::archives(site, name).await.map_err(|e| e.msg)?;
+    let months = crate::services::api::archives(site, name)
+        .await
+        .map_err(|e| e.msg)?;
     let mut st = load(site)
         .filter(|st| st.name.eq_ignore_ascii_case(name))
         .unwrap_or(Stored {
@@ -277,7 +279,7 @@ async fn scan_account(s: Scanner, site: Site, name: &str, gen: u32) -> Result<()
         if st.months.contains(&tag) {
             continue;
         }
-        let games = crate::api::games(site, m, name).await;
+        let games = crate::services::api::games(site, m, name).await;
         let games = match games {
             Ok(g) if GEN.get() == gen => g,
             Ok(_) => {
@@ -300,7 +302,7 @@ async fn scan_account(s: Scanner, site: Site, name: &str, gen: u32) -> Result<()
             }
             // Keep the page responsive on big months.
             if n % 40 == 39 {
-                crate::assets::sleep(0).await;
+                crate::services::assets::sleep(0).await;
             }
         }
         if !found.is_empty() {

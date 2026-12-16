@@ -1,9 +1,9 @@
 //! Opening courses: learn a hand-written line move by move, then play it from memory.
 //! Lines played cleanly come back for review after longer and longer gaps.
 use crate::app::{go, Route};
-use crate::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
-use crate::icons::Ico;
-use crate::sound;
+use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::ui::icons::Ico;
+use crate::ui::sound;
 use leptos::prelude::*;
 use review_core::course::{
     courses, format_memory, parse_memory, Chapter, Course, Memory, MAX_LEVEL,
@@ -204,7 +204,7 @@ pub fn courses_section() -> impl IntoView {
         <div class="crs-top">
             {(st > 0 || mastered > 0).then(|| view! {
                 <div class="crs-stats">
-                    <span class="crs-stat" class:off={st == 0}><span class="crs-flame ico" inner_html=crate::icons::ui("flame")></span><b>{st}</b>" day streak"</span>
+                    <span class="crs-stat" class:off={st == 0}><span class="crs-flame ico" inner_html=crate::ui::icons::ui("flame")></span><b>{st}</b>" day streak"</span>
                     <span class="crs-stat"><b>{mastered}</b>{if mastered == 1 { " line learned" } else { " lines learned" }}</span>
                 </div>
             })}
@@ -529,7 +529,7 @@ enum Phase {
     Play,
 }
 
-use crate::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
+use crate::services::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
 
 /// Everything the auto-reply loop needs (all Copy).
 #[derive(Clone, Copy)]
@@ -592,7 +592,7 @@ fn finish(x: Ctx) {
             save(&key, m);
             if let Src::Book(i) = x.src {
                 if x.mistakes.get_untracked() == 0 {
-                    crate::openings::mark_learned(i);
+                    crate::pages::openings::mark_learned(i);
                 }
             }
             x.result.set(Some(m));
@@ -778,7 +778,7 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
         let strength = elo.get_untracked();
         thinking.set(true);
         leptos::task::spawn_local(async move {
-            let res = crate::engine::play(&fen, strength).await;
+            let res = crate::services::engine::play(&fen, strength).await;
             if token.try_get_untracked() != Some(t) {
                 return;
             }
@@ -1096,7 +1096,7 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
 
     let play_on = move || {
         view! {
-            <button class="pz-tool" on:click=move |_| start_play()><span class="pz-tool-ico" inner_html=crate::icons::piece("wn")></span>"Play on"</button>
+            <button class="pz-tool" on:click=move |_| start_play()><span class="pz-tool-ico" inner_html=crate::ui::icons::piece("wn")></span>"Play on"</button>
         }
     };
 
@@ -1256,9 +1256,9 @@ fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                             <div class=format!("pz-bubble {tone}")>
                                 <div class="pz-bubble-title">
                                     {match tone {
-                                        "bad" => Some(view! { <span class="pz-ico bad" inner_html=crate::icons::ui("cross")></span> }.into_any()),
-                                        "good" => Some(view! { <span class="pz-ico good" inner_html=crate::icons::ui("check")></span> }.into_any()),
-                                        "learn" => Some(view! { <span class="pz-ico learn" inner_html=crate::icons::ui("next")></span> }.into_any()),
+                                        "bad" => Some(view! { <span class="pz-ico bad" inner_html=crate::ui::icons::ui("cross")></span> }.into_any()),
+                                        "good" => Some(view! { <span class="pz-ico good" inner_html=crate::ui::icons::ui("check")></span> }.into_any()),
+                                        "learn" => Some(view! { <span class="pz-ico learn" inner_html=crate::ui::icons::ui("next")></span> }.into_any()),
                                         _ => None,
                                     }}
                                     <span>{title}</span>

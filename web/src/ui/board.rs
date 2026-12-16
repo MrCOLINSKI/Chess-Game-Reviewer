@@ -1,5 +1,5 @@
 //! SVG rendering for the board, eval bar and eval graph (built as strings in Rust).
-use crate::icons::{class_color, class_icon_inner};
+use crate::ui::icons::{class_color, class_icon_inner};
 use leptos::prelude::*;
 use review_core::review::Class;
 use shakmaty::{Chess, Color, Position, Role};

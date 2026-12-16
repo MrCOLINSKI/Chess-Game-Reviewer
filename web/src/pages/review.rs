@@ -1,11 +1,11 @@
-use crate::api;
 use crate::app::{ctx, go, ErrorBox, Route, Site, DEPTHS};
-use crate::board::{board_svg, graph_svg, BoardState};
-use crate::engine;
-use crate::icons::class_color;
-use crate::icons::class_icon;
-use crate::icons::Ico;
-use crate::saved;
+use crate::services::api;
+use crate::services::engine;
+use crate::services::saved;
+use crate::ui::board::{board_svg, graph_svg, BoardState};
+use crate::ui::icons::class_color;
+use crate::ui::icons::class_icon;
+use crate::ui::icons::Ico;
 use crate::util::{self, format_date, game_id};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -137,7 +137,7 @@ pub fn SiteReview(site: Site, user: String, year: u32, month: u32, id: String) -
                 // The review grades book moves, so the opening book loads alongside the game.
                 let (game, book) = futures::join!(
                     load_game(site, &user, year, month, &id),
-                    crate::assets::opening_book()
+                    crate::services::assets::opening_book()
                 );
                 let res = match (game, book) {
                     (Err(e), _) => Err(e),
@@ -184,10 +184,10 @@ pub fn PgnReview() -> impl IntoView {
                         game: Arc::new(game),
             };
             // The review grades book moves: wait for the opening book.
-            view! { <crate::assets::WithBook><ReviewScreen data=data.clone() back=Route::Home/></crate::assets::WithBook> }.into_any()
+            view! { <crate::services::assets::WithBook><ReviewScreen data=data.clone() back=Route::Home/></crate::services::assets::WithBook> }.into_any()
         }
         _ => view! {
-            <div class="empty"><div class="empty-ico" inner_html=crate::icons::piece("bp")></div><p>"No PGN loaded. Paste one on the home page."</p>
+            <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("bp")></div><p>"No PGN loaded. Paste one on the home page."</p>
             <button class="btn primary" on:click=move |_| go(Route::Home)>"Go home"</button></div>
         }
         .into_any(),
@@ -327,7 +327,7 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         Effect::new(move |prev: Option<usize>| {
             let p = ply.get();
             if prev.is_some_and(|q| q != p) && p > 0 {
-                crate::sound::play_move(&game.positions[p - 1], &game.moves[p - 1].mv);
+                crate::ui::sound::play_move(&game.positions[p - 1], &game.moves[p - 1].mv);
             }
             p
         });
@@ -416,13 +416,13 @@ fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                         r.black.accuracy
                     }
                 });
-                crate::profile::record_game(review_core::played::Played {
+                crate::pages::profile::record_game(review_core::played::Played {
                     id: review_core::cache::game_key(&game),
                     opening: name.clone(),
                     white,
                     score: review_core::played::score(game.result(), white),
                     accuracy: side.map(|a| a.round().clamp(0.0, 100.0) as u8),
-                    day: crate::learn::today(),
+                    day: crate::pages::learn::today(),
                 });
             }
             true
