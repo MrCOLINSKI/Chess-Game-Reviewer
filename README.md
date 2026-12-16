@@ -8,7 +8,7 @@ Written in Rust and compiled to WebAssembly.
 ## Features
 
 - **Game review**: enter a chess.com or Lichess username, paste a Lichess link or a PGN.
-  Every move gets a label (Brilliant, Great, Best, Excellent, Good, Tricky, Book, Forced,
+  Every move gets a label (Brilliant, Great, Best, Excellent, Good, Book, Forced,
   Inaccuracy, Mistake, Miss, Blunder), plus accuracy, an eval bar and graph, best-move arrows
   and the opening name. Reviews are saved in the browser.
 - **Puzzles**: about 8,700 Lichess puzzles picked near your puzzle rating, with hints, a timer

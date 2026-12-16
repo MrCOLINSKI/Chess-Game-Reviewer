@@ -3,9 +3,9 @@
 ## Game review
 
 Enter a chess.com or Lichess username (or paste a Lichess game link), pick a game, get a full engine review:
-move labels (Brilliant, Great, Best, Excellent, Good, Tricky, Book, Forced, Inaccuracy, Mistake, Miss, Blunder),
+move labels (Brilliant, Great, Best, Excellent, Good, Book, Forced, Inaccuracy, Mistake, Miss, Blunder),
 accuracy per player, eval bar + graph, best-move arrows, opening name. Paste-a-PGN works too.
-Move classes use expected points scaled to each player's rating (the same eval swing costs a 2200 more than an 800); a Miss is letting go of a winning position the opponent's error handed you without falling into a losing one. Tricky (`!?`) marks a Good move or Inaccuracy that sets a trick — a sacrifice, a mate threat or a fork — the opponent has only one good answer to, when the engine's best move isn't the same kind of trick; retreats and simple recaptures never count (`core/src/review.rs`, `trick`).
+Move classes use expected points scaled to each player's rating (the same eval swing costs a 2200 more than an 800); a Miss is letting go of a winning position the opponent's error handed you without falling into a losing one.
 Lichess games come from its public export API (`core/src/lichess.rs` maps them onto the chess.com models):
 "Latest games" (last 100), then any month back to the account's creation; routes `#/lu/<user>` and `#/lr/…`.
 
