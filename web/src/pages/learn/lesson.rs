@@ -1,19 +1,18 @@
 //! The lesson view: step through a line with arrows, then play it from memory.
 use super::courses::{plural, side_name};
 use super::drill::{confetti, reply, stage_rank, turn_of, Ctx, Phase, Src};
-use super::{chapter_key, due_picked, today};
+use super::play_on::{done_bubble, note_for, PlayOn};
+use super::{chapter_key, due_picked};
 use crate::app::{go, Route};
 use crate::services::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
 use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
 use crate::ui::icons::Ico;
 use crate::ui::sound;
 use leptos::prelude::*;
-use review_core::course::{courses, Chapter, Memory, MAX_LEVEL};
+use review_core::course::{courses, Chapter, Memory};
 use review_core::pgn::{move_number as move_label, move_squares};
 use review_core::puzzle::move_between;
-use shakmaty::fen::Fen;
-use shakmaty::{Chess, Color, EnPassantMode, Move, Position};
-use std::time::Duration;
+use shakmaty::{Chess, Color, Move};
 
 #[component]
 pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
@@ -119,66 +118,20 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
     };
 
     // --- Playing on against Stockfish ---
-    let game_pos = move || {
-        game.with_untracked(|g| g.last().cloned())
-            .unwrap_or_else(|| ch.positions[n].clone())
+    let play = PlayOn {
+        ch,
+        side,
+        token,
+        game,
+        game_moves,
+        thinking,
+        over,
+        elo,
     };
-    let check_over = move |pos: &Chess| -> bool {
-        let msg = if pos.is_checkmate() {
-            if pos.turn() == side {
-                ("Checkmate. Stockfish wins.", false)
-            } else {
-                ("Checkmate. You win!", true)
-            }
-        } else if pos.is_stalemate() {
-            ("Stalemate. It\u{2019}s a draw.", false)
-        } else if pos.is_insufficient_material() {
-            ("Draw: not enough material.", false)
-        } else {
-            return false;
-        };
-        over.set(Some((msg.0.to_string(), msg.1)));
-        if msg.1 {
-            set_timeout(|| sound::play("solved"), Duration::from_millis(180));
-        }
-        true
-    };
-    let push = move |mv: Move| {
-        let pos = game_pos();
-        let Ok(next) = pos.clone().play(mv) else {
-            return;
-        };
-        sound::play_move(&pos, &mv);
-        game.update(|g| g.push(next));
-        game_moves.update(|m| m.push(mv));
-    };
-    let engine_turn = move || {
-        let t = token.get_untracked();
-        let pos = game_pos();
-        let fen = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
-        let strength = elo.get_untracked();
-        thinking.set(true);
-        leptos::task::spawn_local(async move {
-            let res = crate::services::engine::play(&fen, strength).await;
-            if token.try_get_untracked() != Some(t) {
-                return;
-            }
-            thinking.set(false);
-            match res
-                .ok()
-                .and_then(|u| review_core::review::uci_to_move(&pos, &u))
-            {
-                Some(m) => {
-                    push(m);
-                    check_over(&game_pos());
-                }
-                None => over.set(Some((
-                    "Stockfish couldn\u{2019}t move. Restart to try again.".into(),
-                    false,
-                ))),
-            }
-        });
-    };
+    let game_pos = move || play.pos();
+    let check_over = move |pos: &Chess| play.check_over(pos);
+    let push = move |mv: Move| play.push(mv);
+    let engine_turn = move || play.engine_turn();
     let start_play = move || {
         token.update(|t| *t += 1);
         crate::util::store_set("bot_elo", &elo.get_untracked().to_string());
@@ -333,16 +286,6 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
         })
     };
 
-    // The note for a move: the hand-written one, or a generated sentence.
-    let note_for = move |i: usize| -> String {
-        let s = &ch.steps[i];
-        if !s.note.is_empty() {
-            return s.note.clone();
-        }
-        let next = ch.steps.get(i + 1).map(|s| s.mv);
-        review_core::teach::move_note(&ch.positions[i], &s.mv, next.as_ref(), false)
-    };
-
     // (title, text, tone)
     let done_mine = move || {
         (0..ply.get().min(n))
@@ -354,61 +297,16 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
         let p = ply.get();
         let ph = phase.get();
         if ph == Phase::Play {
-            if let Some((msg, won)) = over.get() {
-                return (
-                    msg,
-                    "Restart to play the position again, or go back to the line.".into(),
-                    if won { "good" } else { "bad" },
-                );
-            }
-            if thinking.get() {
-                return (
-                    "Stockfish is thinking\u{2026}".into(),
-                    format!("Level: {}.", level_label(elo.get())),
-                    "",
-                );
-            }
-            let k = game_moves.with(|m| m.len());
-            let text = if k == 0 {
-                format!("The book ends here. Play any move against Stockfish ({}) and see if you can use the position. Change the level below.", level_label(elo.get()))
-            } else {
-                format!(
-                    "{} moves past the book. Level: {}.",
-                    k,
-                    level_label(elo.get())
-                )
-            };
-            return ("Your move".into(), text, "learn");
+            return play.bubble();
         }
         if ph == Phase::Done {
-            let st = streak_now.get();
-            let streak_txt = if st > 1 {
-                format!(" {st}-day streak.")
-            } else {
-                String::new()
-            };
-            return match (finished.get(), result.get()) {
-                (Phase::Drill, Some(m)) if mistakes.get() == 0 => (
-                    "Perfect, no mistakes!".into(),
-                    if m.level >= MAX_LEVEL {
-                        format!("Mastered. It\u{2019}ll come back for review in a few weeks.{streak_txt}")
-                    } else {
-                        let d = m.due.saturating_sub(today());
-                        format!("Next review in {}.{streak_txt}", plural(d as usize, "day"))
-                    },
-                    "good",
-                ),
-                (Phase::Drill, _) => (
-                    format!("Done, with {}", plural(mistakes.get() as usize, "mistake")),
-                    format!("Play it again until it\u{2019}s clean. It\u{2019}ll also come back for review tomorrow.{streak_txt}"),
-                    "bad",
-                ),
-                _ => (
-                    "You played the whole line".into(),
-                    format!("Now play it from memory as {}: no arrows this time.", side_name(side)),
-                    "good",
-                ),
-            };
+            return done_bubble(
+                side,
+                finished.get(),
+                result.get(),
+                mistakes.get(),
+                streak_now.get(),
+            );
         }
         if p < n && ch.turn(p) == side {
             if verdict.get().is_some() {
@@ -422,7 +320,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
             if ph == Phase::Learn {
                 return (
                     format!("Play {} {}", move_label(p), ch.steps[p].san),
-                    note_for(p),
+                    note_for(ch, p),
                     "learn",
                 );
             }
@@ -431,7 +329,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                     "{} {}: {}",
                     move_label(p - 1),
                     ch.steps[p - 1].san,
-                    note_for(p - 1)
+                    note_for(ch, p - 1)
                 )
             });
             let t = if hint.get() {
@@ -450,7 +348,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                 "{} {}: {}",
                 move_label(p - 1),
                 ch.steps[p - 1].san,
-                note_for(p - 1)
+                note_for(ch, p - 1)
             )
         });
         (
@@ -565,7 +463,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                 view! {
                     <div class="crs-feed-row" class:mine=mine class:latest={i + 1 == p}>
                         <span class="crs-feed-mv">{move_label(i)}" "{s.san.clone()}</span>
-                        <span class="crs-feed-note">{note_for(i)}</span>
+                        <span class="crs-feed-note">{note_for(ch, i)}</span>
                     </div>
                 }
             })

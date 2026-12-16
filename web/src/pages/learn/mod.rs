@@ -3,6 +3,7 @@
 mod courses;
 mod drill;
 mod lesson;
+mod play_on;
 mod review;
 
 pub use courses::{courses_section, CoursePage};

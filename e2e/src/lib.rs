@@ -324,6 +324,46 @@ impl Tab {
         Ok(())
     }
 
+    /// Clicks a square ("e4") of the play board inside `scope`, with the mouse.
+    /// `flipped`: the board is drawn from Black's side.
+    pub async fn click_square(&self, scope: &str, sq: &str, flipped: bool) -> Result<()> {
+        let b = sq.as_bytes();
+        let (file, rank) = ((b[0] - b'a') as f64, (b[1] - b'1') as f64);
+        let (fx, fy) = if flipped {
+            (7.0 - file, rank)
+        } else {
+            (file, 7.0 - rank)
+        };
+        let r = self
+            .eval(&format!(
+                "(() => {{ const r = document.querySelector({}).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()",
+                js_str(&format!("{scope} .board-hit"))
+            ))
+            .await?;
+        let v: Vec<f64> = r
+            .as_array()
+            .ok_or_else(|| anyhow!("no board in {scope}"))?
+            .iter()
+            .filter_map(|x| x.as_f64())
+            .collect();
+        let [left, top, w, h] = v[..] else {
+            return Err(anyhow!("no board in {scope}"));
+        };
+        let point = chromiumoxide::layout::Point::new(
+            left + (fx + 0.5) * w / 8.0,
+            top + (fy + 0.5) * h / 8.0,
+        );
+        self.page.click(point).await?;
+        Ok(())
+    }
+
+    /// Plays a move ("e2e4") on the play board by clicking its two squares.
+    pub async fn play(&self, scope: &str, uci: &str, flipped: bool) -> Result<()> {
+        self.click_square(scope, &uci[0..2], flipped).await?;
+        self.sleep(150).await;
+        self.click_square(scope, &uci[2..4], flipped).await
+    }
+
     /// Types into an input (focused by clicking).
     pub async fn fill(&self, sel: &str, text: &str) -> Result<()> {
         self.wait(sel).await?;

@@ -25,11 +25,33 @@ async fn main() -> anyhow::Result<()> {
         "review finishes",
     );
     p.press("End").await?;
+    let cur = || async {
+        p.eval("Number(document.querySelector('.mv.current')?.dataset.ply ?? -1)")
+            .await
+            .ok()
+            .and_then(|v| v.as_i64())
+            .unwrap_or(-1)
+    };
+    let last = cur().await;
+    run.check(
+        last > 20,
+        format!("End jumps to the last move (ply {last})"),
+    );
     println!("comment: {}", p.text(".comment").await);
     let acc = p
         .eval("[...document.querySelectorAll('.acc-num')].map(e => e.textContent).join(' / ')")
         .await?;
     println!("accuracy: {acc}");
+    let nums: Vec<f64> = acc
+        .as_str()
+        .unwrap_or_default()
+        .split(" / ")
+        .filter_map(|x| x.trim().parse().ok())
+        .collect();
+    run.check(
+        nums.len() == 2 && nums.iter().all(|a| (0.0..=100.0).contains(a)),
+        format!("both accuracies shown, 0-100 ({acc})"),
+    );
     if let Some(f) = shot("review.png") {
         p.screenshot(&f).await?;
     }
@@ -40,6 +62,17 @@ async fn main() -> anyhow::Result<()> {
         p.screenshot(&f).await?;
     }
     println!("mid comment: {}", p.text(".comment").await);
+    let mid = cur().await;
+    run.check(mid == last - 9, format!("arrow keys step back ({mid})"));
+    p.click(".mv[data-ply=\"10\"]", "").await?;
+    let picked = cur().await;
+    run.check(
+        picked == 10,
+        format!("clicking a move jumps to it ({picked})"),
+    );
+    p.press("ArrowRight").await?;
+    let next = cur().await;
+    run.check(next == 11, format!("ArrowRight steps forward ({next})"));
     let classes = p
         .eval("[...document.querySelectorAll('.mv .mico')].map(e => e.title).join(',')")
         .await?;

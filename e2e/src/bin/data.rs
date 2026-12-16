@@ -95,6 +95,63 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
+    // Solving a puzzle: the rating moves once, a replay says it doesn't count, a wrong move
+    // stays on the board until Retry. Every band serves one known puzzle (Black to solve:
+    // after 1. b7, ...Rc3 2. Qxc3 Qxc3).
+    {
+        const PUZZLE: &str = "e2eP1\t6k1/2P2p1p/1P4p1/4qp2/5R1P/1Q4K1/6P1/2r5 w - - 9 39\tb6b7 c1c3 b3c3 e5c3\t1191\tcrushing endgame fork short\n";
+        let p = run.tab(390, 844).await?;
+        p.route(|u| {
+            (u.contains("/puzzles/") && u.contains(".txt"))
+                .then(|| Reply::Fake(200, "text/plain", PUZZLE.into()))
+        });
+        p.goto(&format!("{base}#/puzzles")).await?;
+        p.wait(".puzzles .board-hit").await?;
+        p.sleep(1200).await; // the opponent's opening move
+        let scope = ".puzzles";
+        p.play(scope, "c1c3", true).await?;
+        p.sleep(1200).await; // the reply
+        p.play(scope, "e5c3", true).await?;
+        run.check(
+            p.wait_for(".pz-bubble-title", "Solved", 10).await,
+            "puzzle: playing the solution solves it",
+        );
+        let rating = p.local("puz_rating").await;
+        run.check(
+            rating.is_some(),
+            format!("puzzle: a rated solve saves the rating ({rating:?})"),
+        );
+        p.click(".pz-tool", "Again").await?;
+        p.sleep(1200).await;
+        p.play(scope, "c1c3", true).await?;
+        p.sleep(1200).await;
+        p.play(scope, "e5c3", true).await?;
+        p.wait_for(".pz-bubble-title", "Solved", 10).await;
+        run.check(
+            p.text(".pz-bubble-text").await.contains("Replays")
+                && p.local("puz_rating").await == rating,
+            "puzzle: a replay says it doesn't count and leaves the rating",
+        );
+        p.click(".pz-tool", "Again").await?;
+        p.sleep(1200).await;
+        p.play(scope, "c1c2", true).await?;
+        run.check(
+            p.wait_for(".pz-retry", "Retry", 5).await,
+            "puzzle: a wrong move offers Retry",
+        );
+        p.click(".pz-retry", "Retry").await?;
+        p.sleep(1200).await;
+        p.play(scope, "c1c3", true).await?;
+        p.sleep(1200).await;
+        p.play(scope, "e5c3", true).await?;
+        run.check(
+            p.wait_for(".pz-bubble-title", "Solved", 10).await,
+            "puzzle: Retry then the solution solves it",
+        );
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
     // Failures show Retry and recover; a new visit tries again by itself.
     {
         let p = run.tab(1280, 860).await?;
