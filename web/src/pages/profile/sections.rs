@@ -78,7 +78,7 @@ pub(super) fn linked_accounts() -> impl IntoView {
                     None => view! {
                         <form class="acct-link-form" on:submit=move |ev| { ev.prevent_default(); link(); }>
                             <input type="text" autocapitalize="none" spellcheck="false" maxlength="40"
-                                placeholder=format!("{} username", site.name()) aria-label=format!("{} username", site.name())
+                                placeholder="Username" aria-label=format!("{} username", site.name())
                                 prop:value=move || input.get() on:input=move |ev| input.set(event_target_value(&ev))/>
                             <button type="submit" class="btn sm" disabled=move || busy.get() || input.get().trim().is_empty()>
                                 {move || if busy.get() { "Checking\u{2026}" } else { "Link" }}
