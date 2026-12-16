@@ -230,6 +230,41 @@ pub fn go(r: Route) {
     util::set_hash(&r.to_hash());
 }
 
+/// The tab title for a page: what it is first, so tabs and the Back menu tell pages apart.
+fn page_title(r: &Route) -> String {
+    let course = |c: usize| {
+        review_core::course::courses()
+            .get(c)
+            .map(|c| c.name.clone())
+            .unwrap_or_default()
+    };
+    let what = match r {
+        Route::Home => return "Hindsight \u{b7} Chess game review".into(),
+        Route::Games { user, .. } => format!("{user}'s games"),
+        Route::Review { .. } | Route::Pgn => "Game review".into(),
+        Route::Puzzles => "Puzzles".into(),
+        Route::Openings | Route::Opening(..) | Route::BookLesson(..) => "Openings".into(),
+        Route::Course(c) | Route::Lesson(c, ..) => course(*c),
+        Route::ReviewDue | Route::ReviewNext => "Your lines".into(),
+        Route::Account => "Profile".into(),
+    };
+    format!("{what} \u{b7} Hindsight")
+}
+
+/// A hash that fell back to Home or Openings (unknown page, bad course or index) is
+/// replaced by that page's own address, so the URL matches what is shown.
+fn fix_fallback_hash(r: &Route) {
+    let hash = util::current_hash();
+    let canon = r.to_hash();
+    let fallback = matches!(r, Route::Home | Route::Openings);
+    if fallback
+        && !matches!(hash.as_str(), "" | "#")
+        && hash.trim_end_matches('/') != canon.trim_end_matches('/')
+    {
+        util::replace_hash(&canon);
+    }
+}
+
 const ICON_SOUND: &str = r#"<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>"#;
 const ICON_MUTED: &str = r#"<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path d="m16 9 6 6M22 9l-6 6"/></svg>"#;
 
@@ -264,6 +299,12 @@ pub fn ctx() -> Ctx {
 #[component]
 pub fn App() -> impl IntoView {
     let route = RwSignal::new(Route::parse(&util::current_hash()));
+    fix_fallback_hash(&route.get_untracked());
+    Effect::new(move |_| {
+        if let Some(d) = util::window().document() {
+            d.set_title(&page_title(&route.get()));
+        }
+    });
     let depth = util::store_get("depth")
         .and_then(|d| d.parse().ok())
         .filter(|d| DEPTHS.iter().any(|(x, _)| x == d))
@@ -302,6 +343,7 @@ pub fn App() -> impl IntoView {
     click.forget();
     let handle = window_event_listener(leptos::ev::hashchange, move |_| {
         let r = Route::parse(&util::current_hash());
+        fix_fallback_hash(&r);
         if route.get_untracked() != r {
             if let Some(t) = save_timer.get_value() {
                 t.clear();
@@ -370,6 +412,21 @@ pub fn App() -> impl IntoView {
     }
     };
 
+    let on_openings = move || {
+        matches!(
+            route.get(),
+            Route::Openings
+                | Route::Opening(..)
+                | Route::Course(..)
+                | Route::Lesson(..)
+                | Route::BookLesson(..)
+                | Route::ReviewDue
+                | Route::ReviewNext
+        )
+    };
+    let on_puzzles = move || route.get() == Route::Puzzles;
+    let on_review = move || !on_openings() && !on_puzzles() && route.get() != Route::Account;
+
     view! {
         <div inner_html=move || crate::board::sprite(pieces.0.get()) style="position:absolute;width:0;height:0;overflow:hidden"></div>
         <header class="topbar">
@@ -378,9 +435,9 @@ pub fn App() -> impl IntoView {
                 <span class="brand-name">"Hindsight"</span>
             </a>
             <nav class="topbar-nav">
-                <a href="#/" class:active=move || !matches!(route.get(), Route::Account | Route::Puzzles | Route::Openings | Route::Opening(..) | Route::Course(..) | Route::Lesson(..) | Route::BookLesson(..) | Route::ReviewDue | Route::ReviewNext)>"Review"</a>
-                <a href="#/puzzles" class:active=move || route.get() == Route::Puzzles>"Puzzles"</a>
-                <a href="#/openings" class:active=move || matches!(route.get(), Route::Openings | Route::Opening(..) | Route::Course(..) | Route::Lesson(..) | Route::BookLesson(..) | Route::ReviewDue | Route::ReviewNext)>"Openings"</a>
+                <a href="#/" class:active=on_review aria-current=move || on_review().then_some("page")>"Review"</a>
+                <a href="#/puzzles" class:active=on_puzzles aria-current=move || on_puzzles().then_some("page")>"Puzzles"</a>
+                <a href="#/openings" class:active=on_openings aria-current=move || on_openings().then_some("page")>"Openings"</a>
                 <button class="sound-btn" on:click=toggle_sound
                     aria-label=move || if muted.get() { "Turn sound on" } else { "Turn sound off" }
                     title=move || if muted.get() { "Sound off" } else { "Sound on" }

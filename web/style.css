@@ -942,3 +942,39 @@ section.review .board-wrap .board { touch-action: pan-y; -webkit-user-select: no
 /* Board thumbnails have a fixed size: off-screen ones skip style, layout and paint (a page of
    courses and openings has dozens, each a full SVG board). */
 .op-thumb { content-visibility: auto; }
+
+/* App shell: safe areas, sticky-header offsets, touch targets */
+/* scrollIntoView and anchor jumps stop below the sticky top bar */
+html { scroll-padding-top: 72px; }
+/* the visible viewport on phones, not the one behind the browser toolbars */
+body { min-height: 100dvh; }
+/* rapid taps (next move, arrows) must not zoom the page on iOS */
+a, button, input, select, textarea, label, summary { touch-action: manipulation; }
+/* viewport-fit=cover: keep the footer clear of the home indicator and the notch */
+.footer { padding: 14px max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+@media (pointer: coarse) {
+  /* taller targets, same bar height */
+  .topbar { padding-top: 8px; padding-bottom: 8px; }
+  .topbar-nav { align-items: center; }
+  .topbar-nav a:not(.profile-btn) { display: inline-flex; align-items: center; min-height: 40px; }
+  .sound-btn { width: 40px; height: 40px; }
+  .topbar-nav .profile-btn { padding: 5px; margin-left: 0; }
+  .brand { min-height: 40px; min-width: 40px; padding: 0 6px; margin: 0 -6px; }
+  /* text-style buttons: a bigger hit area without moving anything */
+  .link-btn { position: relative; }
+  .link-btn::after { content: ""; position: absolute; inset: -9px -4px; }
+}
+@media (pointer: coarse) and (max-width: 400px) {
+  .topbar-nav a:not(.profile-btn) { padding: 6px 7px; }
+  .topbar { gap: 8px; }
+}
+@media (pointer: coarse) and (max-width: 370px) {
+  .topbar-nav a:not(.profile-btn) { padding: 6px 5px; }
+  .topbar-nav .sound-btn { width: 36px; }
+  .topbar-nav .profile-btn { padding: 3px; }
+}
+
+/* Review: a long name on an accuracy card ends in "…" instead of being cut mid-rating */
+.acc-name { display: block; }
+.acc-name .dot { display: inline-block; vertical-align: -1px; margin-right: 6px; }
+.acc-name .rt { margin-left: 4px; }
