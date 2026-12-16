@@ -31,7 +31,7 @@ impl Book {
     fn load(path: &str) -> std::io::Result<Book> {
         let bytes = std::fs::read(path)?;
         let mut map: HashMap<u64, Vec<(u16, u16)>> = HashMap::new();
-        for e in bytes.chunks_exact(16) {
+        for e in bytes.as_chunks::<16>().0 {
             let key = u64::from_be_bytes(e[0..8].try_into().unwrap());
             let mv = u16::from_be_bytes([e[8], e[9]]);
             let weight = u16::from_be_bytes([e[10], e[11]]);

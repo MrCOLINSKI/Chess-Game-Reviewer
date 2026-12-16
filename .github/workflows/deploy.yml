@@ -19,21 +19,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - run: bash build.sh
-      - uses: cloudflare/wrangler-action@v3
-        with:
-          wranglerVersion: "4.173.1"
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: 6757a185f1d99101a47108f231ec7c05
-          command: pages deploy web/dist --project-name=hindsight --branch=main
-      # A deploy can land as a preview instead of production; fail loudly if the live site
-      # isn't serving this build.
-      - name: Check the live site serves this build
+      # Deploy, then check the live site serves this build. Some uploads land as a preview
+      # instead of production (cause unknown), so try up to three times before failing.
+      - name: Deploy and check the live site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 6757a185f1d99101a47108f231ec7c05
         run: |
           want=$(grep -o 'web-[a-f0-9]*_bg.wasm' web/dist/index.html | head -1)
-          for i in $(seq 1 18); do
-            got=$(curl -s "https://hindsight-5ru.pages.dev/?v=$GITHUB_SHA" | grep -o 'web-[a-f0-9]*_bg.wasm' | head -1)
-            [ "$got" = "$want" ] && echo "live: $got" && exit 0
-            sleep 10
+          for attempt in 1 2 3; do
+            npx --yes wrangler@4.173.1 pages deploy web/dist --project-name=hindsight --branch=main
+            for i in $(seq 1 9); do
+              got=$(curl -s "https://hindsight-5ru.pages.dev/?v=$GITHUB_SHA-$attempt-$i" | grep -o 'web-[a-f0-9]*_bg.wasm' | head -1)
+              [ "$got" = "$want" ] && echo "live: $got" && exit 0
+              sleep 10
+            done
+            echo "::warning::attempt $attempt: live site serves $got, expected $want"
           done
-          echo "::error::live site serves $got, expected $want (deploy went to a preview?)"
+          echo "::error::live site never served this build"
           exit 1
