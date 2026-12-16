@@ -32,21 +32,28 @@ thread_local! {
     });
 }
 
+/// How far `rating` is outside a band's range (0 inside it).
+fn gap(rating: i32, &(_, _, lo, hi): &(&str, &str, u16, u16)) -> i32 {
+    (lo as i32 - rating).max(rating - hi as i32).max(0)
+}
+
+/// The band nearest `rating` (the one holding it, if any).
+fn nearest_band(rating: i32) -> usize {
+    (0..PUZZLE_BANDS.len())
+        .min_by_key(|&i| gap(rating, &PUZZLE_BANDS[i]))
+        .unwrap_or(0)
+}
+
 /// Bands with puzzles within `WINDOW` of `rating`, or else the nearest one.
 fn bands_for(rating: i32) -> Vec<usize> {
-    let gap = |&(_, _, lo, hi): &(&str, &str, u16, u16)| {
-        (lo as i32 - rating).max(rating - hi as i32).max(0)
-    };
     let near: Vec<usize> = (0..PUZZLE_BANDS.len())
-        .filter(|&i| gap(&PUZZLE_BANDS[i]) <= WINDOW)
+        .filter(|&i| gap(rating, &PUZZLE_BANDS[i]) <= WINDOW)
         .collect();
-    if !near.is_empty() {
-        return near;
+    if near.is_empty() {
+        vec![nearest_band(rating)]
+    } else {
+        near
     }
-    (0..PUZZLE_BANDS.len())
-        .min_by_key(|&i| gap(&PUZZLE_BANDS[i]))
-        .into_iter()
-        .collect()
 }
 
 /// Whether the bands around `rating` still have to be fetched.
@@ -54,8 +61,7 @@ fn missing(rating: i32) -> bool {
     LOADED.with(|l| bands_for(rating).iter().any(|&i| !l.borrow().bands[i]))
 }
 
-/// Fetches the bands around `rating` not loaded yet (a few small files instead of the
-/// whole set, so a weak connection gets going quickly) and returns every puzzle loaded.
+/// Fetches the bands around `rating` not loaded yet and returns every puzzle loaded.
 async fn load(rating: i32) -> Result<Arc<Vec<Puzzle<'static>>>, String> {
     load_bands(bands_for(rating)).await
 }
@@ -100,6 +106,9 @@ async fn load_bands(bands: Vec<usize>) -> Result<Arc<Vec<Puzzle<'static>>>, Stri
 
 thread_local! {
     static FILLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Recently seen puzzle ids, so they don't come back straight away (kept across visits
+    /// to the page).
+    static RECENT: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Once play has started, downloads the remaining bands one at a time, nearest to `rating`
@@ -113,11 +122,8 @@ fn fill_in_background(
         return;
     }
     spawn_local(async move {
-        let gap = |&(_, _, lo, hi): &(&str, &str, u16, u16)| {
-            (lo as i32 - rating).max(rating - hi as i32).max(0)
-        };
         let mut order: Vec<usize> = (0..PUZZLE_BANDS.len()).collect();
-        order.sort_by_key(|&i| gap(&PUZZLE_BANDS[i]));
+        order.sort_by_key(|&i| gap(rating, &PUZZLE_BANDS[i]));
         for i in order {
             if LOADED.with(|l| l.borrow().bands[i]) {
                 continue;
@@ -219,14 +225,14 @@ pub fn Puzzles() -> impl IntoView {
     let played = RwSignal::new(stored("puz_played", 0u32));
     let streak = RwSignal::new(stored("puz_streak", 0u32));
     let delta = RwSignal::new(None::<i32>);
+    // The rating change made by this attempt (cleared on Retry and Again).
+    let fresh = RwSignal::new(None::<i32>);
     let started = RwSignal::new(js_sys::Date::now());
     let now = RwSignal::new(js_sys::Date::now());
     // Last (puzzle, moves on board) drawn: a piece slides only on the first draw after a move.
     let drawn = StoredValue::new(("", usize::MAX));
     // Timers from an earlier puzzle or attempt must not touch the current one.
     let token = RwSignal::new(0u32);
-    // Recently seen puzzle ids, so they don't come back straight away.
-    let recent = StoredValue::new(Vec::<&'static str>::new());
 
     let clock = set_interval_with_handle(
         move || {
@@ -245,10 +251,18 @@ pub fn Puzzles() -> impl IntoView {
         }
     });
 
+    // Just the one band nearest the rating to start (one small file, so a weak connection
+    // shows a puzzle soonest); the rest of the window follows with the first puzzle.
     let reload = move || {
+        // Back on the page with puzzles already loaded: straight on, no spinner.
+        let have = LOADED.with(|l| Some(l.borrow().all.clone()).filter(|a| !a.is_empty()));
+        if let Some(have) = have {
+            all.set(Some(Ok(have)));
+            return;
+        }
         all.set(None);
         spawn_local(async move {
-            let r = load(rating.get_untracked()).await;
+            let r = load_bands(vec![nearest_band(rating.get_untracked())]).await;
             let _ = all.try_set(Some(r));
         });
     };
@@ -287,6 +301,7 @@ pub fn Puzzles() -> impl IntoView {
         rating.update(|r| *r = (*r + d).max(100));
         played.update(|p| *p += 1);
         delta.set(Some(d));
+        fresh.set(Some(d));
         streak.update(|s| *s = if won { *s + 1 } else { 0 });
         util::store_set("puz_rating", &rating.get_untracked().to_string());
         util::store_set("puz_played", &played.get_untracked().to_string());
@@ -306,6 +321,7 @@ pub fn Puzzles() -> impl IntoView {
         selected.set(None);
         verdict.set(None);
         hint.set(0);
+        fresh.set(None);
         started.set(js_sys::Date::now());
         now.set(js_sys::Date::now());
         // Show the position, then the opponent's move that sets up the puzzle.
@@ -327,7 +343,7 @@ pub fn Puzzles() -> impl IntoView {
             return;
         }
         let r = rating.get_untracked();
-        let seen = recent.get_value();
+        let seen = RECENT.with(|v| v.borrow().clone());
         let pick = [75, 150, 300, 600, 5000].iter().find_map(|&w| {
             let pool: Vec<&Puzzle<'static>> = list
                 .iter()
@@ -337,7 +353,8 @@ pub fn Puzzles() -> impl IntoView {
                 .then(|| pool[(js_sys::Math::random() * pool.len() as f64) as usize % pool.len()])
         });
         let Some(pick) = pick else { return };
-        recent.update_value(|v| {
+        RECENT.with(|v| {
+            let mut v = v.borrow_mut();
             v.push(pick.id);
             if v.len() > 50 {
                 v.remove(0);
@@ -511,19 +528,29 @@ pub fn Puzzles() -> impl IntoView {
                 "That wasn\u{2019}t it. Want to try again?".to_string(),
                 "bad",
             ),
-            Status::Solved => (
-                if rated.get() || delta.get().is_some_and(|d| d > 0) {
-                    "Solved!"
-                } else {
-                    "Solved"
-                }
-                .to_string(),
-                match delta.get() {
-                    Some(d) if d > 0 => format!("Nice work. Your puzzle rating went up {d}."),
-                    _ => "You got there. This one didn\u{2019}t count for your rating.".to_string(),
-                },
-                "good",
-            ),
+            Status::Solved => {
+                // `delta` stays for the whole puzzle; `fresh` only for this attempt, so a
+                // replay after Again isn't credited a second time.
+                let (title, text) = match (fresh.get(), delta.get()) {
+                    (Some(d), _) if d > 0 => (
+                        "Solved!",
+                        format!("Nice work. Your puzzle rating went up {d}."),
+                    ),
+                    (None, Some(d)) if d > 0 => (
+                        "Solved",
+                        "Solved again. Replays don\u{2019}t change your rating.".to_string(),
+                    ),
+                    (_, Some(d)) if d < 0 => (
+                        "Solved",
+                        format!(
+                            "You got there. The help or miss on the way cost {} rating points.",
+                            -d
+                        ),
+                    ),
+                    _ => ("Solved", "You got there.".to_string()),
+                };
+                (title.to_string(), text, "good")
+            }
             Status::Revealed => (
                 "Solution".to_string(),
                 "Here\u{2019}s how it goes. On to the next one.".to_string(),
@@ -624,9 +651,19 @@ pub fn Puzzles() -> impl IntoView {
     }
     };
 
+    // Loading, failed (with why) or ready. The page follows this, not `all` itself, so more
+    // puzzles arriving in the background don't redraw the board under the solver.
+    let phase = Memo::new(move |_| {
+        all.with(|a| match a {
+            None => None,
+            Some(Err(e)) => Some(Err(e.clone())),
+            Some(Ok(_)) => Some(Ok(())),
+        })
+    });
+
     view! {
         <section class="puzzles">
-            {move || match all.get() {
+            {move || match phase.get() {
                 None => view! { <div class="loading-page"><div class="spinner"></div><p class="muted">"Loading puzzles…"</p></div> }.into_any(),
                 Some(Err(e)) => view! {
                     <div class="empty"><p>{e}</p><button class="btn" on:click=move |_| reload()>"Retry"</button></div>
