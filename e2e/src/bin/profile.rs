@@ -194,16 +194,17 @@ async fn main() -> anyhow::Result<()> {
         "other device scans it too",
     );
 
-    // A picture set on A shows on B after reloading.
-    let png = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../review.png")
-        .canonicalize()?;
-    a.set_files("input[type=file]", &png.to_string_lossy())
-        .await?;
+    // A picture set on A shows on B after reloading. A full-page screenshot stands in for a
+    // big photo, so the test also checks it gets shrunk.
+    let png = std::env::temp_dir().join(format!("hindsight-e2e-pic-{}.png", std::process::id()));
+    let png = png.to_string_lossy().into_owned();
+    a.screenshot(&png).await?;
+    a.set_files("input[type=file]", &png).await?;
     run.check(
         a.wait_for(".acct-head img", "", 15).await,
         "picture shows after upload",
     );
+    let _ = std::fs::remove_file(&png);
     let pic = a.local("profile_pic").await.unwrap_or_default();
     run.check(
         pic.starts_with("data:image/jpeg;base64,") && pic.len() < 46_000,
