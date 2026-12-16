@@ -8,6 +8,7 @@ pub fn class_color(c: Class) -> &'static str {
         Class::Best => "#81b64c",
         Class::Excellent => "#96bc4b",
         Class::Good => "#95b776",
+        Class::Tricky => "#a374d5",
         Class::Book => "#a88865",
         Class::Forced => "#96a0a8",
         Class::Inaccuracy => "#f7c045",

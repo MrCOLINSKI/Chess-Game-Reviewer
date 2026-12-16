@@ -25,3 +25,15 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 6757a185f1d99101a47108f231ec7c05
           command: pages deploy web/dist --project-name=hindsight --branch=main
+      # A deploy can land as a preview instead of production; fail loudly if the live site
+      # isn't serving this build.
+      - name: Check the live site serves this build
+        run: |
+          want=$(grep -o 'web-[a-f0-9]*_bg.wasm' web/dist/index.html | head -1)
+          for i in $(seq 1 18); do
+            got=$(curl -s "https://hindsight-5ru.pages.dev/?v=$GITHUB_SHA" | grep -o 'web-[a-f0-9]*_bg.wasm' | head -1)
+            [ "$got" = "$want" ] && echo "live: $got" && exit 0
+            sleep 10
+          done
+          echo "::error::live site serves $got, expected $want (deploy went to a preview?)"
+          exit 1

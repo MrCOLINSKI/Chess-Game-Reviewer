@@ -1,0 +1,68 @@
+# Development
+
+## Build
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install trunk --locked
+cd web && trunk build --release      # output: web/dist
+```
+
+Dev server: `cd web && trunk serve`, or `cargo run -p tools --release --bin serve` to serve a
+release build on port 8080.
+
+The profile API (`server/`) is built separately with `worker-build` and copied into
+`web/dist/_worker.js` (see the end of `build.sh`).
+
+## Checks
+
+CI (`.github/workflows/ci.yml`) runs these on every push and pull request:
+
+```bash
+cargo fmt --check
+cargo clippy --workspace --release -- -D warnings
+cargo clippy -p web --target wasm32-unknown-unknown --release -- -D warnings
+cargo test --workspace --release
+```
+
+## Browser tests
+
+Rust tests that drive Chromium over the DevTools protocol, with fake chess.com/Lichess APIs:
+
+```bash
+cd web && trunk build --release && cd ..
+cargo run -p tools --release --bin serve &                    # http://127.0.0.1:8080
+cargo run -p e2e --bin smoke -- http://127.0.0.1:8080/        # search to finished review
+cargo run -p e2e --bin data  -- http://127.0.0.1:8080/        # data files, failures and Retry (SLOW=1: timeouts)
+
+# Profiles need the API too: build the worker (end of build.sh), then serve with local KV
+npx wrangler pages dev web/dist --kv PROFILES --port 8790 &
+cargo run -p e2e --bin profile -- http://localhost:8790/
+```
+
+The same commands work against the live site (`https://hindsight-5ru.pages.dev/`).
+
+## Data tools
+
+| Command | What it does |
+|---|---|
+| `cargo run -p tools --release --bin pick_puzzles -- lichess_db_puzzle.csv.zst` | Picks the puzzle set from the Lichess puzzle dump into `web/assets/puzzles/` |
+| `cargo run -p tools --release --bin deepen_openings` | Extends every opening line with master-book moves, then Stockfish |
+| `cargo run -p tools --bin piece_sprites -- <dir> <out.svg> "<credit>"` | Builds a piece-set sprite for `web/src/ui/pieces/` |
+| `cargo run -p tools --release --bin calibrate` | Calibrates accuracy and move classes against reference reviews |
+
+## Deploy
+
+Live at https://hindsight-5ru.pages.dev (Cloudflare Pages).
+
+Every push to `main` runs `.github/workflows/deploy.yml`: `build.sh` installs Rust and Trunk,
+builds into `web/dist`, and `wrangler pages deploy` uploads it to the `hindsight` Pages project.
+After uploading, the workflow checks that the live site serves the new build.
+It needs the repo secret `CLOUDFLARE_API_TOKEN` (a token with *Account → Cloudflare Pages → Edit*).
+
+Profiles need a KV namespace bound to the Pages project as `PROFILES` (dashboard: Workers & Pages →
+hindsight → Settings → Bindings → Add → KV namespace). Without it the API answers 503 and the
+profile page says profiles aren't switched on.
+
+`web/_headers` (copied into `dist`) sets long cache lifetimes for the engine and assets, and
+security headers (no framing, no plugins); `web/_routes.json` sends only `/api/*` to the worker.

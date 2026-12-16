@@ -2,7 +2,7 @@
 use crate::book::Book;
 use crate::pgn::Game;
 use crate::score::Score;
-use shakmaty::{san::San, uci::UciMove, Chess, Color, Move, Position, Role};
+use shakmaty::{san::San, uci::UciMove, Chess, Color, Move, Position, Role, Square};
 
 /// Engine verdict for one position (White POV).
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +24,7 @@ pub enum Class {
     Best,
     Excellent,
     Good,
+    Tricky,
     Book,
     Forced,
     Inaccuracy,
@@ -33,12 +34,13 @@ pub enum Class {
 }
 
 impl Class {
-    pub const ALL: [Class; 11] = [
+    pub const ALL: [Class; 12] = [
         Class::Brilliant,
         Class::Great,
         Class::Best,
         Class::Excellent,
         Class::Good,
+        Class::Tricky,
         Class::Book,
         Class::Forced,
         Class::Inaccuracy,
@@ -53,6 +55,7 @@ impl Class {
             Class::Best => "Best",
             Class::Excellent => "Excellent",
             Class::Good => "Good",
+            Class::Tricky => "Tricky",
             Class::Book => "Book",
             Class::Forced => "Forced",
             Class::Inaccuracy => "Inaccuracy",
@@ -73,7 +76,12 @@ impl Class {
     pub fn is_notable(self) -> bool {
         matches!(
             self,
-            Class::Brilliant | Class::Great | Class::Mistake | Class::Miss | Class::Blunder
+            Class::Brilliant
+                | Class::Great
+                | Class::Tricky
+                | Class::Mistake
+                | Class::Miss
+                | Class::Blunder
         )
     }
 
@@ -86,6 +94,7 @@ impl Class {
             Class::Best => "The engine\u{2019}s top choice".into(),
             Class::Excellent => format!("Costs under {ex}% win chance"),
             Class::Good => format!("Costs {ex}\u{2013}{good}%"),
+            Class::Tricky => "An OK sacrifice or threat that\u{2019}s hard to meet".into(),
             Class::Book => "Known opening theory".into(),
             Class::Forced => "The only legal move".into(),
             Class::Inaccuracy => format!("Costs {good}\u{2013}{inacc}%"),
@@ -184,6 +193,91 @@ pub fn is_sacrifice(before: &Chess, mv: &Move, after: &Chess) -> bool {
     worst - gained >= 2
 }
 
+/// What kind of trick a move sets, if any (see `Class::Tricky`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trick {
+    /// Leaves material en prise (`is_sacrifice`).
+    Sacrifice,
+    /// Threatens mate in one next move.
+    MateThreat,
+    /// Attacks two or more pieces that can be won (a check counts as one).
+    Fork,
+}
+
+/// The opponent's pieces the side that just moved could win next move: attacked and either
+/// undefended or attacked by something cheaper.
+fn targets(after: &Chess) -> usize {
+    let board = after.board();
+    let them = after.turn();
+    let us = !them;
+    let occ = board.occupied();
+    board
+        .by_color(them)
+        .into_iter()
+        .filter(|&sq| {
+            let Some(role) = board.role_at(sq) else {
+                return false;
+            };
+            if role == Role::King || role == Role::Pawn {
+                return false;
+            }
+            let attackers = board.attacks_to(sq, us, occ);
+            let cheapest = attackers
+                .into_iter()
+                .filter_map(|a| board.role_at(a))
+                .map(value)
+                .filter(|&v| v > 0)
+                .min();
+            match cheapest {
+                None => false,
+                Some(v) => v < value(role) || !board.attacks_to(sq, them, occ).any(),
+            }
+        })
+        .count()
+}
+
+/// Whether the side that just moved threatens mate in one.
+fn mate_threat(after: &Chess) -> bool {
+    if after.is_check() {
+        return false;
+    }
+    let Ok(ours) = after.clone().swap_turn() else {
+        return false;
+    };
+    ours.legal_moves().into_iter().any(|m| {
+        let mut p = ours.clone();
+        p.play_unchecked(m);
+        p.is_checkmate()
+    })
+}
+
+/// The trick a move sets: a sacrifice, a mate threat or a new fork. Simple recaptures
+/// and retreats (a piece stepping back without capture or check) never count.
+pub fn trick(before: &Chess, mv: &Move, after: &Chess) -> Option<Trick> {
+    let us = before.turn();
+    let back = |sq: Square| match us {
+        Color::White => sq.rank() as i32,
+        Color::Black => 7 - sq.rank() as i32,
+    };
+    let retreat = mv.role() != Role::Pawn
+        && !mv.is_capture()
+        && !after.is_check()
+        && mv.from().is_some_and(|f| back(mv.to()) < back(f));
+    if retreat {
+        return None;
+    }
+    if is_sacrifice(before, mv, after) {
+        return Some(Trick::Sacrifice);
+    }
+    if mate_threat(after) {
+        return Some(Trick::MateThreat);
+    }
+    let hits = targets(after) + usize::from(after.is_check());
+    // Pieces already hanging before the move don't make it a fork.
+    let had = before.clone().swap_turn().map(|p| targets(&p)).unwrap_or(0);
+    (hits >= 2 && hits > had).then_some(Trick::Fork)
+}
+
 pub fn uci_to_move(pos: &Chess, uci: &str) -> Option<Move> {
     UciMove::from_ascii(uci.as_bytes()).ok()?.to_move(pos).ok()
 }
@@ -199,6 +293,9 @@ fn comment_for(class: Class, san: &str, best: Option<&str>) -> String {
         Class::Best => format!("{san} is the best move."),
         Class::Excellent => alt(&format!("{san} is excellent.")),
         Class::Good => alt(&format!("{san} is good.")),
+        Class::Tricky => alt(&format!(
+            "{san} is tricky: only one reply holds, and it\u{2019}s hard to find."
+        )),
         Class::Book => format!("{san} is a book move."),
         Class::Forced => format!("{san} was forced."),
         Class::Inaccuracy => alt(&format!("{san} is an inaccuracy.")),
@@ -327,6 +424,37 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
                     && game.moves[i - 1].mv.to() == pm.mv.to();
                 if eb.second.is_some() && gap >= 15.0 && !recapture {
                     c = Class::Great;
+                }
+            }
+            // Tricky: an OK move (Good or Inaccuracy) that sets a trick the opponent has
+            // exactly one good answer to, when the best move isn't the same kind of trick.
+            if matches!(c, Class::Good | Class::Inaccuracy) {
+                let recapture = i > 0
+                    && game.moves[i - 1].mv.is_capture()
+                    && pm.mv.is_capture()
+                    && game.moves[i - 1].mv.to() == pm.mv.to();
+                // The opponent's best reply against their second best, from their side.
+                let them = !color;
+                let them_elo = if them == Color::White {
+                    white_elo
+                } else {
+                    black_elo
+                };
+                let reply_gap = ea.second.map(|s| {
+                    ea.score.expected_pct_for(them, them_elo) - s.expected_pct_for(them, them_elo)
+                });
+                let hard = reply_gap.is_some_and(|g| g >= 15.0);
+                if hard && !recapture && wp_after >= 15.0 {
+                    if let Some(kind) = trick(before, &pm.mv, after) {
+                        let best_kind = best_move.and_then(|m| {
+                            let mut p = before.clone();
+                            p.play_unchecked(m);
+                            trick(before, &m, &p)
+                        });
+                        if best_kind != Some(kind) {
+                            c = Class::Tricky;
+                        }
+                    }
                 }
             }
             c
@@ -526,6 +654,44 @@ mod tests {
             }
         );
         assert!(terminal_eval(&g.positions[0]).is_none());
+    }
+
+    #[test]
+    fn tricks() {
+        let t = |pgn: &str, ply: usize| {
+            let g = parse(pgn).unwrap();
+            trick(&g.positions[ply], &g.moves[ply].mv, &g.positions[ply + 1])
+        };
+        // Knight check that also hits the rook.
+        assert_eq!(
+            t("[FEN \"r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1\"]\n\n1. Nc7+ *", 0),
+            Some(Trick::Fork)
+        );
+        // Qh5 threatens Qxf7#.
+        assert_eq!(t("1. e4 e5 2. Bc4 Nc6 3. Qh5", 4), Some(Trick::MateThreat));
+        // A retreat never counts, a quiet developing move sets nothing.
+        assert_eq!(t("1. e4 e5 2. Nf3 Nc6 3. Ng1", 4), None);
+        assert_eq!(t("1. e4 e5 2. Nf3", 2), None);
+    }
+
+    #[test]
+    fn tricky_move() {
+        let g = parse("[FEN \"r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3\"]\n\n3. Qh5 *").unwrap();
+        let run = |second: i32| {
+            let evals = vec![
+                ev(40, "g1f3"),
+                // Black has one good answer (...Qe7/g6); the natural ...Nf6?? loses to mate.
+                Some(PosEval {
+                    score: Score::Cp(0),
+                    best: Some("d8e7".into()),
+                    second: Some(Score::Cp(second)),
+                }),
+            ];
+            review(&g, &evals).moves[0].as_ref().unwrap().class
+        };
+        assert_eq!(run(900), Class::Tricky);
+        // With a second good reply it's just a Good move.
+        assert_eq!(run(20), Class::Good);
     }
 
     #[test]
