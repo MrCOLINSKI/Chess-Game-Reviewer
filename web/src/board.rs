@@ -309,13 +309,17 @@ impl Drop for TouchGuard {
 pub fn board_svg(s: &BoardState) -> String {
     let mut o = String::with_capacity(8000);
     o.push_str(r#"<svg viewBox="0 0 320 320" xmlns="http://www.w3.org/2000/svg" class="board-svg" role="img" aria-label="Chess board">"#);
-    o.push_str(r##"<defs><marker id="ah" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4f9a45"/></marker></defs>"##);
-    for sq in 0u8..64 {
-        let (x, y) = xy(sq, s.flipped);
-        let light = (sq % 8 + sq / 8) % 2 == 1;
-        let cls = if light { "sq-l" } else { "sq-d" };
-        square(&mut o, x, y, &format!(r#"class="{cls}""#));
+    if s.arrow.is_some() {
+        o.push_str(r##"<defs><marker id="ah" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4f9a45"/></marker></defs>"##);
     }
+    // Two elements instead of 64: the light colour fills the board, one path draws every
+    // dark square (the colouring is symmetric, so flipping doesn't change it).
+    o.push_str(r#"<rect width="320" height="320" class="sq-l"/><path class="sq-d" d=""#);
+    for sq in (0u8..64).filter(|sq| (sq % 8 + sq / 8) % 2 == 0) {
+        let (x, y) = xy(sq, false);
+        let _ = write!(o, "M{x} {y}h{SQ}v{SQ}h-{SQ}z");
+    }
+    o.push_str(r#""/>"#);
     if let Some((f, t)) = s.last {
         // A move marked wrong is tinted red instead of the usual highlight.
         let cls = if s.verdict.is_some_and(|(_, ok)| !ok) {

@@ -938,3 +938,7 @@ svg.ui .f { fill: currentColor; }
 
 /* Review board: horizontal swipes step through the game, vertical ones scroll. */
 section.review .board-wrap .board { touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+
+/* Board thumbnails have a fixed size: off-screen ones skip style, layout and paint (a page of
+   courses and openings has dozens, each a full SVG board). */
+.op-thumb { content-visibility: auto; }

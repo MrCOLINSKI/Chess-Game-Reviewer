@@ -50,10 +50,33 @@ pub fn save_scroll() {
     if saved_scroll() == Some(y) || (y == 0.0 && saved_scroll().is_none()) {
         return;
     }
-    let Ok(h) = w.history() else { return };
+    history_put("y", &y.into());
+}
+
+/// Sets one field of the current history entry's state, keeping the others.
+fn history_put(key: &str, val: &wasm_bindgen::JsValue) {
+    let Ok(h) = window().history() else { return };
     let o = js_sys::Object::new();
-    let _ = js_sys::Reflect::set(&o, &"y".into(), &y.into());
+    if let Ok(st) = h.state() {
+        if st.is_object() {
+            js_sys::Object::assign(&o, &st.into());
+        }
+    }
+    let _ = js_sys::Reflect::set(&o, &key.into(), val);
     let _ = h.replace_state(&o, "");
+}
+
+/// Page state kept in the current history entry (a list's filters and length), so Back
+/// returns to the page as it was left; a fresh visit starts clean.
+pub fn history_get(key: &str) -> Option<String> {
+    let st = window().history().ok()?.state().ok()?;
+    js_sys::Reflect::get(&st, &key.into()).ok()?.as_string()
+}
+
+pub fn history_set(key: &str, val: &str) {
+    if history_get(key).as_deref() != Some(val) {
+        history_put(key, &val.into());
+    }
 }
 
 /// The scroll position saved in the current history entry (set when coming Back).
@@ -62,10 +85,15 @@ pub fn saved_scroll() -> Option<f64> {
     js_sys::Reflect::get(&st, &"y".into()).ok()?.as_f64()
 }
 
-/// Scrolls once the new page has rendered; retries briefly while it is still too short.
+/// Scrolls once the new page has rendered; retries for up to 2 s while it is still too short
+/// (a list still loading), and stops as soon as the reader scrolls somewhere else.
 pub fn restore_scroll(y: f64) {
-    fn attempt(y: f64, left: u32) {
+    fn attempt(y: f64, set: f64, left: u32) {
         let w = window();
+        // Moved since the last try: the reader took over.
+        if (w.scroll_y().unwrap_or(0.0) - set).abs() > 2.0 {
+            return;
+        }
         let max = w
             .document()
             .and_then(|d| d.document_element())
@@ -75,16 +103,18 @@ pub fn restore_scroll(y: f64) {
                 .ok()
                 .and_then(|v| v.as_f64())
                 .unwrap_or(0.0);
-        w.scroll_to_with_x_and_y(0.0, y.min(max.max(0.0)));
+        let to = y.min(max.max(0.0));
+        w.scroll_to_with_x_and_y(0.0, to);
+        let now = w.scroll_y().unwrap_or(to);
         if y > max + 1.0 && left > 0 {
             leptos::prelude::set_timeout(
-                move || attempt(y, left - 1),
+                move || attempt(y, now, left - 1),
                 std::time::Duration::from_millis(50),
             );
         }
     }
     window().scroll_to_with_x_and_y(0.0, 0.0);
-    leptos::prelude::request_animation_frame(move || attempt(y, 10));
+    leptos::prelude::request_animation_frame(move || attempt(y, 0.0, 40));
 }
 
 /// Change the hash without adding a history entry (for correcting the URL).
