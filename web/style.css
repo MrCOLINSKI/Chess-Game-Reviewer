@@ -235,6 +235,8 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
   .acct-side + .acct-side { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 16px; }
 }
 .page { flex: 1; width: 100%; max-width: 1240px; margin: 0 auto; padding: 18px max(24px, env(safe-area-inset-right, 0px)) 24px max(24px, env(safe-area-inset-left, 0px)); }
+.moved { background: var(--accent-soft, var(--surface-2)); color: var(--text); border-bottom: 1px solid var(--line); padding: 10px 16px; font-size: 14px; line-height: 1.45; text-align: center; text-wrap: balance; }
+.moved a { color: var(--accent); font-weight: 600; white-space: nowrap; text-decoration: underline; text-underline-offset: 2px; }
 .footer { text-align: center; color: var(--muted); font-size: 12px; line-height: 1.6; padding: 14px 16px 16px; border-top: 1px solid var(--line); text-wrap: balance; }
 .footer details { display: inline; }
 .footer summary { display: inline; cursor: pointer; list-style: none; margin-left: 10px; text-decoration: underline; text-underline-offset: 2px; }
