@@ -381,6 +381,30 @@ pub fn label(started: bool) -> String {
 /// Hard cap per position so one sharp position can't stall the review.
 pub const MOVETIME_MS: u32 = 15000;
 
+/// One position on its own (not part of a game), e.g. after a move tried again.
+pub async fn analyze_position(
+    pos: &shakmaty::Chess,
+    depth: u32,
+    movetime_ms: u32,
+) -> Result<PosEval, String> {
+    if let Some(t) = terminal_eval(pos) {
+        return Ok(t);
+    }
+    let fen = shakmaty::fen::Fen::from_position(pos, shakmaty::EnPassantMode::Legal).to_string();
+    let out = sf_analyze(&fen, depth, movetime_ms, 1, false, 0).await?;
+    let r = collect(&out);
+    let first = r
+        .lines
+        .first()
+        .ok_or_else(|| "Engine returned no evaluation".to_string())?;
+    let turn = pos.turn();
+    Ok(PosEval {
+        score: Score::from_uci(first.score, turn),
+        best: r.bestmove.or_else(|| first.pv.first().cloned()),
+        second: None,
+    })
+}
+
 pub async fn analyze(
     game: &Game,
     ply: usize,

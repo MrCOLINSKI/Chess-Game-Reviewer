@@ -20,6 +20,9 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let depth = ctx().depth;
     let restart = RwSignal::new(0u32);
     let show_arrow = RwSignal::new(true);
+    // "Retry your mistakes" open over the review.
+    let retrying = RwSignal::new(false);
+    let user_color = data.user_color;
 
     // Navigation shared by buttons, keyboard and clicks.
     // Sound for the move now on the board (not on first render).
@@ -310,6 +313,23 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         rows
     };
 
+    // Once the review is final: the player's own mistakes (both sides' when it's not their game).
+    let retry_button = move |r: &Review, done: bool| {
+        let n = review_core::retry::mistakes(r, user_color).len();
+        (done && n > 0).then(|| {
+            let label = if user_color.is_some() {
+                "Retry your mistakes"
+            } else {
+                "Retry the mistakes"
+            };
+            view! {
+                <button class="btn primary retry-open" on:click=move |_| {
+                    retrying.set(true);
+                    crate::util::window().scroll_to_with_x_and_y(0.0, 0.0);
+                }><Ico name="restart"/>{format!("{label} ({n})")}</button>
+            }
+        })
+    };
     let summary = {
         let (white, black) = (data.white.clone(), data.black.clone());
         move || {
@@ -352,6 +372,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     {side("black-side", "black", &black, r.black.accuracy)}
                 </div>
                 <div class="counts">{rows}</div>
+                {retry_button(&r, done && refined.get() == progress.get().1)}
             }
         }
     };
@@ -375,12 +396,26 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         }
     };
 
+    let game_retry = game.clone();
     let title = format!("{} vs {}", data.white.name, data.black.name);
     let ReviewData { subtitle, link, .. } = data;
     let result = data.game.result().to_string();
 
     view! {
-        <section class="review">
+        <Show when=move || retrying.get()>
+            {
+                let game = game_retry.clone();
+                move || {
+                    let r = rev.get_untracked();
+                    let plies = review_core::retry::mistakes(&r, user_color);
+                    view! {
+                        <RetryMistakes game=game.clone() evals=evals.get_untracked() review=r plies=plies
+                            on_close=move |_| retrying.set(false)/>
+                    }
+                }
+            }
+        </Show>
+        <section class="review" class:hidden=move || retrying.get()>
             <div class="review-head">
                 <button class="btn ghost" on:click=move |_| go(back.clone())><Ico name="back"/>"Back"</button>
                 <div class="rh-title">

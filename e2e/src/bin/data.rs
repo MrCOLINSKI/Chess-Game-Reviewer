@@ -392,6 +392,64 @@ async fn main() -> anyhow::Result<()> {
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }
 
+    // Retry your mistakes: after a review, the positions where a move lost a lot come back;
+    // the engine's move counts, the game move doesn't, and the results add up.
+    {
+        let p = run.tab(390, 860).await?;
+        p.goto(&base).await?;
+        p.click(".link-btn", "Or paste a PGN instead").await?;
+        p.wait(".pgn-box textarea").await?;
+        // Typed keys can't include newlines: set it the way pasting does.
+        p.eval("(() => { const t = document.querySelector('.pgn-box textarea'); \
+                t.value = '[White \"Alice\"]\\n[Black \"Bob\"]\\n[Result \"0-1\"]\\n\\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3# 0-1'; \
+                t.dispatchEvent(new Event('input', { bubbles: true })); })()")
+            .await?;
+        p.click(".pgn-box button", "Review PGN").await?;
+        let shown = p
+            .wait_for(".retry-open", "Retry the mistakes (2)", 150)
+            .await;
+        run.check(
+            shown,
+            format!(
+                "retry offered once the review is final ({})",
+                p.text(".retry-open").await
+            ),
+        );
+        if shown {
+            p.click(".retry-open", "").await?;
+            p.wait_text(".retry .pz-bubble", "You played 4. Nxe5, a mistake.")
+                .await?;
+            // The engine's move: 4. Nxd4.
+            p.play(".retry .pz-main", "f3d4", false).await?;
+            run.check(
+                p.wait_for(".retry .pz-bubble", "Best move", 10).await,
+                "the engine's move is right",
+            );
+            p.click(".retry .pz-next", "Next mistake").await?;
+            p.wait_text(".retry .pz-bubble", "You played 5. Nxf7")
+                .await?;
+            // The game move again.
+            p.play(".retry .pz-main", "e5f7", false).await?;
+            run.check(
+                p.wait_for(".retry .pz-bubble", "the game move", 10).await,
+                "the game move doesn't count",
+            );
+            p.click(".retry .pz-tool", "Show best move").await?;
+            p.click(".retry .pz-next", "See results").await?;
+            run.check(
+                p.wait_for(".retry-score", "1 of 2", 5).await,
+                format!("results add up ({})", p.text(".retry-done").await),
+            );
+            p.click(".retry-done .btn", "Back to review").await?;
+            run.check(
+                p.wait_for(".review .board svg", "", 5).await && !p.exists(".retry", "").await,
+                "back to the review",
+            );
+        }
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
     // Openings: a family's lines grouped by variation; each opening listed once.
     {
         let p = run.tab(1280, 900).await?;

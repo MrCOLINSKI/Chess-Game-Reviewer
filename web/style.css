@@ -987,3 +987,13 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 .acc-name .dot { flex: none; margin-right: 6px; }
 .acc-name .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .acc-name .rt { flex: none; margin-left: 4px; }
+
+/* retry your mistakes */
+.review.hidden { display: none; }
+.retry-open { margin-top: 12px; width: 100%; justify-content: center; }
+.retry-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.retry-head { justify-content: space-between; }
+.retry-head h2 { margin: 0; order: 3; flex-basis: 100%; font-size: 22px; }
+.retry-done { max-width: 420px; margin: 32px auto; text-align: center; padding: 24px; }
+.retry-score { font-family: var(--font-display); font-size: 40px; font-weight: 700; margin: 0 0 4px; }
+.retry-done .row { display: flex; gap: 10px; justify-content: center; margin-top: 16px; }

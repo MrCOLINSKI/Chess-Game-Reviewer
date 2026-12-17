@@ -1,6 +1,7 @@
 mod analysis;
 mod cells;
 mod load;
+mod retry;
 mod screen;
 use crate::app::{ctx, go, ErrorBox, Route, Site, DEPTHS};
 use crate::services::api;
@@ -17,6 +18,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use load::load_game;
 pub use load::{Player, ReviewData};
+use retry::RetryMistakes;
 use review_core::book::Book;
 use review_core::chesscom::{clean_username, month_url, Month};
 use review_core::pgn::{self, Game};

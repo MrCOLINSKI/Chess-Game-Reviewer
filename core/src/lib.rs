@@ -5,6 +5,7 @@ pub mod chesscom;
 pub mod course;
 pub mod lichess;
 pub mod linked;
+pub mod retry;
 pub mod review;
 
 pub mod pgn;
