@@ -1,5 +1,6 @@
-# Builds on every push to main and uploads web/dist to the existing
-# Cloudflare Pages project (created by direct upload, so it can't build from Git itself).
+# Builds on every push to main and uploads web/dist to the Cloudflare Pages projects
+# (direct upload: the projects don't build from Git themselves). hindsight-chess is the
+# main address; hindsight (hindsight-5ru.pages.dev) is the old one, kept for old links.
 name: Deploy to Cloudflare Pages
 on:
   push:
@@ -32,15 +33,23 @@ jobs:
           msg="$(git log -1 --format=%s) (${GITHUB_SHA::7})"
           out="$RUNNER_TEMP/site"
           rm -rf "$out" && cp -r web/dist "$out" && cd "$RUNNER_TEMP"
-          for attempt in 1 2 3; do
-            npx --yes wrangler@4.173.1 pages deploy "$out" --project-name=hindsight \
-              --branch=main --commit-message="$msg" --commit-dirty=false
-            for i in $(seq 1 9); do
-              got=$(curl -s "https://hindsight-5ru.pages.dev/?v=$GITHUB_SHA-$attempt-$i" | grep -o 'web-[a-f0-9]*_bg.wasm' | head -1)
-              [ "$got" = "$want" ] && echo "live: $got" && exit 0
-              sleep 10
+          wr() { npx --yes wrangler@4.173.1 "$@"; }
+          # Creates the main project the first time (fails harmlessly once it exists).
+          wr pages project create hindsight-chess --production-branch=main >/dev/null 2>&1 || true
+          deploy() { # project host
+            for attempt in 1 2 3; do
+              wr pages deploy "$out" --project-name="$1" \
+                --branch=main --commit-message="$msg" --commit-dirty=false
+              for i in $(seq 1 9); do
+                got=$(curl -s "https://$2/?v=$GITHUB_SHA-$attempt-$i" | grep -o 'web-[a-f0-9]*_bg.wasm' | head -1)
+                [ "$got" = "$want" ] && echo "live on https://$2: $got" && return 0
+                sleep 10
+              done
+              echo "::warning::$1 attempt $attempt: https://$2 serves $got, expected $want"
             done
-            echo "::warning::attempt $attempt: live site serves $got, expected $want"
-          done
-          echo "::error::live site never served this build"
-          exit 1
+            echo "::error::https://$2 never served this build"
+            return 1
+          }
+          # The main address, then the old one (kept up to date so old links still work).
+          deploy hindsight-chess hindsight-chess.pages.dev
+          deploy hindsight hindsight-5ru.pages.dev

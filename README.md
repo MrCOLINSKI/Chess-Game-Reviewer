@@ -3,7 +3,7 @@
 Free chess game review for chess.com and Lichess, with Stockfish 19 running in your browser.
 Written in Rust and compiled to WebAssembly.
 
-**Live:** https://hindsight-5ru.pages.dev
+**Live:** https://hindsight-chess.pages.dev
 
 ## Features
 

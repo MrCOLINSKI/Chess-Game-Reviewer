@@ -40,7 +40,7 @@ npx wrangler pages dev web/dist --kv PROFILES --port 8790 &
 cargo run -p e2e --bin profile -- http://localhost:8790/
 ```
 
-The same commands work against the live site (`https://hindsight-5ru.pages.dev/`).
+The same commands work against the live site (`https://hindsight-chess.pages.dev/`).
 
 ## Data tools
 
@@ -53,7 +53,7 @@ The same commands work against the live site (`https://hindsight-5ru.pages.dev/`
 
 ## Deploy
 
-Live at https://hindsight-5ru.pages.dev (Cloudflare Pages).
+Live at https://hindsight-chess.pages.dev (Cloudflare Pages).
 
 Every push to `main` runs `.github/workflows/deploy.yml`: `build.sh` installs Rust and Trunk,
 builds into `web/dist`, and `wrangler pages deploy` uploads it to the `hindsight` Pages project.
