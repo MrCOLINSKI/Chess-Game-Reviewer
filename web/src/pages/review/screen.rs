@@ -94,6 +94,37 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             game.header("ECOUrl")
                 .and_then(review_core::book::name_from_eco_url)
         });
+    // Where the game left the book: the move, who played it, and the book's moves there.
+    // (Not when it came back into the book by transposition.)
+    let left_book = {
+        let sans: Vec<&str> = game.moves.iter().map(|m| m.san.as_str()).collect();
+        let standard = game.positions.first() == Some(&shakmaty::Chess::default());
+        standard
+            .then(|| review_core::teach::left_book(&sans))
+            .flatten()
+            .filter(|d| {
+                game.positions
+                    .get(d.ply + 1)
+                    .is_some_and(|p| !Book::get().contains(p))
+            })
+            .map(|d| {
+                let white = d.ply % 2 == 0;
+                let who = match data.user_color {
+                    Some(c) if (c == shakmaty::Color::White) == white => "you",
+                    Some(_) => "your opponent",
+                    None if white => "White",
+                    None => "Black",
+                };
+                let no = review_core::pgn::move_number(d.ply);
+                let book: Vec<String> = d.book.iter().map(|m| format!("{no}{m}")).collect();
+                let book = match book.as_slice() {
+                    [a] => a.clone(),
+                    [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+                    [] => String::new(),
+                };
+                (d.ply, format!("{no}{}", sans[d.ply]), who, book, d.line)
+            })
+    };
     // The player's own game, once reviewed: logged for the profile's favourite openings.
     if let Some(color) = data.user_color {
         let book_name = openings
@@ -422,6 +453,14 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     <h2>{title}<span class="result-tag">{result}</span></h2>
                     <div class="muted small">{subtitle}</div>
                     {opening_name.map(|o| view! { <div class="opening">{o}</div> })}
+                    {left_book.map(|(p, mv, who, book, line)| view! {
+                        <div class="left-book">
+                            "Left the book with "
+                            <button class="link-btn" title="Show this move" on:click=move |_| ply.set(p + 1)>{mv}</button>
+                            {format!(" ({who}). Book moves: {book}. ")}
+                            <a href=Route::Opening(line, false).to_hash()>{format!("Learn the {}", line_name(line))}</a>
+                        </div>
+                    })}
                 </div>
                 <div class="rh-tools">
                     <label class="muted small" for="depth">"Depth"</label>
@@ -504,4 +543,22 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             </div>
         </section>
     }
+}
+
+/// A book line's short name for a link: the variation, or the opening when it has none.
+fn line_name(i: usize) -> String {
+    review_core::book::lines()
+        .get(i)
+        .map(|l| {
+            l.name
+                .rsplit(':')
+                .next()
+                .unwrap_or(l.name)
+                .split(',')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        })
+        .unwrap_or_else(|| "line".into())
 }

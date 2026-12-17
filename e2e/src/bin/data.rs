@@ -456,17 +456,35 @@ async fn main() -> anyhow::Result<()> {
         p.service_worker(true).await?;
         p.goto(&base).await?;
         p.wait(".hero h1").await?;
+        // (Under this harness the first registration now and then never installs; a real
+        // browser registers again on the next visit, so one reload stands in for that.)
         let mut controlled = false;
-        for _ in 0..30 {
-            controlled = p
-                .eval("!!navigator.serviceWorker.controller")
-                .await?
-                .as_bool()
-                .unwrap_or(false);
+        for attempt in 0..2 {
+            if attempt > 0 {
+                p.eval("setTimeout(() => location.reload(), 50)").await?;
+                p.sleep(1500).await;
+                p.wait(".hero h1, .op-grid").await.ok();
+            }
+            for _ in 0..24 {
+                controlled = p
+                    .eval("!!navigator.serviceWorker.controller")
+                    .await?
+                    .as_bool()
+                    .unwrap_or(false);
+                if controlled {
+                    break;
+                }
+                p.sleep(500).await;
+            }
             if controlled {
                 break;
             }
+            p.eval("navigator.serviceWorker.getRegistration().then(r => window.__sw = r ? [!!r.installing, !!r.waiting, !!r.active].join() : 'none', e => window.__sw = 'err ' + e)").await.ok();
             p.sleep(500).await;
+            eprintln!(
+                "sw state (attempt {attempt}): {:?}",
+                p.eval("window.__sw").await
+            );
         }
         run.check(controlled, "the service worker takes over the page");
         p.hash("#/openings").await?;
@@ -512,6 +530,24 @@ async fn main() -> anyhow::Result<()> {
         run.check(
             p.wait_for(".review", "Game vs Stockfish", 5).await,
             "with the game's details",
+        );
+    }
+
+    // Review: where the game left the book, and a link to learn the line.
+    {
+        let p = run.tab(1280, 860).await?;
+        p.goto(&base).await?;
+        p.wait(".hero h1").await?;
+        p.eval("sessionStorage.setItem('pgn', '[White \"You\"]\\n[Black \"Bot\"]\\n[Result \"*\"]\\n\\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. Kf1 Nf6 5. d3 *')").await?;
+        p.hash("#/pgn").await?;
+        run.check(
+            p.wait_for(".left-book", "Left the book with 4.Kf1 (you)", 20)
+                .await
+                && p.exists(".left-book a", "Learn the").await,
+            format!(
+                "review says where the game left the book ({})",
+                p.text(".left-book").await
+            ),
         );
     }
 

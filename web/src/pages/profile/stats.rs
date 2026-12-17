@@ -104,6 +104,11 @@ pub(super) fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// The openings page for a family name.
+fn family_hash(name: &str) -> String {
+    crate::app::Route::OpeningFamily(name.to_string()).to_hash()
+}
+
 /// The opening played most with one colour, its record, and the next few.
 fn side_card(log: &[review_core::played::Played], white: bool) -> impl IntoView {
     let mine: Vec<_> = log.iter().filter(|p| p.white == white).cloned().collect();
@@ -141,7 +146,7 @@ fn side_card(log: &[review_core::played::Played], white: bool) -> impl IntoView 
         .map(|f| {
             view! {
                 <li>
-                    <span class="acct-fav-name">{f.name.clone()}</span>
+                    <a class="acct-fav-name" href=family_hash(&f.name)>{f.name.clone()}</a>
                     <span class="acct-fav-bar"><span style=format!("width:{}%", f.games * 100 / max)></span></span>
                     <span class="muted small">{f.games}</span>
                 </li>
@@ -152,7 +157,7 @@ fn side_card(log: &[review_core::played::Played], white: bool) -> impl IntoView 
     view! {
         <div class="acct-side">
             {head}
-            <p class="acct-fav-top">{top.name.clone()}</p>
+            <p class="acct-fav-top"><a href=family_hash(&top.name)>{top.name.clone()}</a></p>
             {variation.map(|v| view! { <p class="muted acct-fav-var">{v}</p> })}
             <p class="acct-fav-meta">
                 {format!("{} \u{b7} {share}% of your {side} games", plural(top.games, "game", "games"))}
@@ -164,6 +169,7 @@ fn side_card(log: &[review_core::played::Played], white: bool) -> impl IntoView 
                 <span class="l" style=format!("width:{}%", pct(top.losses))></span>
             </div>
             <p class="muted small">{format!("{} won \u{b7} {} drawn \u{b7} {} lost", top.wins, top.draws, top.losses)}</p>
+            <a class="acct-study" href=family_hash(&top.name)>"Study its lines"</a>
             {has_others.then(|| view! {
                 <p class="acct-fav-label acct-also">"Also played"</p>
                 <ul class="acct-fav-list">{others}</ul>

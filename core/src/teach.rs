@@ -222,6 +222,31 @@ pub fn alternatives<S: AsRef<str>>(prefix: &[S]) -> Vec<(&'static str, usize, us
     out
 }
 
+/// Where a game left the opening book.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deviation {
+    /// The ply of the first move that isn't a book move (0 = White's first).
+    pub ply: usize,
+    /// Book moves there (SAN, up to three, those with the most theory first) and the main
+    /// line of the first.
+    pub book: Vec<&'static str>,
+    pub line: usize,
+}
+
+/// The first move of `sans` played where the book had a move but not that one. `None`
+/// when the game follows the book until its theory runs out (or it transposes).
+pub fn left_book<S: AsRef<str>>(sans: &[S]) -> Option<Deviation> {
+    for ply in 0..sans.len() {
+        let alts = alternatives(&sans[..ply]);
+        let &(_, line, _) = alts.first()?;
+        if !alts.iter().any(|(m, _, _)| *m == sans[ply].as_ref()) {
+            let book = alts.iter().take(3).map(|a| a.0).collect();
+            return Some(Deviation { ply, book, line });
+        }
+    }
+    None
+}
+
 /// The named line that best describes where `prefix` has got to (the longest named
 /// line that `prefix` starts with).
 pub fn named_so_far<S: AsRef<str>>(prefix: &[S]) -> Option<&'static Line> {
@@ -297,6 +322,30 @@ mod tests {
                 .unwrap()
                 .name,
             "Italian Game"
+        );
+    }
+}
+
+#[cfg(test)]
+mod left_book_tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_first_move_off_book() {
+        // 1. e4 e5 2. Nf3 then 2... Ke7, which no book line plays.
+        let d = left_book(&["e4", "e5", "Nf3", "Ke7", "Bc4"]).unwrap();
+        assert_eq!(d.ply, 3);
+        assert!(alternatives(&["e4", "e5", "Nf3"])
+            .iter()
+            .any(|a| a.0 == d.book[0]));
+        assert_eq!(left_book(&["e4", "e5"]), None);
+        // A first move the book doesn't know at all.
+        assert_eq!(
+            left_book(&["h4"]).map(|d| d.ply),
+            alternatives::<&str>(&[])
+                .iter()
+                .all(|a| a.0 != "h4")
+                .then_some(0)
         );
     }
 }

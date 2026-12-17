@@ -1026,3 +1026,9 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 .pl-actions { display: flex; gap: 8px; }
 .pl-actions .btn { flex: 1; }
 @media (max-width: 760px) { .pl-moves { max-height: 160px; } }
+.left-book { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.left-book .link-btn { font-size: inherit; padding: 0; font-weight: 600; }
+.left-book a { color: var(--accent, inherit); font-weight: 600; }
+.acct-fav-top a, a.acct-fav-name { color: inherit; text-decoration: none; }
+.acct-fav-top a:hover, a.acct-fav-name:hover { text-decoration: underline; }
+.acct-study { display: inline-block; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--accent); }
