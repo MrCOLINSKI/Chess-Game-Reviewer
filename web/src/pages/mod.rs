@@ -3,6 +3,7 @@ pub mod games;
 pub mod home;
 pub mod learn;
 pub mod openings;
+pub mod play;
 pub mod profile;
 pub mod puzzles;
 pub mod review;

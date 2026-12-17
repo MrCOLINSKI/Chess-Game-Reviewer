@@ -57,6 +57,8 @@ pub enum Route {
         id: String,
     },
     Pgn,
+    /// A game against Stockfish.
+    Play,
     Puzzles,
     /// Today's puzzle, the same for everyone.
     DailyPuzzle,
@@ -130,6 +132,7 @@ impl Route {
                 _ => Route::Home,
             },
             ["pgn"] => Route::Pgn,
+            ["play"] => Route::Play,
             ["puzzles"] => Route::Puzzles,
             ["puzzles", "daily"] => Route::DailyPuzzle,
             ["openings"] => Route::Openings,
@@ -197,6 +200,7 @@ impl Route {
                 enc(id)
             ),
             Route::Pgn => "#/pgn".into(),
+            Route::Play => "#/play".into(),
             Route::Puzzles => "#/puzzles".into(),
             Route::DailyPuzzle => "#/puzzles/daily".into(),
             Route::Openings => "#/openings".into(),
@@ -252,6 +256,7 @@ fn page_title(r: &Route) -> String {
         Route::Home => return "Hindsight \u{b7} Chess game review".into(),
         Route::Games { user, .. } => format!("{user}'s games"),
         Route::Review { .. } | Route::Pgn => "Game review".into(),
+        Route::Play => "Play Stockfish".into(),
         Route::Puzzles => "Puzzles".into(),
         Route::DailyPuzzle => "Daily puzzle".into(),
         Route::OpeningFamily(f) => f.clone(),
@@ -413,6 +418,7 @@ pub fn App() -> impl IntoView {
         } => view! { <crate::pages::review::SiteReview site=site user=user year=year month=month id=id/> }
             .into_any(),
         Route::Pgn => view! { <crate::pages::review::PgnReview/> }.into_any(),
+        Route::Play => view! { <crate::pages::play::Play/> }.into_any(),
         Route::Puzzles => view! { <crate::pages::puzzles::Puzzles/> }.into_any(),
         Route::DailyPuzzle => view! { <crate::pages::puzzles::Puzzles daily=true/> }.into_any(),
         // The openings pages need the opening book, which is fetched on first use.

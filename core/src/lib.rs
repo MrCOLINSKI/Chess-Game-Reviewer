@@ -9,6 +9,7 @@ pub mod retry;
 pub mod review;
 
 pub mod pgn;
+pub mod play;
 pub mod played;
 pub mod puzzle;
 

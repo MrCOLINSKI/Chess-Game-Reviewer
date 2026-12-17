@@ -450,6 +450,40 @@ async fn main() -> anyhow::Result<()> {
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }
 
+    // Playing Stockfish: moves and replies, a reload carries on, take back, resign, and the
+    // game goes straight to a review with the player's side known.
+    {
+        let p = run.tab(1280, 860).await?;
+        p.goto(&format!("{base}#/play")).await?;
+        p.wait(".pl-start").await?;
+        p.eval("(() => { const s = document.querySelector('.pl-setup select'); s.value = '400'; s.dispatchEvent(new Event('change', { bubbles: true })); })()").await?;
+        p.click(".pl-start", "Start game").await?;
+        p.wait(".play .board-hit").await?;
+        p.play(".play .pz-main", "e2e4", false).await?;
+        run.check(wait_moves(&p, 2).await, "Stockfish replies to a move");
+        p.reload().await?;
+        p.wait(".play .board-hit").await?;
+        run.check(played(&p).await == 2, "a reload carries on with the game");
+        p.click(".pz-tool", "Take back").await?;
+        run.check(
+            played(&p).await == 0,
+            "take back removes the move and the reply",
+        );
+        p.play(".play .pz-main", "d2d4", false).await?;
+        wait_moves(&p, 2).await;
+        p.click(".pl-resign", "").await?;
+        p.wait_text(".pl-status", "You resigned").await?;
+        p.click(".pl-review", "Review this game").await?;
+        run.check(
+            p.wait_for(".review", "You", 20).await,
+            "the game opens in the review",
+        );
+        run.check(
+            p.wait_for(".review", "Game vs Stockfish", 5).await,
+            "with the game's details",
+        );
+    }
+
     // Daily puzzle: the same one after a reload, unrated, recorded once done. Themes: only
     // puzzles with the chosen theme come up.
     {
@@ -586,4 +620,24 @@ async fn main() -> anyhow::Result<()> {
 
     run.finish().await;
     Ok(())
+}
+
+/// Moves on the board in the game against Stockfish.
+async fn played(p: &e2e::Tab) -> u64 {
+    p.eval("+document.querySelector('.pz-main')?.dataset.moves || 0")
+        .await
+        .ok()
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+}
+
+/// Waits up to 30 s for at least `n` moves in the game against Stockfish.
+async fn wait_moves(p: &e2e::Tab, n: u64) -> bool {
+    for _ in 0..60 {
+        if played(p).await >= n {
+            return true;
+        }
+        p.sleep(500).await;
+    }
+    false
 }

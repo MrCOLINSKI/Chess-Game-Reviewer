@@ -1,0 +1,463 @@
+//! A full game against Stockfish at a chosen strength, then a review of it in one click.
+//! The game in progress is kept in local storage, so a reload carries on where it was.
+use crate::app::{go, Route};
+use crate::services::engine::{level_label, DEFAULT_LEVEL, FULL, LEVELS};
+use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::ui::icons::Ico;
+use crate::ui::sound;
+use crate::util;
+use leptos::prelude::*;
+use review_core::pgn::move_squares;
+use review_core::play::{ending, to_pgn, Ending};
+use review_core::puzzle::move_between;
+use review_core::review::uci_to_move;
+use shakmaty::{san::San, uci::UciMove, Chess, Color, Move, Position};
+use std::time::Duration;
+
+/// Saved game: "w|b;elo;uci uci …;result" (result empty while it's on).
+const SAVE: &str = "play_game";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Pick {
+    White,
+    Black,
+    Random,
+}
+
+#[derive(Clone, PartialEq)]
+enum Over {
+    Ended(Ending),
+    Resigned,
+}
+
+impl Over {
+    fn result(&self, side: Color) -> &'static str {
+        match self {
+            Over::Ended(e) => e.result,
+            Over::Resigned if side == Color::White => "0-1",
+            Over::Resigned => "1-0",
+        }
+    }
+    /// The line shown when the game ends.
+    fn text(&self, side: Color) -> String {
+        match self {
+            Over::Resigned => "You resigned.".into(),
+            Over::Ended(e) if e.result == "1/2-1/2" => format!("Draw by {}.", e.reason),
+            Over::Ended(e) => {
+                let won = (e.result == "1-0") == (side == Color::White);
+                if won {
+                    "Checkmate. You win!".into()
+                } else {
+                    "Checkmate. Stockfish wins.".into()
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn Play() -> impl IntoView {
+    let elo = RwSignal::new(
+        util::store_get("play_elo")
+            .and_then(|v| v.parse().ok())
+            .filter(|e| LEVELS.contains(e))
+            .unwrap_or(DEFAULT_LEVEL),
+    );
+    let pick = RwSignal::new(match util::store_get("play_side").as_deref() {
+        Some("b") => Pick::Black,
+        Some("r") => Pick::Random,
+        _ => Pick::White,
+    });
+    // The game: positions (start first), moves, SAN, the player's side.
+    let positions = RwSignal::new(vec![Chess::default()]);
+    let moves = RwSignal::new(Vec::<Move>::new());
+    let sans = RwSignal::new(Vec::<String>::new());
+    let side = RwSignal::new(Color::White);
+    let playing = RwSignal::new(false);
+    let over = RwSignal::new(None::<Over>);
+    let thinking = RwSignal::new(false);
+    let error = RwSignal::new(None::<String>);
+    let selected = RwSignal::new(None::<u8>);
+    let lifted = RwSignal::new(None::<u8>);
+    // Bumped to drop an engine reply that's no longer wanted (takeback, new game).
+    let token = RwSignal::new(0u32);
+    let drawn = StoredValue::new(usize::MAX);
+
+    let save = move || {
+        let s = if side.get_untracked() == Color::White {
+            "w"
+        } else {
+            "b"
+        };
+        let ucis: Vec<String> = moves.with_untracked(|ms| {
+            ms.iter()
+                .map(|m| m.to_uci(shakmaty::CastlingMode::Standard).to_string())
+                .collect()
+        });
+        let res = over.with_untracked(|o| {
+            o.as_ref()
+                .map(|o| o.result(side.get_untracked()))
+                .unwrap_or("")
+        });
+        let resigned = matches!(over.get_untracked(), Some(Over::Resigned));
+        util::store_set(
+            SAVE,
+            &format!(
+                "{s};{};{};{res}{}",
+                elo.get_untracked(),
+                ucis.join(" "),
+                if resigned { ";r" } else { "" }
+            ),
+        );
+    };
+
+    let push = move |m: Move| {
+        let Some(pos) = positions.with_untracked(|p| p.last().cloned()) else {
+            return;
+        };
+        let san = San::from_move(&pos, m).to_string();
+        sound::play_move(&pos, &m);
+        let Ok(next) = pos.play(m) else { return };
+        positions.update(|v| v.push(next));
+        moves.update(|v| v.push(m));
+        sans.update(|v| v.push(san));
+        if let Some(e) = positions.with_untracked(|p| ending(p)) {
+            let won = (e.result == "1-0") == (side.get_untracked() == Color::White);
+            over.set(Some(Over::Ended(e)));
+            if e.result != "1/2-1/2" && won {
+                set_timeout(|| sound::play("solved"), Duration::from_millis(180));
+            }
+        }
+        save();
+    };
+
+    let engine_turn = move || {
+        if over.get_untracked().is_some() {
+            return;
+        }
+        let t = token.get_untracked();
+        let Some(pos) = positions.with_untracked(|p| p.last().cloned()) else {
+            return;
+        };
+        let fen =
+            shakmaty::fen::Fen::from_position(&pos, shakmaty::EnPassantMode::Legal).to_string();
+        let strength = elo.get_untracked();
+        thinking.set(true);
+        error.set(None);
+        leptos::task::spawn_local(async move {
+            let res = crate::services::engine::play(&fen, strength).await;
+            if token.try_get_untracked() != Some(t) {
+                return;
+            }
+            thinking.set(false);
+            match res.ok().and_then(|u| uci_to_move(&pos, &u)) {
+                Some(m) => push(m),
+                None => error.set(Some("Stockfish couldn\u{2019}t move. Try again.".into())),
+            }
+        });
+    };
+
+    let to_move = move || positions.with(|p| p.last().map(Position::turn)) == Some(side.get());
+    let your_turn = move || playing.get() && over.get().is_none() && to_move() && !thinking.get();
+
+    let start = move |_| {
+        token.update(|t| *t += 1);
+        let s = match pick.get_untracked() {
+            Pick::White => Color::White,
+            Pick::Black => Color::Black,
+            Pick::Random if js_sys::Math::random() < 0.5 => Color::White,
+            Pick::Random => Color::Black,
+        };
+        util::store_set("play_elo", &elo.get_untracked().to_string());
+        util::store_set(
+            "play_side",
+            match pick.get_untracked() {
+                Pick::White => "w",
+                Pick::Black => "b",
+                Pick::Random => "r",
+            },
+        );
+        side.set(s);
+        positions.set(vec![Chess::default()]);
+        moves.set(Vec::new());
+        sans.set(Vec::new());
+        over.set(None);
+        error.set(None);
+        selected.set(None);
+        thinking.set(false);
+        playing.set(true);
+        save();
+        if s == Color::Black {
+            engine_turn();
+        }
+    };
+
+    // Carry on with a saved game.
+    if let Some(v) = util::store_get(SAVE) {
+        let parts: Vec<&str> = v.split(';').collect();
+        if let [s, e, ucis, res, rest @ ..] = parts.as_slice() {
+            side.set(if *s == "b" {
+                Color::Black
+            } else {
+                Color::White
+            });
+            if let Ok(e) = e.parse() {
+                elo.set(e);
+            }
+            for u in ucis.split_whitespace() {
+                let pos = positions.with_untracked(|p| p.last().cloned());
+                let m =
+                    pos.and_then(|p| u.parse::<UciMove>().ok()?.to_move(&p).ok().map(|m| (p, m)));
+                let Some((p, m)) = m else { break };
+                let san = San::from_move(&p, m).to_string();
+                let Ok(next) = p.play(m) else { break };
+                positions.update(|v| v.push(next));
+                moves.update(|v| v.push(m));
+                sans.update(|v| v.push(san));
+            }
+            if rest.first() == Some(&"r") {
+                over.set(Some(Over::Resigned));
+            } else if !res.is_empty() {
+                over.set(positions.with_untracked(|p| ending(p)).map(Over::Ended));
+            }
+            playing.set(true);
+            if over.get_untracked().is_none() && !to_move() {
+                engine_turn();
+            }
+        }
+    }
+
+    // Takes back the player's last move (and the engine's reply to it).
+    let takeback = move |_| {
+        token.update(|t| *t += 1);
+        thinking.set(false);
+        let n = moves.with_untracked(Vec::len);
+        let me_last = positions.with_untracked(|p| p.last().map(Position::turn))
+            != Some(side.get_untracked());
+        let back = if me_last { 1 } else { 2 }.min(n);
+        // Never leave the engine to move at the start as White's opponent.
+        let back = if n - back == 0 && side.get_untracked() == Color::Black {
+            n.saturating_sub(1)
+        } else {
+            back
+        };
+        if back == 0 {
+            return;
+        }
+        positions.update(|v| v.truncate(v.len() - back));
+        moves.update(|v| v.truncate(n - back));
+        sans.update(|v| v.truncate(n - back));
+        over.set(None);
+        error.set(None);
+        selected.set(None);
+        save();
+    };
+
+    let resign = move |_| {
+        token.update(|t| *t += 1);
+        thinking.set(false);
+        over.set(Some(Over::Resigned));
+        save();
+    };
+
+    let review = move |_| {
+        let s = side.get_untracked();
+        let bot = format!("Stockfish ({})", level_label(elo.get_untracked()));
+        let (white, black) = if s == Color::White {
+            ("You".to_string(), bot)
+        } else {
+            (bot, "You".to_string())
+        };
+        let res = over.with_untracked(|o| o.as_ref().map(|o| o.result(s)).unwrap_or("*"));
+        let d = js_sys::Date::new_0();
+        let date = format!(
+            "{}.{:02}.{:02}",
+            d.get_full_year(),
+            d.get_month() + 1,
+            d.get_date()
+        );
+        let mut headers = vec![
+            ("Event", "Game vs Stockfish".to_string()),
+            ("Date", date),
+            ("White", white),
+            ("Black", black),
+            ("Result", res.to_string()),
+        ];
+        let e = elo.get_untracked();
+        if e < FULL {
+            headers.push((
+                if s == Color::White {
+                    "BlackElo"
+                } else {
+                    "WhiteElo"
+                },
+                e.to_string(),
+            ));
+        }
+        let text = sans.with_untracked(|sv| to_pgn(&headers, sv, res));
+        util::session_set("pgn", &text);
+        go(Route::Pgn);
+    };
+
+    let try_move = move |from: u8, to: u8| {
+        let Some(pos) = positions.with_untracked(|p| p.last().cloned()) else {
+            return;
+        };
+        let Some(m) = move_between(&pos, from, to, None) else {
+            return;
+        };
+        selected.set(None);
+        push(m);
+        set_timeout(engine_turn, Duration::from_millis(150));
+    };
+
+    let on_square = move |sq: u8| {
+        if !your_turn() {
+            return;
+        }
+        let Some(pos) = positions.with_untracked(|p| p.last().cloned()) else {
+            return;
+        };
+        let own = |s: u8| {
+            pos.board()
+                .piece_at(shakmaty::Square::new(s as u32))
+                .is_some_and(|p| p.color == side.get_untracked())
+        };
+        match selected.get_untracked() {
+            Some(from) if from == sq => selected.set(None),
+            Some(_) if own(sq) => selected.set(Some(sq)),
+            Some(from) => try_move(from, sq),
+            None if own(sq) => selected.set(Some(sq)),
+            None => {}
+        }
+    };
+
+    let board = move || {
+        positions.with(|ps| {
+            let pos = ps.last().expect("start position");
+            let n = ps.len();
+            let slide = drawn.get_value().wrapping_add(1) == n;
+            drawn.set_value(n);
+            let sel = selected.get();
+            let tg = sel.map(|f| targets(pos, f)).unwrap_or_default();
+            board_svg(&BoardState {
+                pos,
+                flipped: side.get() == Color::Black,
+                last: moves.with(|m| m.last().map(move_squares)),
+                badge: None,
+                arrow: None,
+                slide,
+                selected: sel,
+                targets: &tg,
+                verdict: None,
+                lifted: lifted.get(),
+                hint: None,
+            })
+        })
+    };
+    let piece_at =
+        move |sq: u8| positions.with_untracked(|ps| ps.last().and_then(|p| piece_id_at(p, sq)));
+
+    let status = move || {
+        if let Some(o) = over.get() {
+            return o.text(side.get());
+        }
+        if let Some(e) = error.get() {
+            return e;
+        }
+        if thinking.get() {
+            "Stockfish is thinking\u{2026}".into()
+        } else if positions.with(|p| p.last().is_some_and(|p| p.is_check())) {
+            "Check. Your move.".into()
+        } else {
+            "Your move.".into()
+        }
+    };
+
+    let move_list = move || {
+        sans.with(|s| {
+            s.chunks(2)
+                .enumerate()
+                .map(|(i, pair)| {
+                    view! {
+                        <li><span class="pl-no">{i + 1}"."</span><span>{pair[0].clone()}</span><span>{pair.get(1).cloned().unwrap_or_default()}</span></li>
+                    }
+                })
+                .collect_view()
+        })
+    };
+
+    let setup = move || {
+        view! {
+            <div class="panel pl-setup">
+                <h1>"Play Stockfish"</h1>
+                <p class="muted">"A full game at the strength you pick. When it\u{2019}s over, review it move by move."</p>
+                <label class="pl-field"><span>"Strength"</span>
+                    <select class="select" aria-label="Stockfish strength" on:change=move |ev| {
+                        if let Ok(e) = event_target_value(&ev).parse() { elo.set(e) }
+                    }>
+                        {LEVELS.iter().map(|&e| view! { <option value=e.to_string() selected=move || elo.get() == e>{level_label(e)}</option> }).collect_view()}
+                    </select>
+                </label>
+                <div class="pl-field"><span>"You play"</span>
+                    <div class="site-pick pl-side" role="group" aria-label="Your colour">
+                        {[(Pick::White, "White"), (Pick::Random, "Random"), (Pick::Black, "Black")].into_iter().map(|(p, l)| view! {
+                            <button type="button" class="site-opt" class:active=move || pick.get() == p
+                                aria-pressed=move || (pick.get() == p).to_string() on:click=move |_| pick.set(p)>{l}</button>
+                        }).collect_view()}
+                    </div>
+                </div>
+                <button class="btn primary pl-start" on:click=start>"Start game"</button>
+            </div>
+        }
+    };
+
+    let game_panel = move || {
+        let bot = move || format!("Stockfish \u{b7} {}", level_label(elo.get()));
+        view! {
+            <div class="panel pl-panel">
+                <div class="pl-players">
+                    <span class="pl-bot">{bot}</span>
+                    <span class="muted small">{move || if side.get() == Color::White { "You have White" } else { "You have Black" }}</span>
+                </div>
+                <p class="pl-status" class:over=move || over.get().is_some() data-over=move || over.get().is_some().then_some("1")>{status}</p>
+                <ol class="pl-moves">{move_list}</ol>
+                {move || if over.get().is_some() {
+                    view! {
+                        <div class="pl-actions">
+                            <button class="btn primary pl-review" on:click=review disabled=move || moves.with(Vec::is_empty)>"Review this game"</button>
+                            <button class="btn" on:click=move |_| { util::store_remove(SAVE); playing.set(false) }>"New game"</button>
+                        </div>
+                    }.into_any()
+                } else {
+                    view! {
+                        <div class="pz-toolbar">
+                            <button class="pz-tool" on:click=takeback disabled=move || moves.with(Vec::is_empty) || (moves.with(Vec::len) == 1 && side.get() == Color::Black)>
+                                <span class="pz-tool-ico"><Ico name="restart"/></span>"Take back"</button>
+                            <button class="pz-tool pl-resign" on:click=resign disabled=move || moves.with(Vec::is_empty)>
+                                <span class="pz-tool-ico" inner_html=crate::ui::icons::ui("cross")></span>"Resign"</button>
+                        </div>
+                    }.into_any()
+                }}
+            </div>
+        }
+    };
+
+    view! {
+        <section class="puzzles play">
+            {move || if playing.get() {
+                view! {
+                    <div class="pz-layout">
+                        <div class="pz-main" data-moves=move || moves.with(Vec::len)>
+                            <PlayBoard html=Signal::derive(board) flipped=Signal::derive(move || side.get() == Color::Black)
+                                selected=selected lifted=lifted piece_at=piece_at on_square=on_square side=Signal::derive(move || side.get())/>
+                        </div>
+                        {game_panel}
+                    </div>
+                }.into_any()
+            } else {
+                setup().into_any()
+            }}
+        </section>
+    }
+}

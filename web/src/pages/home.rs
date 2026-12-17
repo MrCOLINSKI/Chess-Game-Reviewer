@@ -98,9 +98,12 @@ pub fn Home() -> impl IntoView {
             <p class="form-hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && !valid() }>
                 "Usernames only contain letters, numbers, _ and -. You can also paste a profile link, or a Lichess game link."
             </p>
-            <button class="link-btn" on:click=move |_| { crate::services::assets::prefetch_book(); show_pgn.update(|v| *v = !*v) }>
-                {move || if show_pgn.get() { "Hide PGN box" } else { "Or paste a PGN instead" }}
-            </button>
+            <div class="home-alt">
+                <button class="link-btn" on:click=move |_| { crate::services::assets::prefetch_book(); show_pgn.update(|v| *v = !*v) }>
+                    {move || if show_pgn.get() { "Hide PGN box" } else { "Or paste a PGN instead" }}
+                </button>
+                <a class="link-btn" href="#/play">"Play Stockfish"</a>
+            </div>
             <Show when=move || show_pgn.get()>
                 <div class="pgn-box">
                     <textarea

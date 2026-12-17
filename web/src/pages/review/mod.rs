@@ -104,13 +104,21 @@ pub fn PgnReview() -> impl IntoView {
             let data = ReviewData {
                 white: player("White", "WhiteElo", "White"),
                 black: player("Black", "BlackElo", "Black"),
-                user_color: None,
+                // A game played here against Stockfish: "You" is the player.
+                user_color: if game.header("White") == Some("You") {
+                    Some(shakmaty::Color::White)
+                } else if game.header("Black") == Some("You") {
+                    Some(shakmaty::Color::Black)
+                } else {
+                    None
+                },
                 subtitle: ["Event", "Date"].iter().filter_map(|k| game.known_header(k)).collect::<Vec<_>>().join(" · "),
                 link: None,
                         game: Arc::new(game),
             };
             // The review grades book moves: wait for the opening book.
-            view! { <crate::services::assets::WithBook><ReviewScreen data=data.clone() back=Route::Home/></crate::services::assets::WithBook> }.into_any()
+            let back = if data.user_color.is_some() { Route::Play } else { Route::Home };
+            view! { <crate::services::assets::WithBook><ReviewScreen data=data.clone() back=back.clone()/></crate::services::assets::WithBook> }.into_any()
         }
         _ => view! {
             <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("wp")></div><p>"No PGN loaded. Paste one on the home page."</p>
