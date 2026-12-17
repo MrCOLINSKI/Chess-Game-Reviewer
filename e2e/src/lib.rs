@@ -140,7 +140,8 @@ impl Tab {
         ))
         .await?;
         // Requests skip the site's service worker, so faked and failed downloads reach the
-        // page (the worker's own fetches aren't intercepted). `service_worker` turns it on.
+        // page. (The worker itself isn't tested here: under this driver it now and then never
+        // starts. Offline use is checked in a real browser, see docs/development.md.)
         page.execute(SetBypassServiceWorkerParams::new(true))
             .await?;
         let tab = Tab {
@@ -445,14 +446,6 @@ impl Tab {
                     .build()
                     .map_err(|e| anyhow!(e))?,
             )
-            .await?;
-        Ok(())
-    }
-
-    /// Lets the site's service worker handle requests (off by default).
-    pub async fn service_worker(&self, on: bool) -> Result<()> {
-        self.page
-            .execute(SetBypassServiceWorkerParams::new(!on))
             .await?;
         Ok(())
     }

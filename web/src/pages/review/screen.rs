@@ -440,7 +440,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     let r = rev.get_untracked();
                     let plies = review_core::retry::mistakes(&r, user_color);
                     view! {
-                        <RetryMistakes game=game.clone() evals=evals.get_untracked() review=r plies=plies
+                        <RetryMistakes game=game.clone() evals=evals.get_untracked() review=r plies=plies own=user_color.is_some()
                             on_close=move |_| retrying.set(false)/>
                     }
                 }

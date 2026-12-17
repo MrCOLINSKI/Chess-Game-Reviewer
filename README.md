@@ -10,15 +10,18 @@ Written in Rust and compiled to WebAssembly.
 - **Game review**: enter a chess.com or Lichess username, paste a Lichess link or a PGN.
   Every move gets a label (Brilliant, Great, Best, Excellent, Good, Book, Forced,
   Inaccuracy, Mistake, Miss, Blunder), plus accuracy, an eval bar and graph, best-move arrows
-  and the opening name. Reviews are saved in the browser.
-- **Puzzles**: about 8,700 Lichess puzzles picked near your puzzle rating, with hints, a timer
-  and streaks.
+  and the opening name, plus where the game left the book. Reviews are saved in the browser.
+  Afterwards, retry your mistakes as puzzles.
+- **Puzzles**: about 8,700 Lichess puzzles picked near your puzzle rating, with hints, a timer,
+  streaks and a theme filter. A daily puzzle, the same for everyone.
+- **Play Stockfish**: a full game at a chosen strength, then review it in one click.
 - **Openings**: nine hand-written courses and all 3,177 named Lichess openings (3,865 move orders), grouped by
   family and variation. Learn a line step by step, then from memory, with spaced repetition.
   Play on against Stockfish at any strength.
 - **Profiles** (optional): sync progress across devices, link chess.com/Lichess accounts to see
   your favourite openings as White and as Black.
-- Light and dark mode, four piece sets, works on phones and iPads.
+- Light and dark mode, four piece sets, works on phones and iPads. Installable, and works
+  offline once visited (a small service worker, `web/assets/sw.js`).
 
 More detail: [docs/features.md](docs/features.md).
 

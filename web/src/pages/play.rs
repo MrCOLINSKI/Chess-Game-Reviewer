@@ -132,7 +132,10 @@ pub fn Play() -> impl IntoView {
     };
 
     let engine_turn = move || {
-        if over.get_untracked().is_some() {
+        // Only on Stockfish's turn (a take back can land between a move and this).
+        let theirs = positions.with_untracked(|p| p.last().map(Position::turn))
+            != Some(side.get_untracked());
+        if over.get_untracked().is_some() || !theirs || thinking.get_untracked() {
             return;
         }
         let t = token.get_untracked();

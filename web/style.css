@@ -990,6 +990,10 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 
 /* retry your mistakes */
 .review.hidden { display: none; }
+.retry { max-width: 1040px; margin: 0 auto; }
+.retry .pz-layout { grid-template-columns: minmax(0, min(640px, calc(100vh - 300px))) 320px; grid-template-columns: minmax(0, min(640px, calc(100svh - 300px))) 320px; justify-content: center; }
+.retry .retry-head { max-width: calc(min(640px, calc(100vh - 300px)) + 340px); max-width: calc(min(640px, calc(100svh - 300px)) + 340px); margin: 0 auto 14px; }
+@media (max-width: 760px) { .retry .pz-layout { grid-template-columns: minmax(0, 1fr); } .retry .retry-head { max-width: none; } }
 .retry-open { margin-top: 12px; width: 100%; justify-content: center; }
 .retry-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .retry-head { justify-content: space-between; }

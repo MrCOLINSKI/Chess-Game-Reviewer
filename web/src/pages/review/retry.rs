@@ -38,6 +38,8 @@ pub(super) fn RetryMistakes(
     review: Review,
     /// Plies of the moves to retry (see `review_core::retry::mistakes`).
     plies: Vec<usize>,
+    /// The player's own game ("You played"); otherwise the side is named.
+    own: bool,
     #[prop(into)] on_close: Callback<()>,
 ) -> impl IntoView {
     let total = plies.len();
@@ -81,8 +83,13 @@ pub(super) fn RetryMistakes(
     };
 
     let try_move = {
-        let (game, start_pos, best, ply) =
-            (game.clone(), start_pos.clone(), best.clone(), ply.clone());
+        let (game, start_pos, best, ply, evals) = (
+            game.clone(),
+            start_pos.clone(),
+            best.clone(),
+            ply.clone(),
+            evals.clone(),
+        );
         move |from: u8, to: u8| {
             let pos = start_pos();
             let Some(m) = move_between(&pos, from, to, None) else {
@@ -92,10 +99,17 @@ pub(super) fn RetryMistakes(
             sound::play_move(&pos, &m);
             let after = pos.clone().play(m).expect("legal move");
             tried.set(Some((after.clone(), m)));
-            let Some((best_mv, _, best_score)) = best() else {
+            // The position's evaluation (its best move may be missing: then every move is
+            // checked with the engine).
+            let Some(best_score) = evals
+                .get(ply() - 1)
+                .and_then(|e| e.as_ref())
+                .map(|e| e.score)
+            else {
+                tried.set(None);
                 return;
             };
-            if m == best_mv {
+            if best().is_some_and(|(b, _, _)| b == m) {
                 st.set(St::Right(true));
                 record(true);
                 sound::play("solved");
@@ -260,7 +274,15 @@ pub(super) fn RetryMistakes(
             let (title, text, cls) = match st.get() {
                 St::YourMove => (
                     "Find a better move".to_string(),
-                    format!("You played {move_no} {}, a {grade}.", played.san),
+                    format!(
+                        "{} played {move_no} {}, a {grade}.",
+                        match (own, p % 2 == 1) {
+                            (true, _) => "You",
+                            (false, true) => "White",
+                            (false, false) => "Black",
+                        },
+                        played.san
+                    ),
                     "",
                 ),
                 St::Checking => ("Checking your move\u{2026}".into(), String::new(), ""),
@@ -269,6 +291,9 @@ pub(super) fn RetryMistakes(
                     format!("{best_san} is the engine\u{2019}s top choice."),
                     "good",
                 ),
+                St::Right(false) if best_san.is_empty() => {
+                    ("Good move".into(), "It keeps the position.".into(), "good")
+                }
                 St::Right(false) => (
                     "Good move".into(),
                     format!(
@@ -331,7 +356,7 @@ pub(super) fn RetryMistakes(
         <section class="retry">
             <div class="retry-head">
                 <button class="btn ghost" on:click=move |_| on_close.run(())><Ico name="back"/>"Back to review"</button>
-                <h2>"Retry your mistakes"</h2>
+                <h2>{if own { "Retry your mistakes" } else { "Retry the mistakes" }}</h2>
                 <span class="muted small" data-retry-step=move || idx.get()>{progress}</span>
             </div>
             {move || if st.get() == St::Finished {

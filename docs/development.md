@@ -56,8 +56,12 @@ The same commands work against the live site (`https://hindsight-chess.pages.dev
 Live at https://hindsight-chess.pages.dev (Cloudflare Pages).
 
 Every push to `main` runs `.github/workflows/deploy.yml`: `build.sh` installs Rust and Trunk,
-builds into `web/dist`, and `wrangler pages deploy` uploads it to the `hindsight` Pages project.
+builds into `web/dist`, and `wrangler pages deploy` uploads it to the `hindsight-chess` Pages
+project, then to the old `hindsight` project (hindsight-5ru.pages.dev, which shows a "moved" notice).
 After uploading, the workflow checks that the live site serves the new build.
+
+Pushes to `claude/**` branches deploy a preview instead (`.github/workflows/draft.yml`), at
+https://draft.hindsight-chess.pages.dev, without touching production.
 It needs the repo secret `CLOUDFLARE_API_TOKEN` (a token with *Account → Cloudflare Pages → Edit*).
 
 Profiles need a KV namespace bound to the Pages project as `PROFILES` (dashboard: Workers & Pages →
@@ -72,3 +76,10 @@ opening book, puzzles) to the worker. The end of `build.sh` runs `precompress/`,
 strongest-level brotli copy (`.br`) of each; the worker sends that copy as it is to browsers that
 accept brotli. The CDN only compresses on the fly at a fast level, so this is 10-20% less to
 download (the app's WebAssembly: 634 KB -> 504 KB).
+
+`web/assets/sw.js` is the service worker that makes the site work offline: the page is fetched
+network-first (cached copy offline), content-hashed files, the engine and the versioned data
+files cache-first. Files of older builds are dropped when a newer page arrives. e2e tabs bypass
+it (faked downloads have to reach the page), and the Rust driver can't run it reliably, so check
+offline use by hand after changing it: open the site, visit Puzzles, Openings and Play, then turn
+the network off (DevTools, Network, Offline) and reload; each page should still work.

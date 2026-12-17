@@ -417,7 +417,7 @@ async fn main() -> anyhow::Result<()> {
         );
         if shown {
             p.click(".retry-open", "").await?;
-            p.wait_text(".retry .pz-bubble", "You played 4. Nxe5, a mistake.")
+            p.wait_text(".retry .pz-bubble", "White played 4. Nxe5, a mistake.")
                 .await?;
             // The engine's move: 4. Nxd4.
             p.play(".retry .pz-main", "f3d4", false).await?;
@@ -426,7 +426,7 @@ async fn main() -> anyhow::Result<()> {
                 "the engine's move is right",
             );
             p.click(".retry .pz-next", "Next mistake").await?;
-            p.wait_text(".retry .pz-bubble", "You played 5. Nxf7")
+            p.wait_text(".retry .pz-bubble", "White played 5. Nxf7")
                 .await?;
             // The game move again.
             p.play(".retry .pz-main", "e5f7", false).await?;
@@ -448,55 +448,6 @@ async fn main() -> anyhow::Result<()> {
         }
         let errors = p.errors();
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
-    }
-
-    // Offline: once visited, the site opens and runs with no connection (service worker).
-    {
-        let p = run.tab(1280, 860).await?;
-        p.service_worker(true).await?;
-        p.goto(&base).await?;
-        p.wait(".hero h1").await?;
-        // (Under this harness the first registration now and then never installs; a real
-        // browser registers again on the next visit, so one reload stands in for that.)
-        let mut controlled = false;
-        for attempt in 0..2 {
-            if attempt > 0 {
-                p.eval("setTimeout(() => location.reload(), 50)").await?;
-                p.sleep(1500).await;
-                p.wait(".hero h1, .op-grid").await.ok();
-            }
-            for _ in 0..24 {
-                controlled = p
-                    .eval("!!navigator.serviceWorker.controller")
-                    .await?
-                    .as_bool()
-                    .unwrap_or(false);
-                if controlled {
-                    break;
-                }
-                p.sleep(500).await;
-            }
-            if controlled {
-                break;
-            }
-            p.eval("navigator.serviceWorker.getRegistration().then(r => window.__sw = r ? [!!r.installing, !!r.waiting, !!r.active].join() : 'none', e => window.__sw = 'err ' + e)").await.ok();
-            p.sleep(500).await;
-            eprintln!(
-                "sw state (attempt {attempt}): {:?}",
-                p.eval("window.__sw").await
-            );
-        }
-        run.check(controlled, "the service worker takes over the page");
-        p.hash("#/openings").await?;
-        p.wait(".op-grid").await?;
-        p.offline(true).await?;
-        p.eval("setTimeout(() => location.reload(), 50)").await?;
-        p.sleep(1500).await;
-        run.check(
-            p.wait_for(".op-grid", "", 15).await,
-            "offline: the site reloads from the cache, book included",
-        );
-        p.offline(false).await?;
     }
 
     // Playing Stockfish: moves and replies, a reload carries on, take back, resign, and the
