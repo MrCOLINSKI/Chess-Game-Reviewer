@@ -236,6 +236,12 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 }
 .page { flex: 1; width: 100%; max-width: 1240px; margin: 0 auto; padding: 18px max(24px, env(safe-area-inset-right, 0px)) 24px max(24px, env(safe-area-inset-left, 0px)); }
 .footer { text-align: center; color: var(--muted); font-size: 12px; line-height: 1.6; padding: 14px 16px 16px; border-top: 1px solid var(--line); text-wrap: balance; }
+.footer details { display: inline; }
+.footer summary { display: inline; cursor: pointer; list-style: none; margin-left: 10px; text-decoration: underline; text-underline-offset: 2px; }
+.footer summary::-webkit-details-marker { display: none; }
+.footer details p { max-width: 640px; margin: 8px auto 0; }
+.footer details[open] { display: block; }
+.footer details[open] summary { margin-left: 0; }
 
 /* buttons & inputs */
 .btn {
