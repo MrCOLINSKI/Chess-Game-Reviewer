@@ -1,14 +1,23 @@
 {
+  "id": "/",
   "name": "Hindsight",
   "short_name": "Hindsight",
-  "description": "Free Stockfish game review for your chess.com and Lichess games.",
+  "description": "Free Stockfish game review for your chess.com and Lichess games, puzzles and openings.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f4f3ef",
   "theme_color": "#2f6b4f",
   "icons": [
+    { "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/brand/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/brand/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/brand/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "/brand/mark.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Puzzles", "url": "/#/puzzles" },
+    { "name": "Daily puzzle", "url": "/#/puzzles/daily" },
+    { "name": "Play Stockfish", "url": "/#/play" },
+    { "name": "Openings", "url": "/#/openings" }
   ]
 }

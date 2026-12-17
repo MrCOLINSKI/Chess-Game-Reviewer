@@ -21,6 +21,10 @@
 /brand/*
   Cache-Control: public, max-age=604800
 
+# The service worker is checked for updates on every visit.
+/sw.js
+  Cache-Control: no-cache
+
 # Data files: the app asks for them with a hash of the file in the URL (web/build.rs).
 /openings.txt
   Cache-Control: public, max-age=31536000, immutable

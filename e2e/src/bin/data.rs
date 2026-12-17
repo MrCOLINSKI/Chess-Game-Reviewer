@@ -450,6 +450,37 @@ async fn main() -> anyhow::Result<()> {
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }
 
+    // Offline: once visited, the site opens and runs with no connection (service worker).
+    {
+        let p = run.tab(1280, 860).await?;
+        p.service_worker(true).await?;
+        p.goto(&base).await?;
+        p.wait(".hero h1").await?;
+        let mut controlled = false;
+        for _ in 0..30 {
+            controlled = p
+                .eval("!!navigator.serviceWorker.controller")
+                .await?
+                .as_bool()
+                .unwrap_or(false);
+            if controlled {
+                break;
+            }
+            p.sleep(500).await;
+        }
+        run.check(controlled, "the service worker takes over the page");
+        p.hash("#/openings").await?;
+        p.wait(".op-grid").await?;
+        p.offline(true).await?;
+        p.eval("setTimeout(() => location.reload(), 50)").await?;
+        p.sleep(1500).await;
+        run.check(
+            p.wait_for(".op-grid", "", 15).await,
+            "offline: the site reloads from the cache, book included",
+        );
+        p.offline(false).await?;
+    }
+
     // Playing Stockfish: moves and replies, a reload carries on, take back, resign, and the
     // game goes straight to a review with the player's side known.
     {

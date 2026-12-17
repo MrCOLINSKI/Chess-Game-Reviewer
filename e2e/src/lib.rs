@@ -16,7 +16,7 @@ use chromiumoxide::cdp::browser_protocol::fetch::{
 // Offline emulation the same way Playwright's setOffline does it.
 #[allow(deprecated)]
 use chromiumoxide::cdp::browser_protocol::network::{
-    EmulateNetworkConditionsParams, EventRequestWillBeSent,
+    EmulateNetworkConditionsParams, EventRequestWillBeSent, SetBypassServiceWorkerParams,
 };
 use chromiumoxide::cdp::browser_protocol::page::{
     EventJavascriptDialogOpening, HandleJavaScriptDialogParams,
@@ -139,6 +139,10 @@ impl Tab {
             false,
         ))
         .await?;
+        // Requests skip the site's service worker, so faked and failed downloads reach the
+        // page (the worker's own fetches aren't intercepted). `service_worker` turns it on.
+        page.execute(SetBypassServiceWorkerParams::new(true))
+            .await?;
         let tab = Tab {
             page: page.clone(),
             routes: Arc::default(),
@@ -441,6 +445,14 @@ impl Tab {
                     .build()
                     .map_err(|e| anyhow!(e))?,
             )
+            .await?;
+        Ok(())
+    }
+
+    /// Lets the site's service worker handle requests (off by default).
+    pub async fn service_worker(&self, on: bool) -> Result<()> {
+        self.page
+            .execute(SetBypassServiceWorkerParams::new(!on))
             .await?;
         Ok(())
     }
