@@ -120,6 +120,33 @@ impl Src {
             Src::Book(i) => Route::Opening(i, false),
         }
     }
+    /// The lesson page for this line: step by step, or from memory.
+    pub(super) fn route(self, drill: bool) -> Route {
+        match self {
+            Src::Course(c, i) => Route::Lesson(c, i, drill),
+            Src::Book(i) => Route::BookLesson(i, drill),
+        }
+    }
+    /// The line a review key belongs to; None for a line that no longer exists.
+    pub(super) fn from_key(key: &str) -> Option<Src> {
+        if let Some(i) = key.strip_prefix("book/") {
+            let i: usize = i.parse().ok()?;
+            // Before the opening book has loaded, keep it (it can't be checked yet).
+            let lines = review_core::book::lines();
+            return (lines.is_empty() || i < lines.len()).then_some(Src::Book(i));
+        }
+        let (slug, i) = key.rsplit_once('/')?;
+        let i: usize = i.parse().ok()?;
+        let c = courses().iter().position(|c| c.slug == slug)?;
+        (i < courses()[c].chapters.len()).then_some(Src::Course(c, i))
+    }
+    /// The line itself; None for an opening the book can't build a lesson from.
+    pub(super) fn chapter(self) -> Option<&'static Chapter> {
+        match self {
+            Src::Course(c, i) => courses().get(c)?.chapters.get(i),
+            Src::Book(i) => review_core::course::book_chapter(i),
+        }
+    }
 }
 
 /// Position of a phase in the Step by step → From memory strip.

@@ -11,6 +11,7 @@ pub use courses::{courses_section, CoursePage};
 pub use lesson::{BookLesson, Lesson};
 pub use review::{Review, ReviewList};
 
+use drill::Src;
 use review_core::course::{courses, format_memory, parse_memory, Course, Memory};
 
 const KEY: &str = "crs_mem";
@@ -46,25 +47,44 @@ fn save(key: &str, m: Memory) {
     crate::util::store_set(KEY, &format_memory(&all));
 }
 
-/// The chapters due today in the course picked on the review page (all if none).
-fn due_picked() -> Vec<(usize, usize)> {
-    let pick = crate::util::session_get("crs_filter").and_then(|s| course_index(&s));
-    due()
+/// Every line with a review state that still exists: course chapters and opening lines
+/// learned from the explorer.
+fn tracked() -> Vec<(Src, Memory)> {
+    all_memory()
         .into_iter()
-        .filter(|(ci, _)| pick.is_none_or(|p| p == *ci))
+        .filter_map(|(k, m)| Some((Src::from_key(&k)?, m)))
         .collect()
 }
 
-/// Every chapter due for review today: (course, chapter).
-pub fn due() -> Vec<(usize, usize)> {
-    let mem = all_memory();
+/// Lines played cleanly from memory at least once.
+pub fn lines_learned() -> usize {
+    tracked().iter().filter(|(_, m)| m.level >= 1).count()
+}
+
+/// Every line due for review today, the longest-waiting first.
+fn due_lines() -> Vec<Src> {
     let t = today();
-    courses()
-        .iter()
-        .enumerate()
-        .flat_map(|(ci, c)| (0..c.chapters.len()).map(move |i| (ci, i, chapter_key(c, i))))
-        .filter(|(_, _, k)| mem.iter().any(|(mk, m)| mk == k && m.is_due(t)))
-        .map(|(ci, i, _)| (ci, i))
+    let mut due: Vec<(Src, Memory)> = tracked().into_iter().filter(|(_, m)| m.is_due(t)).collect();
+    due.sort_by_key(|(_, m)| m.due);
+    due.into_iter().map(|(s, _)| s).collect()
+}
+
+/// How many lines are due for review today.
+pub fn due_count() -> usize {
+    due_lines().len()
+}
+
+/// The lines due today for the course picked on the review page (all if none; opening
+/// lines from the explorer only show under all).
+fn due_picked() -> Vec<Src> {
+    let pick = crate::util::session_get("crs_filter").and_then(|s| course_index(&s));
+    due_lines()
+        .into_iter()
+        .filter(|s| match (pick, s) {
+            (None, _) => true,
+            (Some(p), Src::Course(c, _)) => p == *c,
+            (Some(_), Src::Book(_)) => false,
+        })
         .collect()
 }
 

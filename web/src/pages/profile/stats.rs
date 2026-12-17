@@ -38,7 +38,8 @@ pub(super) struct Stats {
     played: u32,
     streak: u32,
     lines: usize,
-    openings: usize,
+    /// None until the opening book has loaded (`tiles` fetches it).
+    openings: Option<usize>,
     due: usize,
 }
 
@@ -52,14 +53,9 @@ pub(super) fn stats() -> Stats {
             .filter(|_| played > 0),
         played,
         streak: crate::pages::learn::streak(),
-        lines: crate::pages::learn::all_memory()
-            .iter()
-            .filter(|(_, m)| m.level >= 1)
-            .count(),
-        openings: util::store_get("op_learned")
-            .map(|v| v.split(',').filter(|x| !x.trim().is_empty()).count())
-            .unwrap_or(0),
-        due: crate::pages::learn::due().len(),
+        lines: crate::pages::learn::lines_learned(),
+        openings: crate::pages::openings::practised_count(),
+        due: crate::pages::learn::due_count(),
     }
 }
 
@@ -75,13 +71,30 @@ pub(super) fn tiles(st: &Stats) -> impl IntoView {
             </a>
         }
     };
+    // Counting openings once per name needs the opening book; fetch it if needed.
+    let openings = RwSignal::new(st.openings);
+    if st.openings.is_none() {
+        leptos::task::spawn_local(async move {
+            if crate::services::assets::opening_book().await.is_ok() {
+                let _ = openings.try_set(crate::pages::openings::practised_count());
+            }
+        });
+    }
+    let tile_live = |n: RwSignal<Option<usize>>, label: &'static str| {
+        view! {
+            <a class="acct-tile" href="#/openings">
+                <span class="acct-tile-n">{move || n.get().map_or("\u{2013}".to_string(), |n| n.to_string())}</span>
+                <span class="acct-tile-l">{label}</span>
+            </a>
+        }
+    };
     view! {
         <div class="acct-tiles">
             {tile(st.rating.map(|r| r.to_string()).unwrap_or("\u{2013}".into()), "Puzzle rating", "#/puzzles", None)}
             {tile(st.played.to_string(), "Puzzles played", "#/puzzles", None)}
             {tile(st.streak.to_string(), "Day streak", "#/openings", (st.streak > 0).then_some("flame"))}
-            {tile(st.lines.to_string(), "Course lines learned", "#/openings", None)}
-            {tile(st.openings.to_string(), "Openings learned", "#/openings", None)}
+            {tile(st.lines.to_string(), "Lines learned", "#/openings", None)}
+            {tile_live(openings, "Openings practised")}
             {tile(st.due.to_string(), "Lines to review today", "#/learn/review", None)}
         </div>
     }

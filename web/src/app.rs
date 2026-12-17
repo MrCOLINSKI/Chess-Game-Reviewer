@@ -417,8 +417,9 @@ pub fn App() -> impl IntoView {
         Route::Lesson(c, i, d) => {
             view! { <crate::pages::learn::Lesson course=c chapter=i drill=d/> }.into_any()
         }
-        Route::ReviewDue => view! { <crate::pages::learn::ReviewList/> }.into_any(),
-        Route::ReviewNext => view! { <crate::pages::learn::Review/> }.into_any(),
+        // Lines learned from the explorer come from the opening book too.
+        Route::ReviewDue => view! { <WithBook><crate::pages::learn::ReviewList/></WithBook> }.into_any(),
+        Route::ReviewNext => view! { <WithBook><crate::pages::learn::Review/></WithBook> }.into_any(),
         Route::BookLesson(i, d) => view! { <WithBook><crate::pages::learn::BookLesson index=i drill=d/></WithBook> }.into_any(),
         Route::Account => view! { <crate::pages::profile::Account/> }.into_any(),
     }

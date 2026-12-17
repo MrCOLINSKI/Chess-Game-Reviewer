@@ -1,5 +1,7 @@
 //! The courses block on the Openings page and one course's chapter list.
-use super::{all_memory, chapter_key, course_index, due, memory, streak, today};
+use super::{
+    all_memory, chapter_key, course_index, due_count, lines_learned, memory, streak, today,
+};
 use crate::app::{go, Route};
 use crate::ui::board::{board_svg, BoardState};
 use crate::ui::icons::Ico;
@@ -55,7 +57,7 @@ fn status(m: Option<Memory>, t: u32) -> (String, &'static str) {
 pub fn courses_section() -> impl IntoView {
     let mem = all_memory();
     let t = today();
-    let n_due = due().len();
+    let n_due = due_count();
     let last = crate::util::store_get("crs_last").and_then(|k| {
         let (slug, i) = k.split_once('/')?;
         let ci = course_index(slug)?;
@@ -99,8 +101,8 @@ pub fn courses_section() -> impl IntoView {
         })
         .collect_view();
     let st = streak();
-    // Lines played cleanly from memory at least once.
-    let mastered = all_memory().iter().filter(|(_, m)| m.level >= 1).count();
+    // Lines played cleanly from memory at least once, from courses and the explorer.
+    let mastered = lines_learned();
     view! {
         <div class="crs-top">
             {(st > 0 || mastered > 0).then(|| view! {

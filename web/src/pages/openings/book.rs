@@ -135,6 +135,16 @@ pub(super) fn learned() -> std::collections::HashSet<usize> {
     set
 }
 
+/// Openings practised cleanly, each counted once whatever its move order (as the Openings
+/// page counts them). Needs the opening book: None until it has loaded.
+pub fn practised_count() -> Option<usize> {
+    if lines().is_empty() {
+        return None;
+    }
+    let done = learned();
+    Some(unique().keep.iter().filter(|i| done.contains(i)).count())
+}
+
 pub fn mark_learned(i: usize) {
     let mut all: Vec<usize> = learned().into_iter().collect();
     if !all.contains(&i) {

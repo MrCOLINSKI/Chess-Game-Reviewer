@@ -45,8 +45,8 @@ pub fn BookLesson(index: usize, drill: bool) -> impl IntoView {
 pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
     let mode = crate::util::session_get("crs_review").unwrap_or_default();
     // Working through the due lines ("1"), or one line picked on the review page ("pick").
-    let reviewing = matches!(src, Src::Course(..)) && mode == "1";
-    let picked = matches!(src, Src::Course(..)) && mode == "pick";
+    let reviewing = mode == "1";
+    let picked = mode == "pick";
     let n = ch.steps.len();
     let side = ch.side;
     let total_mine = ch.my_moves();

@@ -326,6 +326,72 @@ async fn main() -> anyhow::Result<()> {
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }
 
+    // Counters: course and explorer lines both count as learned and come up for review;
+    // lines that no longer exist don't count; an opening practised in two move orders
+    // counts once, on the Openings page and the profile alike.
+    {
+        let p = run.tab(390, 860).await?;
+        p.init_script(
+            "if (!sessionStorage.seeded) { sessionStorage.seeded = 1; \
+             localStorage.setItem('crs_mem', 'italian/0:2:1;book/0:1:1;gone/0:3:1;italian/99:2:1;italian/1:0:0'); \
+             localStorage.setItem('crs_streak', Math.floor(Date.now() / 86400000) + ':4'); \
+             localStorage.setItem('op_learned', '979,980'); }",
+        )
+        .await?;
+        p.goto(&format!("{base}#/openings")).await?;
+        p.wait(".crs-stats").await?;
+        let stats = p.text(".crs-stats").await;
+        run.check(
+            stats.contains("4 day streak") && stats.contains("2 lines learned"),
+            format!("streak and lines learned count course and explorer lines only ({stats})"),
+        );
+        run.check(
+            p.exists(".crs-review", "lines to review today").await
+                && p.text(".crs-review-n").await == "2",
+            format!("both due lines counted ({})", p.text(".crs-review").await),
+        );
+        let head = p.text(".op-explorer-head, .openings .muted.small").await;
+        run.check(
+            p.exists(".muted.small", "1 practised").await,
+            format!("two move orders of one opening count once ({head})"),
+        );
+        p.click(".crs-review", "to review today").await?;
+        p.wait(".review-list h1").await?;
+        let heads = p
+            .eval("[...document.querySelectorAll('.review-list .op-section')].map(e => e.textContent).join('|')")
+            .await?;
+        run.check(
+            heads == "Due today (2)|Not played from memory yet (1)",
+            format!("explorer line listed with the course lines ({heads})"),
+        );
+        run.check(
+            p.exists(".rv-row.due", "Amar Opening").await,
+            "explorer line shows its opening",
+        );
+        p.click(".rv-row.due:last-of-type button", "Review").await?;
+        let h = p.eval("location.hash").await?;
+        run.check(
+            p.wait_for(".board", "", 10).await && h.as_str() == Some("#/openings/0/learn/drill"),
+            format!("an explorer line is reviewed from memory ({h})"),
+        );
+        p.hash("#/account").await?;
+        p.wait(".acct-tiles").await?;
+        let ok = p.wait_for(".acct-tile", "1Openings practised", 10).await;
+        let tiles = p
+            .eval("[...document.querySelectorAll('.acct-tile')].map(e => e.textContent).join('|')")
+            .await?;
+        run.check(
+            ok && tiles.as_str().is_some_and(|t| {
+                t.contains("2Lines learned")
+                    && t.contains("2Lines to review today")
+                    && t.contains("4Day streak")
+            }),
+            format!("profile counts match the Openings page ({tiles})"),
+        );
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
     // Openings: a family's lines grouped by variation; each opening listed once.
     {
         let p = run.tab(1280, 900).await?;

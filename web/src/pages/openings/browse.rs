@@ -41,7 +41,7 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
     );
     let total = unique().keep.len();
     let done = learned();
-    let done_count = unique().keep.iter().filter(|i| done.contains(i)).count();
+    let done_count = super::practised_count().unwrap_or(0);
     let done = StoredValue::new(done);
     let all_fams = RwSignal::new(false);
     Effect::new(move |prev: Option<()>| {
