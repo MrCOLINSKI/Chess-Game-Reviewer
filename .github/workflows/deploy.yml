@@ -1,5 +1,5 @@
-# Builds on every push to main and uploads web/dist to the Cloudflare Pages projects
-# (direct upload: the projects don't build from Git themselves).
+# Builds on every push to main and uploads web/dist to the existing
+# Cloudflare Pages project (created by direct upload, so it can't build from Git itself).
 name: Deploy to Cloudflare Pages
 on:
   push:
@@ -32,26 +32,15 @@ jobs:
           msg="$(git log -1 --format=%s) (${GITHUB_SHA::7})"
           out="$RUNNER_TEMP/site"
           rm -rf "$out" && cp -r web/dist "$out" && cd "$RUNNER_TEMP"
-          wr() { npx --yes wrangler@4.173.1 "$@"; }
-          # Creates the project the first time (fails harmlessly once it exists).
-          wr pages project create hindsightchess --production-branch=main || true
-          deploy() { # project
-            host=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$1" \
-              | grep -o '"subdomain":"[^"]*"' | head -1 | cut -d'"' -f4)
-            [ -n "$host" ] || { echo "::error::no project $1"; return 1; }
-            for attempt in 1 2 3; do
-              wr pages deploy "$out" --project-name="$1" \
-                --branch=main --commit-message="$msg" --commit-dirty=false
-              for i in $(seq 1 9); do
-                got=$(curl -s "https://$host/?v=$GITHUB_SHA-$attempt-$i" | grep -o 'web-[a-f0-9]*_bg.wasm' | head -1)
-                [ "$got" = "$want" ] && echo "live on https://$host: $got" && return 0
-                sleep 10
-              done
-              echo "::warning::$1 attempt $attempt: https://$host serves $got, expected $want"
+          for attempt in 1 2 3; do
+            npx --yes wrangler@4.173.1 pages deploy "$out" --project-name=hindsight \
+              --branch=main --commit-message="$msg" --commit-dirty=false
+            for i in $(seq 1 9); do
+              got=$(curl -s "https://hindsight-5ru.pages.dev/?v=$GITHUB_SHA-$attempt-$i" | grep -o 'web-[a-f0-9]*_bg.wasm' | head -1)
+              [ "$got" = "$want" ] && echo "live: $got" && exit 0
+              sleep 10
             done
-            echo "::error::https://$host never served this build"
-            return 1
-          }
-          # The main address, then the old one (kept up to date so old links still work).
-          deploy hindsightchess && deploy hindsight
+            echo "::warning::attempt $attempt: live site serves $got, expected $want"
+          done
+          echo "::error::live site never served this build"
+          exit 1
