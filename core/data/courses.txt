@@ -2,7 +2,7 @@
 # "= slug | name | blurb" starts a course, "- w|b | chapter | intro" a chapter,
 # then one move per line: "SAN | why". Notes may be left empty.
 
-= italian | Italian Game | Bishop to c4, castle quickly, then fight for the centre. The classic first opening for White.
+= italian | Italian Game | Bishop to c4, castle quickly, then fight for the centre. Usually the first opening people learn as White.
 - w | Giuoco Pianissimo: the slow build | The quiet, modern Italian. White builds up with c3 and d3 and keeps every option open.
 e4 | Grabs the centre and opens lines for the queen and the light-squared bishop.
 e5 | Black claims an equal share of the centre.
@@ -91,7 +91,7 @@ O-O | Castles first and gets the rook ready for e1, where Black's king stands.
 c6 | Supports the d5 knight once more.
 d4 | Opens the centre while Black's king is stuck on e6. White has a dangerous attack for the piece.
 
-= ruy | Ruy Lopez | The Spanish Game: pressure the knight that guards e5. Five hundred years of top-level theory.
+= ruy | Ruy Lopez | The Spanish Game: pressure the knight that guards e5. Played at the top level since the 1500s.
 - w | The Closed Ruy Lopez | The main line: slow manoeuvres and a long fight for the centre.
 e4 |
 e5 |
@@ -153,7 +153,7 @@ Nb3 | It retreats.
 Qxd1 | Black trades queens.
 Rxd1 | White's healthy four-against-three kingside majority can make a passed pawn in the endgame. Black has the bishop pair.
 
-= london | London System | One setup against almost everything: d4, Bf4, e3, c3. Easy to learn, hard to crack.
+= london | London System | One setup against almost everything: d4, Bf4, e3, c3. Little theory to learn.
 - w | Against ...d5 and ...e6 | The classic London: the pawn triangle and the bishop aimed at h7.
 d4 | Takes the centre. The d-pawn is already protected by the queen.
 d5 | Black mirrors.
@@ -259,7 +259,7 @@ e4 | White gets e4 in anyway.
 Bg6 | The bishop steps back.
 Bd3 | White has the centre; Black is solid. A main line of world-class chess.
 
-= sicilian | Sicilian Defense | Black's sharpest answer to 1. e4: unbalanced and played to win.
+= sicilian | Sicilian Defense | Black's most popular answer to 1. e4. The position goes unbalanced early.
 - b | Najdorf: the English Attack | Black's most famous system. Here White castles long and storms the kingside.
 e4 |
 c5 | The Sicilian: Black fights for d4 from the side and unbalances the game.
@@ -330,7 +330,7 @@ O-O |
 Be3 |
 Be6 | Black offers a trade of light-squared bishops. A pawn up and safe.
 
-= carokann | Caro-Kann Defense | Like the French, but the light-squared bishop gets out. Rock solid for Black.
+= carokann | Caro-Kann Defense | Like the French, but the light-squared bishop gets out. Black's pawns stay hard to attack.
 - b | The Classical | Black develops the bishop to f5 before playing ...e6.
 e4 |
 c6 | The Caro-Kann: prepares ...d5 with pawn support.
@@ -401,7 +401,7 @@ Bd6 | Offers a trade of dark-squared bishops.
 Bxd6 |
 Qxd6 | The structure is symmetrical and Black is equal. Plan: ...O-O, ...b5 and a minority attack.
 
-= kid | King's Indian Defense | Let White build a big centre, then strike back on the kingside. Black's fighting answer to 1. d4.
+= kid | King's Indian Defense | Let White build a big centre, then strike back on the kingside. Black gives up space early and counts on that attack.
 - b | The Classical: Mar del Plata | The famous race: White attacks on the queenside, Black goes for the king.
 d4 |
 Nf6 |
@@ -446,7 +446,7 @@ Nc6 |
 O-O |
 b6 | Black prepares ...Bb7 and keeps a flexible position, ready for ...e5 or ...Nh5.
 
-= kingsgambit | King's Gambit | Give a pawn on move two to tear open the f-file. Romantic chess.
+= kingsgambit | King's Gambit | Give a pawn on move two to tear open the f-file. A favourite of the 1800s.
 - w | Accepted: the Kieseritzky | Black takes and hangs on with ...g5. White blows the kingside open.
 e4 |
 e5 |
@@ -486,7 +486,7 @@ Nbxd2 | White has a big centre and the f-file.
 O-O |
 Bd3 | White is ready for e5 and a kingside attack.
 
-= traps | Opening traps | Short, sharp lines where one natural move loses on the spot. Fun to spring, better to know.
+= traps | Opening traps | Short, sharp lines where one natural move loses on the spot. Worth knowing from both sides.
 - w | Legal's Mate | White sacrifices the queen and mates with the minor pieces.
 e4 |
 e5 |
@@ -518,7 +518,7 @@ Qxe4+ |
 Be2 |
 Nf3# | Smothered by White's own pieces: checkmate.
 
-- b | The Englund Gambit trap | Black's cheeky 1...e5 against 1. d4. One careless bishop move and White loses everything.
+- b | The Englund Gambit trap | Black answers 1. d4 with 1...e5. One careless bishop move and White gets mated.
 d4 |
 e5 | The Englund Gambit.
 dxe5 |

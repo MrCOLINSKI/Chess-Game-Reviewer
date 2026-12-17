@@ -6,15 +6,15 @@ use review_core::book::lines;
 const CLASSICS: [(&str, &str); 12] = [
     (
         "Italian Game",
-        "Develop fast and aim the bishop at f7. The classic first opening.",
+        "Develop fast and aim the bishop at f7. Usually the first opening people learn.",
     ),
     (
         "Ruy Lopez",
-        "Pressure the knight that guards e5. Centuries of top-level theory.",
+        "Pressure the knight that guards e5. Played at the top level since the 1500s.",
     ),
     (
         "Sicilian Defense",
-        "Black\u{2019}s sharpest answer to 1. e4: unbalanced, and played to win.",
+        "Black\u{2019}s most popular answer to 1. e4. The position goes unbalanced early.",
     ),
     (
         "French Defense",
@@ -22,7 +22,7 @@ const CLASSICS: [(&str, &str); 12] = [
     ),
     (
         "Caro-Kann Defense",
-        "Like the French, but the light-squared bishop gets out. Rock solid.",
+        "Like the French, but the light-squared bishop gets out before ...e6.",
     ),
     (
         "Queen's Gambit",
@@ -30,7 +30,7 @@ const CLASSICS: [(&str, &str); 12] = [
     ),
     (
         "Queen's Pawn Game: London System",
-        "The same setup almost every game: d4, Bf4, e3, c3. Easy to learn.",
+        "The same setup almost every game: d4, Bf4, e3, c3. Little theory to learn.",
     ),
     (
         "King's Indian Defense",
@@ -56,7 +56,7 @@ const CLASSICS: [(&str, &str); 12] = [
 pub(super) const GAMBITS: [(&str, &str); 12] = [
     (
         "King's Gambit",
-        "Give a pawn on move two to tear open the f-file. Romantic chess.",
+        "Give a pawn on move two to open the f-file. A favourite of the 1800s.",
     ),
     (
         "Italian Game: Evans Gambit",
@@ -92,7 +92,7 @@ pub(super) const GAMBITS: [(&str, &str); 12] = [
     ),
     (
         "Englund Gambit",
-        "A cheeky reply to 1. d4 with traps for the unwary.",
+        "Black answers 1. d4 with 1...e5. Dubious, but it has quick traps.",
     ),
     (
         "Latvian Gambit",

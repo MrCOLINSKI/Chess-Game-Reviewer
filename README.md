@@ -13,7 +13,7 @@ Written in Rust and compiled to WebAssembly.
   and the opening name. Reviews are saved in the browser.
 - **Puzzles**: about 8,700 Lichess puzzles picked near your puzzle rating, with hints, a timer
   and streaks.
-- **Openings**: nine hand-written courses and all 3,800+ named Lichess opening lines, grouped by
+- **Openings**: nine hand-written courses and all 3,177 named Lichess openings (3,865 move orders), grouped by
   family and variation. Learn a line step by step, then from memory, with spaced repetition.
   Play on against Stockfish at any strength.
 - **Profiles** (optional): sync progress across devices, link chess.com/Lichess accounts to see
