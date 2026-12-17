@@ -41,7 +41,8 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|&p| p <= n);
     crate::util::session_set("op_ply", "");
-    let ply = RwSignal::new(start_ply.unwrap_or(n));
+    // Otherwise open on the first move, so the line reads from the start.
+    let ply = RwSignal::new(start_ply.unwrap_or(n.min(1)));
     let mode = RwSignal::new(Mode::Watch);
     // "Next line" keeps the colour being practised; otherwise the line's own side.
     let carried = practice
