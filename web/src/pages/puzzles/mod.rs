@@ -21,8 +21,59 @@ const REPLY_MS: u64 = 450;
 /// Starting puzzle rating for a new player.
 const START_RATING: i32 = 800;
 
+/// Themes offered in the picker: (tag, label). Tags are Lichess's.
+const THEMES: &[(&str, &str)] = &[
+    ("", "All themes"),
+    ("mate", "Checkmate"),
+    ("mateIn1", "Mate in 1"),
+    ("mateIn2", "Mate in 2"),
+    ("fork", "Fork"),
+    ("pin", "Pin"),
+    ("skewer", "Skewer"),
+    ("discoveredAttack", "Discovered attack"),
+    ("hangingPiece", "Hanging piece"),
+    ("sacrifice", "Sacrifice"),
+    ("backRankMate", "Back-rank mate"),
+    ("defensiveMove", "Defence"),
+    ("promotion", "Promotion"),
+    ("endgame", "Endgame"),
+];
+
+/// Rating the daily puzzle's band is picked around: the same puzzle for everyone each day.
+const DAILY_RATING: i32 = 1500;
+
+/// The daily puzzle's band.
+fn daily_band() -> usize {
+    nearest_band(DAILY_RATING)
+}
+
+/// Today's puzzle from the loaded ones: a fixed band, then an index from the day.
+fn daily_pick(list: &[Puzzle<'static>]) -> Option<Puzzle<'static>> {
+    let (_, _, lo, hi) = crate::services::assets::PUZZLE_BANDS[daily_band()];
+    let mut pool: Vec<&Puzzle<'static>> = list
+        .iter()
+        .filter(|p| (lo..=hi).contains(&p.rating))
+        .collect();
+    pool.sort_by_key(|p| p.id);
+    pool.dedup_by_key(|p| p.id);
+    let day = crate::pages::learn::today() as u64;
+    // Spread neighbouring days across the band.
+    let i = (day.wrapping_mul(2_654_435_761) >> 7) as usize % pool.len().max(1);
+    pool.get(i).map(|p| (*p).clone())
+}
+
+/// Whether today's puzzle is done: `Some(true)` solved first try, `Some(false)` with help.
+pub fn daily_done() -> Option<bool> {
+    let v = util::store_get("puz_daily")?;
+    let (day, ok) = v.split_once(':')?;
+    (day.parse::<u32>().ok()? == crate::pages::learn::today()).then_some(ok == "1")
+}
+
 #[component]
-pub fn Puzzles() -> impl IntoView {
+pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
+    // Theme filter ("" for all), kept between visits.
+    let theme = RwSignal::new(util::store_get("puz_theme").unwrap_or_default());
+    let done_today = RwSignal::new(daily_done());
     let all = RwSignal::new(None::<Result<Arc<Vec<Puzzle<'static>>>, String>>);
     let run = RwSignal::new(None::<Run>);
     let status = RwSignal::new(Status::Waiting);
@@ -68,14 +119,23 @@ pub fn Puzzles() -> impl IntoView {
     // shows a puzzle soonest); the rest of the window follows with the first puzzle.
     let reload = move || {
         // Back on the page with puzzles already loaded: straight on, no spinner.
-        let have = LOADED.with(|l| Some(l.borrow().all.clone()).filter(|a| !a.is_empty()));
+        // (The daily puzzle needs its own band.)
+        let have = LOADED.with(|l| {
+            let l = l.borrow();
+            Some(l.all.clone()).filter(|a| !a.is_empty() && (!daily || l.bands[daily_band()]))
+        });
         if let Some(have) = have {
             all.set(Some(Ok(have)));
             return;
         }
         all.set(None);
         spawn_local(async move {
-            let r = load_bands(vec![nearest_band(rating.get_untracked())]).await;
+            let band = if daily {
+                daily_band()
+            } else {
+                nearest_band(rating.get_untracked())
+            };
+            let r = load_bands(vec![band]).await;
             let _ = all.try_set(Some(r));
         });
     };
@@ -107,6 +167,15 @@ pub fn Puzzles() -> impl IntoView {
             return;
         }
         rated.set(false);
+        // The daily puzzle is unrated: it only records how today's went.
+        if daily {
+            if daily_done().is_none() {
+                let day = crate::pages::learn::today();
+                util::store_set("puz_daily", &format!("{day}:{}", u8::from(won)));
+                done_today.set(Some(won));
+            }
+            return;
+        }
         let Some(pr) = run.with_untracked(|r| r.as_ref().map(|r| r.puzzle.rating as i32)) else {
             return;
         };
@@ -147,7 +216,9 @@ pub fn Puzzles() -> impl IntoView {
         );
     };
 
-    // A puzzle near the player's rating, not one seen recently.
+    // `next` itself, for trying again once more puzzles have loaded.
+    let next_again = StoredValue::new_local(None::<std::rc::Rc<dyn Fn()>>);
+    // A puzzle near the player's rating with the chosen theme, not one seen recently.
     let next = move || {
         let Some(Ok(list)) = all.get_untracked() else {
             return;
@@ -155,17 +226,55 @@ pub fn Puzzles() -> impl IntoView {
         if list.is_empty() {
             return;
         }
+        if daily {
+            if let Some(p) = daily_pick(&list) {
+                run.set(Run::new(&p));
+                rated.set(true);
+                delta.set(None);
+                begin();
+            }
+            return;
+        }
         let r = rating.get_untracked();
+        let th = theme.get_untracked();
         let seen = RECENT.with(|v| v.borrow().clone());
         let pick = [75, 150, 300, 600, 5000].iter().find_map(|&w| {
             let pool: Vec<&Puzzle<'static>> = list
                 .iter()
-                .filter(|p| (p.rating as i32 - r).abs() <= w && !seen.contains(&p.id))
+                .filter(|p| {
+                    (p.rating as i32 - r).abs() <= w
+                        && !seen.contains(&p.id)
+                        && (th.is_empty() || p.themes.contains(&th.as_str()))
+                })
                 .collect();
             (!pool.is_empty())
                 .then(|| pool[(js_sys::Math::random() * pool.len() as f64) as usize % pool.len()])
         });
-        let Some(pick) = pick else { return };
+        let Some(pick) = pick else {
+            // None with this theme among the puzzles loaded so far: fetch the rest, then
+            // try again (or drop the theme if there really are none).
+            if !th.is_empty() {
+                let pending = LOADED.with(|l| l.borrow().bands.iter().any(|b| !b));
+                if pending {
+                    spawn_local(async move {
+                        let every = (0..crate::services::assets::PUZZLE_BANDS.len()).collect();
+                        if let Ok(more) = load_bands(every).await {
+                            let _ = all.try_set(Some(Ok(more)));
+                            if let Some(f) = next_again.get_value() {
+                                f();
+                            }
+                        }
+                    });
+                } else {
+                    theme.set(String::new());
+                    util::store_set("puz_theme", "");
+                    if let Some(f) = next_again.get_value() {
+                        f();
+                    }
+                }
+            }
+            return;
+        };
         RECENT.with(|v| {
             let mut v = v.borrow_mut();
             v.push(pick.id);
@@ -186,6 +295,8 @@ pub fn Puzzles() -> impl IntoView {
             });
         }
     };
+
+    next_again.set_value(Some(std::rc::Rc::new(next)));
 
     // The first puzzle, once some are loaded (more arriving later doesn't skip it).
     let first_shown = StoredValue::new(false);
@@ -337,15 +448,27 @@ pub fn Puzzles() -> impl IntoView {
     let bubble = move || {
         let correct =
             run.with(|r| r.as_ref().is_some_and(|r| r.step > 1)) && verdict.get().is_none();
-        let (title, text, cls) = message(
-            status.get(),
-            fresh.get(),
-            delta.get(),
-            hint.get(),
-            side(),
-            correct,
-            coach_text(),
-        );
+        let (title, text, cls) = match status.get() {
+            Status::Solved if daily => (
+                "Solved!".to_string(),
+                "That\u{2019}s today\u{2019}s puzzle done. A new one comes tomorrow.".to_string(),
+                "good",
+            ),
+            Status::Revealed if daily => (
+                "Solution".to_string(),
+                "Here\u{2019}s how it goes. A new puzzle comes tomorrow.".to_string(),
+                "",
+            ),
+            st => message(
+                st,
+                fresh.get(),
+                delta.get(),
+                hint.get(),
+                side(),
+                correct,
+                coach_text(),
+            ),
+        };
         let swatch = if side() == Color::White {
             "white"
         } else {
@@ -382,8 +505,19 @@ pub fn Puzzles() -> impl IntoView {
         })
     };
 
+    let more = move |_| crate::app::go(crate::app::Route::Puzzles);
     let toolbar = move || {
         match status.get() {
+        Status::Wrong if daily => view! {
+            <button class="pz-tool" on:click=move |_| reveal()><span class="pz-tool-ico"><Ico name="eye"/></span>"Solution"</button>
+            <button class="btn pz-retry" on:click=move |_| begin()><Ico name="restart"/>"Retry"</button>
+        }
+        .into_any(),
+        Status::Solved | Status::Revealed if daily => view! {
+            <button class="pz-tool" on:click=move |_| begin()><span class="pz-tool-ico"><Ico name="restart"/></span>"Again"</button>
+            <button class="btn primary pz-next" on:click=more>"More puzzles"</button>
+        }
+        .into_any(),
         Status::Wrong => view! {
             <button class="pz-tool" on:click=move |_| reveal()><span class="pz-tool-ico"><Ico name="eye"/></span>"Solution"</button>
             <button class="pz-tool" on:click=move |_| next()><span class="pz-tool-ico"><Ico name="next"/></span>"Next"</button>
@@ -401,7 +535,7 @@ pub fn Puzzles() -> impl IntoView {
                 {move || match hint.get() { 0 => "Hint", 1 => "Show move", _ => "Hint used" }}
             </button>
             <button class="pz-tool" on:click=move |_| reveal()><span class="pz-tool-ico"><Ico name="eye"/></span>"Solution"</button>
-            <button class="pz-tool" on:click=move |_| next()><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip"</button>
+            {(!daily).then(|| view! { <button class="pz-tool" on:click=move |_| next()><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip"</button> })}
         }
         .into_any(),
     }
@@ -432,6 +566,15 @@ pub fn Puzzles() -> impl IntoView {
                             <PlayBoard html=Signal::derive(board) flipped=black selected=selected lifted=lifted piece_at=piece_at on_square=tap side=Signal::derive(side)/>
                         </div>
                         <div class="panel pz-panel">
+                            {daily.then(|| view! {
+                                <div class="pz-status pz-daily-head">
+                                    <div class="pz-rating">
+                                        <span><span class="pz-daily-title">"Daily puzzle"</span><span class="pz-rating-lbl">{daily_date()}" \u{b7} the same for everyone, unrated"</span></span>
+                                        <span class="pz-timer">{timer}</span>
+                                    </div>
+                                </div>
+                            })}
+                            {(!daily).then(|| view! {
                             <div class="pz-status">
                                 <div class="pz-rating">
                                     <span><span class="pz-rating-num">{move || rating.get()}</span><span class="pz-rating-lbl">"Puzzle rating"</span></span>
@@ -442,13 +585,48 @@ pub fn Puzzles() -> impl IntoView {
                                     <span class="pz-timer">{timer}</span>
                                 </div>
                             </div>
+                            })}
                             <div class="pz-toolbar">{toolbar}</div>
                             {info}
-                            <p class="muted small">"Puzzles are picked near your rating, which goes up when you solve one first time and down when you miss, use a hint or look at the solution. From the Lichess puzzle database (public domain)."</p>
+                            {(!daily).then(|| view! {
+                                <label class="pz-theme">
+                                    <span>"Theme"</span>
+                                    <select on:change=move |ev| {
+                                        let v = event_target_value(&ev);
+                                        util::store_set("puz_theme", &v);
+                                        theme.set(v);
+                                        next();
+                                    } prop:value=move || theme.get()>
+                                        {THEMES.iter().map(|&(tag, label)| view! {
+                                            <option value=tag selected=move || theme.get() == tag>{label}</option>
+                                        }).collect_view()}
+                                    </select>
+                                </label>
+                                <a class="pz-daily-link" href="#/puzzles/daily">
+                                    <span>"Daily puzzle"</span>
+                                    <span class="muted">{move || match done_today.get() {
+                                        Some(true) => "Solved today",
+                                        Some(false) => "Done today",
+                                        None => "Not solved yet",
+                                    }}</span>
+                                </a>
+                            })}
+                            {(!daily).then(|| view! { <p class="muted small">"Puzzles are picked near your rating, which goes up when you solve one first time and down when you miss, use a hint or look at the solution. From the Lichess puzzle database (public domain)."</p> })}
                         </div>
                     </div>
                 }.into_any(),
             }}
         </section>
     }
+}
+
+/// Today's date for the daily puzzle's heading, e.g. "17 December" (the puzzle changes at
+/// midnight UTC, so this is the UTC date).
+fn daily_date() -> String {
+    let d = js_sys::Date::new_0();
+    let opts = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&opts, &"day".into(), &"numeric".into());
+    let _ = js_sys::Reflect::set(&opts, &"month".into(), &"long".into());
+    let _ = js_sys::Reflect::set(&opts, &"timeZone".into(), &"UTC".into());
+    d.to_locale_date_string("en-GB", &opts).into()
 }

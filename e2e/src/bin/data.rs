@@ -450,6 +450,59 @@ async fn main() -> anyhow::Result<()> {
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }
 
+    // Daily puzzle: the same one after a reload, unrated, recorded once done. Themes: only
+    // puzzles with the chosen theme come up.
+    {
+        let p = run.tab(1280, 860).await?;
+        p.goto(&format!("{base}#/puzzles/daily")).await?;
+        p.wait_text(".pz-daily-title", "Daily puzzle").await?;
+        p.wait(".pz-meta").await.ok();
+        p.click(".pz-tool", "Solution").await?;
+        p.wait_text(".pz-next", "More puzzles").await?;
+        let first = p.text(".pz-meta a").await;
+        p.reload().await?;
+        p.wait(".pz-daily-title").await?;
+        p.click(".pz-tool", "Solution").await?;
+        p.wait_text(".pz-next", "More puzzles").await?;
+        let again = p.text(".pz-meta a").await;
+        run.check(
+            !first.is_empty() && first == again,
+            format!("daily puzzle is the same after a reload ({first} / {again})"),
+        );
+        run.check(
+            p.local("puz_rating").await.is_none()
+                && p.local("puz_daily")
+                    .await
+                    .is_some_and(|v| v.ends_with(":0")),
+            "daily puzzle is unrated and recorded as done with help",
+        );
+        p.click(".pz-next", "More puzzles").await?;
+        p.wait(".pz-theme select").await?;
+        run.check(
+            p.wait_for(".pz-daily-link", "Done today", 5).await,
+            "puzzles page links the daily puzzle, marked done",
+        );
+        p.eval("(() => { const s = document.querySelector('.pz-theme select'); s.value = 'fork'; s.dispatchEvent(new Event('change', { bubbles: true })); })()").await?;
+        let mut forks = 0;
+        for _ in 0..3 {
+            p.sleep(800).await;
+            p.click(".pz-tool", "Solution").await?;
+            p.wait_text(".pz-next", "Next puzzle").await?;
+            if p.text(".pz-panel .muted.small").await.contains("Fork") {
+                forks += 1;
+            }
+            p.click(".pz-next", "Next puzzle").await?;
+        }
+        run.check(
+            forks == 3,
+            format!("theme picker: every puzzle is a fork ({forks} of 3)"),
+        );
+        run.check(
+            p.local("puz_theme").await.as_deref() == Some("fork"),
+            "the theme is remembered",
+        );
+    }
+
     // Openings: a family's lines grouped by variation; each opening listed once.
     {
         let p = run.tab(1280, 900).await?;
