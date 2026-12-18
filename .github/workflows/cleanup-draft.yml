@@ -1,0 +1,23 @@
+# One-off: deletes the draft preview deployments (branch "draft") of hindsight-chess.
+name: Delete draft previews
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete every deployment of the draft branch
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: 6757a185f1d99101a47108f231ec7c05
+        run: |
+          api="https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/pages/projects/hindsight-chess/deployments"
+          for page in 1 2 3 4 5 6 7 8; do
+            curl -fsS -H "Authorization: Bearer $CF_TOKEN" "$api?env=preview&page=$page&per_page=25" \
+              | jq -r '.result[] | select(.deployment_trigger.metadata.branch == "draft") | .id'
+          done | sort -u > ids.txt
+          echo "draft deployments: $(wc -l < ids.txt)"
+          while read -r id; do
+            curl -fsS -X DELETE -H "Authorization: Bearer $CF_TOKEN" "$api/$id?force=true" | jq -c '{id: "'"$id"'", success}'
+          done < ids.txt

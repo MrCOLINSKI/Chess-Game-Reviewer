@@ -59,9 +59,6 @@ Every push to `main` runs `.github/workflows/deploy.yml`: `build.sh` installs Ru
 builds into `web/dist`, and `wrangler pages deploy` uploads it to the `hindsight-chess` Pages
 project, then to the old `hindsight` project (hindsight-5ru.pages.dev, which shows a "moved" notice).
 After uploading, the workflow checks that the live site serves the new build.
-
-Pushes to `claude/**` branches deploy a preview instead (`.github/workflows/draft.yml`), at
-https://draft.hindsight-chess.pages.dev, without touching production.
 It needs the repo secret `CLOUDFLARE_API_TOKEN` (a token with *Account → Cloudflare Pages → Edit*).
 
 Profiles need a KV namespace bound to the Pages project as `PROFILES` (dashboard: Workers & Pages →
