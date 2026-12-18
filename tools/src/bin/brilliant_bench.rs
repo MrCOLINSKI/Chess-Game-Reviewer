@@ -898,8 +898,13 @@ fn book_cmd(csv_path: &str, counts: &str, test_ids: Option<&str>) {
             for (i, &label) in labels.iter().enumerate() {
                 let p = &g.positions[i + 1];
                 let k = p.zobrist_hash::<Zobrist64>(EnPassantMode::Legal).0;
-                in_book = in_book
-                    && (book.contains(p) || (n > 0 && counts.get(&k).is_some_and(|&c| c >= n)));
+                // NAMED_MIN=m: a named-line position only counts if masters reached it m+ times.
+                let named_min: u32 = std::env::var("NAMED_MIN")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                let c = counts.get(&k).copied().unwrap_or(0);
+                in_book = in_book && ((book.on_line(p) && c >= named_min) || (n > 0 && c >= n));
                 let s = &mut t[*is_test as usize];
                 s[0] += (in_book && label) as usize;
                 s[1] += (in_book && !label) as usize;

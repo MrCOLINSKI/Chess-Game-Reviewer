@@ -12,61 +12,95 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
 
 static DATA: OnceLock<&'static str> = OnceLock::new();
-static MASTER: OnceLock<Vec<u32>> = OnceLock::new();
+static MASTER: OnceLock<Master> = OnceLock::new();
 
-/// Positions master games reach often (`tools book_stats`, from Lichess broadcast games, CC0)
-/// beyond the named lines, so a review keeps calling moves Book as long as chess.com does.
-/// Stored as the top 32 bits of each position's key, sorted, as LEB128 gaps.
-pub fn encode_master(mut tops: Vec<u32>) -> Vec<u8> {
-    tops.sort_unstable();
-    tops.dedup();
-    let mut out = Vec::with_capacity(tops.len() * 3);
-    let mut prev = 0u32;
-    for t in tops {
-        let mut gap = t - prev;
-        prev = t;
-        loop {
-            let b = (gap & 0x7f) as u8;
-            gap >>= 7;
-            if gap == 0 {
-                out.push(b);
-                break;
-            }
-            out.push(b | 0x80);
-        }
-    }
-    out
+/// What master games say about the book (`tools book_stats`, from Lichess broadcast games,
+/// CC0), so a review calls moves Book about as long as chess.com does: `extra` positions
+/// they reach often beyond the named lines, and `rare` named-line positions they hardly ever
+/// reach (still named, but not Book). Positions are the top 32 bits of their key.
+#[derive(Default)]
+struct Master {
+    extra: Vec<u32>,
+    rare: Vec<u32>,
 }
 
-fn decode_master(bytes: &[u8]) -> Vec<u32> {
-    let mut out = Vec::with_capacity(bytes.len() / 2);
-    let (mut cur, mut gap, mut shift) = (0u32, 0u32, 0u32);
-    for &b in bytes {
-        gap |= u32::from(b & 0x7f).checked_shl(shift).unwrap_or(0);
+fn put_varint(out: &mut Vec<u8>, mut v: u32) {
+    loop {
+        let b = (v & 0x7f) as u8;
+        v >>= 7;
+        if v == 0 {
+            out.push(b);
+            return;
+        }
+        out.push(b | 0x80);
+    }
+}
+
+fn get_varint(bytes: &mut impl Iterator<Item = u8>) -> Option<u32> {
+    let (mut v, mut shift) = (0u32, 0u32);
+    loop {
+        let b = bytes.next()?;
+        v |= u32::from(b & 0x7f).checked_shl(shift).unwrap_or(0);
         if b & 0x80 == 0 {
-            cur = cur.wrapping_add(gap);
-            out.push(cur);
-            (gap, shift) = (0, 0);
-        } else {
-            shift += 7;
+            return Some(v);
+        }
+        shift += 7;
+    }
+}
+
+/// `data/master_book.bin`: the number of `extra` positions, then both sorted lists as gaps.
+pub fn encode_master(extra: Vec<u32>, rare: Vec<u32>) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut lists = [extra, rare];
+    for l in &mut lists {
+        l.sort_unstable();
+        l.dedup();
+    }
+    put_varint(&mut out, lists[0].len() as u32);
+    for l in &lists {
+        let mut prev = 0u32;
+        for &t in l {
+            put_varint(&mut out, t - prev);
+            prev = t;
         }
     }
     out
 }
 
-/// Supplies the master-game positions (`data/master_book.bin`). The first copy stays.
+fn decode_master(bytes: &[u8]) -> Master {
+    let mut it = bytes.iter().copied();
+    let n = get_varint(&mut it).unwrap_or(0) as usize;
+    let mut lists = [Vec::with_capacity(n), Vec::new()];
+    let (mut cur, mut i) = (0u32, 0usize);
+    while let Some(gap) = get_varint(&mut it) {
+        if i == n {
+            cur = 0;
+        }
+        cur = cur.wrapping_add(gap);
+        lists[(i >= n) as usize].push(cur);
+        i += 1;
+    }
+    let [extra, rare] = lists;
+    Master { extra, rare }
+}
+
+/// Supplies `data/master_book.bin`. The first copy stays.
 pub fn set_master(bytes: &[u8]) {
     let _ = MASTER.set(decode_master(bytes));
 }
 
-fn master() -> &'static [u32] {
+fn master() -> &'static Master {
     #[cfg(not(target_arch = "wasm32"))]
     {
         MASTER.get_or_init(|| decode_master(include_bytes!("../data/master_book.bin")))
     }
     #[cfg(target_arch = "wasm32")]
     {
-        MASTER.get().map_or(&[], Vec::as_slice)
+        static NONE: Master = Master {
+            extra: Vec::new(),
+            rare: Vec::new(),
+        };
+        MASTER.get().unwrap_or(&NONE)
     }
 }
 
@@ -214,15 +248,30 @@ impl Book {
         BOOK.get_or_init(|| Book::build(lines()))
     }
 
-    /// Whether a position is book: on a named line or often reached in master games.
+    /// Whether a move into `pos` is Book in a review: on a named line masters do play, or
+    /// often reached in master games.
     pub fn contains(&self, pos: &Chess) -> bool {
         let k = key(pos);
-        self.known.contains(&k) || master().binary_search(&((k >> 32) as u32)).is_ok()
+        let top = (k >> 32) as u32;
+        let m = master();
+        (self.known.contains(&k) && m.rare.binary_search(&top).is_err())
+            || m.extra.binary_search(&top).is_ok()
+    }
+
+    /// On a named line or often reached in master games: how far opening names follow a game.
+    pub fn reaches(&self, pos: &Chess) -> bool {
+        let k = key(pos);
+        self.known.contains(&k) || master().extra.binary_search(&((k >> 32) as u32)).is_ok()
     }
 
     /// Only the named lines and their continuations (what the opening trainer teaches).
     pub fn on_line(&self, pos: &Chess) -> bool {
         self.known.contains(&key(pos))
+    }
+
+    /// Keys of every named-line position.
+    pub fn line_keys(&self) -> impl Iterator<Item = u64> + '_ {
+        self.known.iter().copied()
     }
 
     pub fn name(&self, pos: &Chess) -> Option<&Opening> {
@@ -240,7 +289,7 @@ impl Book {
             .enumerate()
             .map(|(i, p)| {
                 if i > 0 && in_book {
-                    in_book = self.contains(p);
+                    in_book = self.reaches(p);
                     if in_book {
                         cur = self.name(p).copied().or(cur);
                     }

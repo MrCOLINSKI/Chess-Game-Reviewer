@@ -5,9 +5,10 @@
 //! counted once. Output: `zobrist<TAB>count` for positions seen at least twice; or, when
 //! `MIN_GAMES` is set, the master book for `core/data/master_book.txt`: every line the games
 //! follow from the start while each position was seen in `MIN_GAMES`+ games, as a move tree
-//! (each node is its SAN, then its children, then `)`). With `MASTER_BIN=n` instead: the
+//! (each node is its SAN, then its children, then `)`). With `MASTER_BIN=n` (and `RARE_BELOW=m`) instead: the
 //! binary `core/data/master_book.bin` (see `book::encode_master`) of positions reached from
-//! the start through positions seen in `n`+ games, leaving out those the named book has.
+//! the start through positions seen in `n`+ games, leaving out those the named book has,
+//! plus the named-line positions seen in fewer than `m` games.
 //!
 //! `cargo run -p tools --release --bin book_stats -- out min_elo plies FILE.pgn.zst…`
 use review_core::pgn::san_tokens;
@@ -132,7 +133,18 @@ fn main() {
                 }
             }
         }
-        let bytes = review_core::book::encode_master(tops);
+        // Named-line positions masters reached fewer than RARE_BELOW times.
+        let rare_below: u32 = std::env::var("RARE_BELOW")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let rare: Vec<u32> = book
+            .line_keys()
+            .filter(|k| counts.get(k).copied().unwrap_or(0) < rare_below)
+            .map(|k| (k >> 32) as u32)
+            .collect();
+        eprintln!("{} extra, {} rare", tops.len(), rare.len());
+        let bytes = review_core::book::encode_master(tops, rare);
         std::fs::write(out, &bytes).expect("write");
         eprintln!("{} bytes", bytes.len());
         return;
