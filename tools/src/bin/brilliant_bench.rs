@@ -315,6 +315,9 @@ fn score_cmd(csv_path: &str, cache: &str, test_ids: Option<&str>) {
             &mut dev
         };
         for (i, row) in rows.iter().enumerate() {
+            if row.class == "skip" {
+                continue;
+            }
             let label = row.class == "brilliant";
             let ours = r.moves[i]
                 .as_ref()
@@ -627,6 +630,62 @@ fn deep_cmd(csv_path: &str, cache: &str, deep: &str, depth: u32, threads: usize)
     }
 }
 
+/// Labelled games as JSON (`[{id, color: "w"|"b", rated, expected: [[move_no, san]], pgn}]`)
+/// to the moves CSV. Only the labelled player's moves in rated games are scored; the rest
+/// are written as `skip`.
+fn convert_cmd(json: &str, out: &str) {
+    let games: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(json).expect("json")).expect("parse");
+    let mut w = csv::Writer::from_path(out).expect("out");
+    w.write_record(["game_id", "ply", "uci", "chesscom_class"])
+        .unwrap();
+    for g in &games {
+        let Ok(game) = parse(g["pgn"].as_str().unwrap_or("")) else {
+            continue;
+        };
+        let white = g["color"] == "w";
+        let rated = g["rated"].as_bool().unwrap_or(false);
+        let moves_at = |k: &str| -> Vec<(u64, String)> {
+            g[k].as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|e| {
+                            (
+                                e[0].as_str().unwrap().parse().unwrap(),
+                                e[1].as_str()
+                                    .unwrap()
+                                    .trim_end_matches(['+', '#'])
+                                    .to_string(),
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let expected = moves_at("expected");
+        let negatives = moves_at("negatives");
+        for (i, m) in game.moves.iter().enumerate() {
+            let mine = (i % 2 == 0) == white;
+            let no = (i / 2 + 1) as u64;
+            let san = m.san.trim_end_matches(['+', '#']);
+            let class = if mine && expected.iter().any(|(n, s)| *n == no && s == san) {
+                "brilliant"
+            } else if mine && (rated || negatives.iter().any(|(n, s)| *n == no && s == san)) {
+                "none"
+            } else {
+                "skip"
+            };
+            w.write_record([
+                g["id"].as_str().unwrap(),
+                &(i + 1).to_string(),
+                &m.uci,
+                class,
+            ])
+            .unwrap();
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -649,6 +708,7 @@ fn main() {
             &args[3],
             args.get(4).map(String::as_str),
         ),
+        Some("convert") => convert_cmd(&args[1], &args[2]),
         Some("score") => score_cmd(&args[1], &args[2], args.get(3).map(String::as_str)),
         _ => eprintln!("usage: brilliant_bench analyze|score moves.csv cache/ ..."),
     }

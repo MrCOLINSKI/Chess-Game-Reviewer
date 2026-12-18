@@ -257,11 +257,14 @@ pub const THRESHOLD: f64 = 0.6;
 pub const MAX_LOSS: f64 = 12.0;
 /// Nor moves leaving the mover worse than this (win chances, about -0.5).
 pub const MIN_AFTER: f64 = 45.0;
+/// Nor moves by a side already this far ahead in material: chess.com doesn't star sacrifices
+/// in games that are long decided (common in low-rated games, where pieces hang freely).
+pub const MAX_LEAD: i32 = 6;
 
 /// The model's inputs for move `i` of a game (`positions[i]` -> `positions[i + 1]`, played as
 /// `uci`), or None
 /// when the move can't be Brilliant: nothing offered, a promotion, played out of check,
-/// or clearly worse than the engine's choice.
+/// clearly worse than the engine's choice, or the game already decided on material.
 pub fn features(
     positions: &[Chess],
     i: usize,
@@ -280,6 +283,10 @@ pub fn features(
     if loss > MAX_LOSS || wp_after < MIN_AFTER {
         return None;
     }
+    let lead = material(pos, us) - material(pos, !us);
+    if lead >= MAX_LEAD {
+        return None;
+    }
     let offer = offer(mv, next)?;
     let stale = !offer.moved_piece
         && i >= 1
@@ -296,7 +303,7 @@ pub fn features(
         loss,
         wp_after,
         wp_second: before.second.map_or(0.0, |s| s.win_pct_for(us)),
-        lead: material(pos, us) - material(pos, !us),
+        lead,
         legal_moves: pos.legal_moves().len(),
     })
 }
@@ -334,6 +341,29 @@ mod tests {
         let o = offer(&g.moves[8].mv, &g.positions[9]).unwrap();
         assert_eq!((o.gain, o.captured), (9 - 3, 1));
         assert!(!o.moved_piece);
+    }
+
+    #[test]
+    fn no_brilliant_when_already_decided() {
+        use crate::review::PosEval;
+        use crate::score::Score;
+        // White is a queen and rook up, then hangs the bishop with 2. Bxf7+.
+        let g = parse("[FEN \"r1b1kbn1/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQq - 0 1\"]\n\n1. Bxf7+ *").unwrap();
+        let ev = |cp| PosEval {
+            score: Score::Cp(cp),
+            best: Some("c4f7".into()),
+            second: None,
+        };
+        assert!(offer(&g.moves[0].mv, &g.positions[1]).is_some());
+        assert!(features(
+            &g.positions,
+            0,
+            &g.moves[0].mv,
+            "c4f7",
+            &ev(1500),
+            &ev(1500)
+        )
+        .is_none());
     }
 
     #[test]

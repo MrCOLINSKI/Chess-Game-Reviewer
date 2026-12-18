@@ -8,13 +8,14 @@ accuracy per player, eval bar + graph, best-move arrows, opening name. Paste-a-P
 Move classes use expected points scaled to each player's rating (the same eval swing costs a 2200 more than an 800); a Miss is letting go of a winning position the opponent's error handed you without falling into a losing one.
 Brilliant (`core/src/brilliant.rs`): the move must leave a knight, bishop, rook or queen to be taken
 for at least two pawns more than it took itself, measured with a real exchange evaluation (legal
-moves only, so pins count), must not be played out of check or promote, and must not lose more than
-12 win-chance points. A small logistic model then decides, from facts like whether the offered piece
+moves only, so pins count), must not be played out of check or promote, must not lose more than
+12 win-chance points, and the mover must not already be 6+ pawns of material ahead. A small logistic model then decides, from facts like whether the offered piece
 is the one that moved, whether it was already hanging last move, the mover's counter-threats,
 material lead, mate after acceptance, and how good the engine's second choice was. Fitted on
 chess.com's own labels (77,696 moves from 1,005 strong-player games): on 338 held-out games it
-finds 78% of chess.com's Brilliants (the old single rule found 39%), with 73 extra awards instead
-of 120, most of them moves chess.com called Best or Great.
+finds 78% of chess.com's Brilliants (the old single rule found 39%), with 63 extra awards instead
+of 120, most of them moves chess.com called Best or Great. On 292 games of a ~400-rated player
+(chess.com's complete Brilliant list for the account) it finds 6 of 11 with 6 extra awards.
 Lichess games come from its public export API (`core/src/lichess.rs` maps them onto the chess.com models):
 "Latest games" (last 100), then any month back to the account's creation; routes `#/lu/<user>` and `#/lr/…`.
 
