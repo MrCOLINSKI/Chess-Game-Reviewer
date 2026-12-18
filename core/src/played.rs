@@ -248,7 +248,7 @@ mod tests {
         let a = g("x", "Italian Game", true, Some(1.0), None, 5);
         let b = g("x", "Italian Game", true, Some(1.0), Some(90), 3);
         let c = g("y", "Sicilian Defense", false, None, None, 1);
-        let all = combine(&[a, c.clone()], &[b.clone()]);
+        let all = combine(&[a, c.clone()], std::slice::from_ref(&b));
         assert_eq!(all, vec![b, c]);
     }
 

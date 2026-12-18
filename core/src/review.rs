@@ -2,7 +2,7 @@
 use crate::book::Book;
 use crate::pgn::Game;
 use crate::score::Score;
-use shakmaty::{san::San, uci::UciMove, Chess, Color, Move, Position, Role};
+use shakmaty::{san::San, uci::UciMove, Chess, Color, Move, Position};
 
 /// Engine verdict for one position (White POV).
 #[derive(Debug, Clone, PartialEq)]
@@ -145,45 +145,6 @@ pub fn move_accuracy(wp_loss: f64) -> f64 {
     (103.1668 * (-0.04354 * wp_loss).exp() - 3.1669).clamp(0.0, 100.0)
 }
 
-fn value(role: Role) -> i32 {
-    match role {
-        Role::Pawn => 1,
-        Role::Knight | Role::Bishop => 3,
-        Role::Rook => 5,
-        Role::Queen => 9,
-        Role::King => 0,
-    }
-}
-
-/// True when the move leaves material (net >= a minor piece) en prise.
-pub fn is_sacrifice(before: &Chess, mv: &Move, after: &Chess) -> bool {
-    let us = before.turn();
-    let gained = mv.capture().map(value).unwrap_or(0);
-    let mut worst = 0;
-    for reply in after.legal_moves() {
-        let Some(target) = reply.capture() else {
-            continue;
-        };
-        if target == Role::King || target == Role::Pawn {
-            continue;
-        }
-        let attacker = reply.role();
-        let from = match reply.from() {
-            Some(f) => f,
-            None => continue,
-        };
-        let occ = after.board().occupied().without(from);
-        let defended = after.board().attacks_to(reply.to(), us, occ).any();
-        let net = if defended {
-            value(target) - value(attacker)
-        } else {
-            value(target)
-        };
-        worst = worst.max(net);
-    }
-    worst - gained >= 2
-}
-
 pub fn uci_to_move(pos: &Chess, uci: &str) -> Option<Move> {
     UciMove::from_ascii(uci.as_bytes()).ok()?.to_move(pos).ok()
 }
@@ -259,7 +220,6 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
     #[allow(clippy::needless_range_loop)] // i indexes moves, positions and evals
     for i in 0..n {
         let before = &game.positions[i];
-        let after = &game.positions[i + 1];
         let pm = &game.moves[i];
         let color = before.turn();
 
@@ -316,9 +276,9 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
                 .second
                 .map(|s| wp_before - s.expected_pct_for(color, elo))
                 .unwrap_or(0.0);
-            let not_trivial = wp_before < 97.0 || gap >= 8.0;
-            if loss <= 2.0 && not_trivial && wp_after >= 50.0 && is_sacrifice(before, &pm.mv, after)
-            {
+            let brilliant = crate::brilliant::features(&game.positions, i, &pm.mv, &pm.uci, eb, ea)
+                .is_some_and(|f| f.probability() >= crate::brilliant::THRESHOLD);
+            if brilliant {
                 c = Class::Brilliant;
             } else if is_best && wp_before < 97.0 {
                 let recapture = i > 0
@@ -526,41 +486,5 @@ mod tests {
             }
         );
         assert!(terminal_eval(&g.positions[0]).is_none());
-    }
-
-    #[test]
-    fn detects_sacrifice() {
-        // White plays Bxf7+?! style: bishop can be taken by king, undefended.
-        let g = parse("1. e4 e5 2. Bc4 Nc6 3. Bxf7+").unwrap();
-        // gains a pawn, gives up the bishop: net 3 - 1 = 2
-        assert!(is_sacrifice(
-            &g.positions[4],
-            &g.moves[4].mv,
-            &g.positions[5]
-        ));
-        // a defended pawn trade is not
-        let g = parse("1. e4 d5 2. exd5").unwrap();
-        assert!(!is_sacrifice(
-            &g.positions[2],
-            &g.moves[2].mv,
-            &g.positions[3]
-        ));
-    }
-
-    #[test]
-    fn queen_hang_is_sacrifice() {
-        let g = parse("1. e4 e5 2. Qh5 Nc6 3. Qxf7+").unwrap();
-        // Queen takes f7, king recaptures, queen undefended: net 9 - 1 = 8
-        assert!(is_sacrifice(
-            &g.positions[4],
-            &g.moves[4].mv,
-            &g.positions[5]
-        ));
-        // Plain developing move isn't
-        assert!(!is_sacrifice(
-            &g.positions[0],
-            &g.moves[0].mv,
-            &g.positions[1]
-        ));
     }
 }

@@ -1,5 +1,6 @@
 //! Pure-Rust core of the game reviewer: no browser APIs, fully unit-tested natively.
 pub mod book;
+pub mod brilliant;
 pub mod cache;
 pub mod chesscom;
 pub mod course;
