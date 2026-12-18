@@ -283,9 +283,12 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             } else if is_best && eb.second.is_some() {
                 let great = crate::great::Features {
                     best: wp_before,
-                    second: eb
-                        .second
-                        .map(|s| (s.expected_pct_for(color, elo), s.expected_pct_for(color, None))),
+                    second: eb.second.map(|s| {
+                        (
+                            s.expected_pct_for(color, elo),
+                            s.expected_pct_for(color, None),
+                        )
+                    }),
                     best_plain: eb.score.expected_pct_for(color, None),
                     prev: (i > 0)
                         .then(|| evals[i - 1].as_ref())
