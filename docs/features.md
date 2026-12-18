@@ -19,7 +19,8 @@ of 120, most of them moves chess.com called Best or Great. On 292 games of a ~40
 Great (`core/src/great.rs`) is a second small model on best moves: gap to the second choice
 (rating-scaled and plain), how good the position is, recapture/capture/check, legal-move count and
 whether the mover's last move was an error. Same data: Great precision 54% → 65%, recall 48% → 57%;
-overall class agreement 61.2% on strong games, 59.4% on ~800-rated games.
+A non-best move that loses under 0.3 points on the plain curve counts as Best (chess.com's deeper
+search often prefers it). Overall class agreement: 62.8% on strong games, 59.7% on ~800-rated games.
 Lichess games come from its public export API (`core/src/lichess.rs` maps them onto the chess.com models):
 "Latest games" (last 100), then any month back to the account's creation; routes `#/lu/<user>` and `#/lr/…`.
 

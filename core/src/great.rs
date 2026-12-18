@@ -1,7 +1,7 @@
 //! Great move: the best move when the alternatives are clearly worse.
 //!
 //! Logistic model fitted on chess.com labels (tools/src/bin/brilliant_bench.rs `classes`,
-//! fit by `ana2/great.py`-style logistic regression on that CSV). Inputs are expected points for the mover on the
+//! logistic regression on that CSV, dev games only). Inputs are expected points for the mover on the
 //! rating-scaled curve unless noted.
 
 /// Inputs for one best move.

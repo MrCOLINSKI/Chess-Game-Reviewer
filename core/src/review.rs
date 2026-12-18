@@ -16,6 +16,9 @@ pub struct PosEval {
 
 /// Win-chance loss (percentage points) separating Excellent | Good | Inaccuracy | Mistake | Blunder.
 /// Fitted with `rating_scale` to chess.com's labels at ~800 and 2400+ (`brilliant_bench classes`).
+/// Plain-curve loss below which a move counts as Best (fitted, see brilliant_bench `classes`).
+pub const BEST_SLACK: f64 = 0.3;
+
 pub const LOSS_THRESHOLDS: [u32; 4] = [3, 6, 12, 25];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -248,7 +251,8 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             c
         } else {
             let [ex, good, inacc, mist] = LOSS_THRESHOLDS.map(f64::from);
-            let mut c = if is_best {
+            // Chess.com's deeper engine often prefers a move ours scores a hair lower.
+            let mut c = if is_best || plain_loss < BEST_SLACK {
                 Class::Best
             } else if loss < ex {
                 Class::Excellent
