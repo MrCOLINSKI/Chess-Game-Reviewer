@@ -65,7 +65,31 @@ pub fn board_svg(s: &BoardState) -> String {
             );
         }
     }
-    // coordinates
+    for (sq, piece) in s.pos.board().iter() {
+        let (x, y) = xy(sq as u8, s.flipped);
+        let id = piece_id(piece.color, piece.role);
+        match s.last.filter(|&(_, to)| s.slide && to == sq as u8) {
+            Some((from, _)) => {
+                let (fx, fy) = xy(from, s.flipped);
+                let _ = write!(
+                    o,
+                    r##"<g class="slide" style="--dx:{}px;--dy:{}px"><use href="#{id}" transform="translate({x},{y})"/></g>"##,
+                    fx - x,
+                    fy - y
+                );
+            }
+            None if s.lifted == Some(sq as u8) => {
+                let _ = write!(
+                    o,
+                    r##"<use href="#{id}" transform="translate({x},{y})" opacity="0.3"/>"##
+                );
+            }
+            None => {
+                let _ = write!(o, r##"<use href="#{id}" transform="translate({x},{y})"/>"##);
+            }
+        }
+    }
+    // coordinates, drawn over the pieces so a piece never hides them
     for i in 0..8u8 {
         let file_ch = if s.flipped {
             (b'h' - i) as char
@@ -90,30 +114,6 @@ pub fn board_svg(s: &BoardState) -> String {
             i as f64 * SQ + 9.5,
             if i % 2 == 0 { "c-d" } else { "c-l" }
         );
-    }
-    for (sq, piece) in s.pos.board().iter() {
-        let (x, y) = xy(sq as u8, s.flipped);
-        let id = piece_id(piece.color, piece.role);
-        match s.last.filter(|&(_, to)| s.slide && to == sq as u8) {
-            Some((from, _)) => {
-                let (fx, fy) = xy(from, s.flipped);
-                let _ = write!(
-                    o,
-                    r##"<g class="slide" style="--dx:{}px;--dy:{}px"><use href="#{id}" transform="translate({x},{y})"/></g>"##,
-                    fx - x,
-                    fy - y
-                );
-            }
-            None if s.lifted == Some(sq as u8) => {
-                let _ = write!(
-                    o,
-                    r##"<use href="#{id}" transform="translate({x},{y})" opacity="0.3"/>"##
-                );
-            }
-            None => {
-                let _ = write!(o, r##"<use href="#{id}" transform="translate({x},{y})"/>"##);
-            }
-        }
     }
     for &sq in s.targets {
         let (x, y) = xy(sq, s.flipped);

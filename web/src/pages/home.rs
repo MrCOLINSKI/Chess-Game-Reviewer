@@ -2,6 +2,7 @@ use crate::app::{go, Route, Site};
 use crate::util;
 use leptos::prelude::*;
 use review_core::chesscom::clean_username;
+use wasm_bindgen::JsCast;
 
 #[component]
 pub fn Home() -> impl IntoView {
@@ -74,7 +75,14 @@ pub fn Home() -> impl IntoView {
                         aria-pressed=move || (site.get() == s).to_string() on:click=move |_| pick(s)>{s.name()}</button>
                 }).collect_view()}
             </div>
-            <form class="search" on:submit=move |ev| { ev.prevent_default(); submit(); }>
+            <form class="search" on:submit=move |ev| {
+                ev.prevent_default();
+                if valid() {
+                    submit();
+                } else if let Some(i) = document().query_selector(".search input").ok().flatten() {
+                    let _ = i.unchecked_into::<web_sys::HtmlElement>().focus();
+                }
+            }>
                 <span class="search-icon">"@"</span>
                 <input
                     type="text"
@@ -93,7 +101,7 @@ pub fn Home() -> impl IntoView {
                     prop:value=move || name.get()
                     on:input=move |ev| name.set(event_target_value(&ev))
                 />
-                <button type="submit" class="btn primary" disabled=move || !valid()>"Find games"</button>
+                <button type="submit" class="btn primary">"Find games"</button>
             </form>
             <p class="form-hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && !valid() }>
                 "Usernames only contain letters, numbers, _ and -. You can also paste a profile link, or a Lichess game link."

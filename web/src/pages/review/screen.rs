@@ -462,39 +462,40 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                         </div>
                     })}
                 </div>
-                <div class="rh-tools">
-                    <label class="muted small" for="depth">"Depth"</label>
-                    <select id="depth" class="select sm" on:change=depth_select>
-                        {DEPTHS.into_iter().map(|(d, l)| {
-                            view! { <option value=d.to_string() selected=move || depth.get() == d>{l}</option> }
-                        }).collect_view()}
-                    </select>
-                    {link.map(|l| {
-                        let site = if l.contains("lichess.org") { "Lichess" } else { "chess.com" };
-                        view! { <a class="btn ghost sm" href=l target="_blank" rel="noopener">{format!("Open on {site}")}<Ico name="external"/></a> }
-                    })}
+                <div class="rh-side">
+                    <div class="rh-tools">
+                        <label class="muted small" for="depth">"Depth"</label>
+                        <select id="depth" class="select sm" on:change=depth_select>
+                            {DEPTHS.into_iter().map(|(d, l)| {
+                                view! { <option value=d.to_string() selected=move || depth.get() == d>{l}</option> }
+                            }).collect_view()}
+                        </select>
+                        {link.map(|l| {
+                            let site = if l.contains("lichess.org") { "Lichess" } else { "chess.com" };
+                            view! { <a class="btn ghost sm" href=l target="_blank" rel="noopener">{format!("Open on {site}")}<Ico name="external"/></a> }
+                        })}
+                    </div>
+                    <div class="progress" class:done=move || refined.get() == progress.get().1>
+                        <div class="bar" style:width=move || {
+                            // first half: quick pass, second half: refining pass
+                            let (d, t) = progress.get();
+                            let r = refined.get();
+                            let frac = if r == t { 1.0 } else { (d + r) as f64 / (2 * t.max(1)) as f64 };
+                            format!("{}%", frac * 100.0)
+                        }></div>
+                        <span class="ptext">{move || {
+                            let (d, t) = progress.get();
+                            match error.get() {
+                                Some(e) => format!("{e}."),
+                                None if from_cache.get() => "Review complete · saved review".to_string(),
+                                None if refined.get() == t => format!("Review complete · {}", engine::label(true)),
+                                None if d == t => format!("Refining at depth {} · {} / {t}", depth.get(), refined.get()),
+                                None if !has_quick_pass(depth.get()) => format!("Analyzing at depth {} · {d} / {t} · {}", depth.get(), engine::label(d > 0)),
+                                None => format!("Quick look · {d} / {t} positions · {}", engine::label(d > 0)),
+                            }
+                        }}</span>
+                    </div>
                 </div>
-            </div>
-
-            <div class="progress" class:done=move || refined.get() == progress.get().1>
-                <div class="bar" style:width=move || {
-                    // first half: quick pass, second half: refining pass
-                    let (d, t) = progress.get();
-                    let r = refined.get();
-                    let frac = if r == t { 1.0 } else { (d + r) as f64 / (2 * t.max(1)) as f64 };
-                    format!("{}%", frac * 100.0)
-                }></div>
-                <span class="ptext">{move || {
-                    let (d, t) = progress.get();
-                    match error.get() {
-                        Some(e) => format!("{e}."),
-                        None if from_cache.get() => "Review complete · saved review".to_string(),
-                        None if refined.get() == t => format!("Review complete · {}", engine::label(true)),
-                        None if d == t => format!("Refining at depth {} · {} / {t}", depth.get(), refined.get()),
-                        None if !has_quick_pass(depth.get()) => format!("Analyzing at depth {} · {d} / {t} · {}", depth.get(), engine::label(d > 0)),
-                        None => format!("Quick look · {d} / {t} positions · {}", engine::label(d > 0)),
-                    }
-                }}</span>
             </div>
 
             <Show when=move || error.get().is_some()>

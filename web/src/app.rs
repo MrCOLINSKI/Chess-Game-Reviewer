@@ -451,7 +451,9 @@ pub fn App() -> impl IntoView {
         )
     };
     let on_puzzles = move || matches!(route.get(), Route::Puzzles | Route::DailyPuzzle);
-    let on_review = move || !on_openings() && !on_puzzles() && route.get() != Route::Account;
+    let on_review = move || {
+        !on_openings() && !on_puzzles() && !matches!(route.get(), Route::Account | Route::Play)
+    };
 
     view! {
         <div inner_html=move || crate::ui::board::sprite(pieces.0.get()) style="position:absolute;width:0;height:0;overflow:hidden"></div>
