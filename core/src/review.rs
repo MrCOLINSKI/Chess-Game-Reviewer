@@ -272,21 +272,37 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
                 c = Class::Miss;
             }
 
-            // Gap between the best and second-best move for the mover.
-            let gap = eb
-                .second
-                .map(|s| wp_before - s.expected_pct_for(color, elo))
-                .unwrap_or(0.0);
             let brilliant = crate::brilliant::features(&game.positions, i, &pm.mv, &pm.uci, eb, ea)
                 .is_some_and(|f| f.probability() >= crate::brilliant::THRESHOLD);
             if brilliant {
                 c = Class::Brilliant;
-            } else if is_best && wp_before < 97.0 {
-                let recapture = i > 0
-                    && game.moves[i - 1].mv.is_capture()
-                    && pm.mv.is_capture()
-                    && game.moves[i - 1].mv.to() == pm.mv.to();
-                if eb.second.is_some() && gap >= 15.0 && !recapture {
+            } else if is_best && eb.second.is_some() {
+                let great = crate::great::Features {
+                    best: wp_before,
+                    second: eb
+                        .second
+                        .map(|s| (s.expected_pct_for(color, elo), s.expected_pct_for(color, None))),
+                    best_plain: eb.score.expected_pct_for(color, None),
+                    prev: (i > 0)
+                        .then(|| evals[i - 1].as_ref())
+                        .flatten()
+                        .map(|e| e.score.expected_pct_for(color, elo)),
+                    recapture: i > 0
+                        && game.moves[i - 1].mv.is_capture()
+                        && pm.mv.is_capture()
+                        && game.moves[i - 1].mv.to() == pm.mv.to(),
+                    in_check: before.is_check(),
+                    capture: pm.mv.is_capture(),
+                    gives_check: game.positions[i + 1].is_check(),
+                    legal_moves: before.legal_moves().len(),
+                    lead: crate::brilliant::material(before, color)
+                        - crate::brilliant::material(before, !color),
+                    prev_error: matches!(
+                        prev_class,
+                        Some(Class::Mistake | Class::Blunder | Class::Miss)
+                    ),
+                };
+                if great.probability() >= crate::great::THRESHOLD {
                     c = Class::Great;
                 }
             }
@@ -355,7 +371,7 @@ mod tests {
             Some(PosEval {
                 score: Score::Cp(0),
                 best: Some("e2e4".into()),
-                second: Some(Score::Cp(-300)),
+                second: Some(Score::Cp(-1000)),
             }),
             ev(0, "e8f7"),   // Kd7 blunders: +6 for White
             ev(600, "e1f2"), // Kd2 lets most of it go, but White stays better
