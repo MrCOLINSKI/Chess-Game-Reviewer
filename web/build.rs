@@ -20,6 +20,10 @@ fn main() {
     println!("cargo:rerun-if-changed={}", book.display());
     let bytes = std::fs::read(&book).unwrap_or_else(|e| panic!("{}: {e}", book.display()));
     println!("cargo:rustc-env=OPENINGS_VERSION={:016x}", hash(&bytes));
+    let master = dir.join("../core/data/master_book.bin");
+    println!("cargo:rerun-if-changed={}", master.display());
+    let bytes = std::fs::read(&master).unwrap_or_else(|e| panic!("{}: {e}", master.display()));
+    println!("cargo:rustc-env=MASTER_VERSION={:016x}", hash(&bytes));
 
     // (file, version, lowest rating, highest rating) per band, lowest band first.
     let bands_dir = dir.join("assets/puzzles");

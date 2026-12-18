@@ -12,6 +12,63 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
 
 static DATA: OnceLock<&'static str> = OnceLock::new();
+static MASTER: OnceLock<Vec<u32>> = OnceLock::new();
+
+/// Positions master games reach often (`tools book_stats`, from Lichess broadcast games, CC0)
+/// beyond the named lines, so a review keeps calling moves Book as long as chess.com does.
+/// Stored as the top 32 bits of each position's key, sorted, as LEB128 gaps.
+pub fn encode_master(mut tops: Vec<u32>) -> Vec<u8> {
+    tops.sort_unstable();
+    tops.dedup();
+    let mut out = Vec::with_capacity(tops.len() * 3);
+    let mut prev = 0u32;
+    for t in tops {
+        let mut gap = t - prev;
+        prev = t;
+        loop {
+            let b = (gap & 0x7f) as u8;
+            gap >>= 7;
+            if gap == 0 {
+                out.push(b);
+                break;
+            }
+            out.push(b | 0x80);
+        }
+    }
+    out
+}
+
+fn decode_master(bytes: &[u8]) -> Vec<u32> {
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let (mut cur, mut gap, mut shift) = (0u32, 0u32, 0u32);
+    for &b in bytes {
+        gap |= u32::from(b & 0x7f).checked_shl(shift).unwrap_or(0);
+        if b & 0x80 == 0 {
+            cur = cur.wrapping_add(gap);
+            out.push(cur);
+            (gap, shift) = (0, 0);
+        } else {
+            shift += 7;
+        }
+    }
+    out
+}
+
+/// Supplies the master-game positions (`data/master_book.bin`). The first copy stays.
+pub fn set_master(bytes: &[u8]) {
+    let _ = MASTER.set(decode_master(bytes));
+}
+
+fn master() -> &'static [u32] {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        MASTER.get_or_init(|| decode_master(include_bytes!("../data/master_book.bin")))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        MASTER.get().map_or(&[], Vec::as_slice)
+    }
+}
 
 /// Supplies the opening data: the text of `data/openings.txt`. Returns false, keeping
 /// nothing, when the text isn't the book (an HTML error page, say). The first copy stays.
@@ -157,7 +214,14 @@ impl Book {
         BOOK.get_or_init(|| Book::build(lines()))
     }
 
+    /// Whether a position is book: on a named line or often reached in master games.
     pub fn contains(&self, pos: &Chess) -> bool {
+        let k = key(pos);
+        self.known.contains(&k) || master().binary_search(&((k >> 32) as u32)).is_ok()
+    }
+
+    /// Only the named lines and their continuations (what the opening trainer teaches).
+    pub fn on_line(&self, pos: &Chess) -> bool {
         self.known.contains(&key(pos))
     }
 

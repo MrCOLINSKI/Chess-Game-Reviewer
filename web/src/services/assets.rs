@@ -9,6 +9,8 @@ use std::cell::RefCell;
 
 /// (file, version): fetched as `file?v=version`.
 const OPENINGS: (&str, &str) = ("openings.txt", env!("OPENINGS_VERSION"));
+/// Positions master games reach often beyond the named lines (see `review_core::book`).
+const MASTER: (&str, &str) = ("master_book.bin", env!("MASTER_VERSION"));
 
 /// The puzzle set in rating bands, lowest first: (file, version, lowest rating, highest rating).
 pub const PUZZLE_BANDS: &[(&str, &str, u16, u16)] =
@@ -32,7 +34,18 @@ pub async fn sleep(ms: u64) {
 /// A versioned file from this site as text; `None` once a few tries have failed. A dropped
 /// connection or a server error is tried again after a pause (a weak signal often recovers);
 /// a missing file isn't.
-pub async fn fetch_text((file, version): (&str, &str)) -> Option<String> {
+pub async fn fetch_text(file: (&str, &str)) -> Option<String> {
+    let resp = fetch(file).await?;
+    resp.text().await.ok()
+}
+
+/// A versioned file from this site as bytes, retried like `fetch_text`.
+pub async fn fetch_bytes(file: (&str, &str)) -> Option<Vec<u8>> {
+    let resp = fetch(file).await?;
+    resp.binary().await.ok()
+}
+
+async fn fetch((file, version): (&str, &str)) -> Option<gloo_net::http::Response> {
     for wait in [0, 1_500, 4_000] {
         if wait > 0 {
             sleep(wait).await;
@@ -45,11 +58,7 @@ pub async fn fetch_text((file, version): (&str, &str)) -> Option<String> {
             continue;
         };
         match resp.status() {
-            200 => {
-                if let Ok(text) = resp.text().await {
-                    return Some(text);
-                }
-            }
+            200 => return Some(resp),
             s if s == 429 || s >= 500 => {}
             _ => return None,
         }
@@ -74,7 +83,12 @@ pub async fn opening_book() -> Result<(), String> {
         b.borrow_mut()
             .get_or_insert_with(|| {
                 async {
-                    let text = fetch_text(OPENINGS).await;
+                    let (text, master) =
+                        futures::future::join(fetch_text(OPENINGS), fetch_bytes(MASTER)).await;
+                    // Without it reviews still work, with the book ending at the named lines.
+                    if let Some(bytes) = master {
+                        review_core::book::set_master(&bytes);
+                    }
                     match text.map(review_core::book::set_data) {
                         Some(true) => Ok(()),
                         _ => Err(BOOK_ERROR.to_string()),

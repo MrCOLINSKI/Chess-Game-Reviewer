@@ -105,7 +105,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             .filter(|d| {
                 game.positions
                     .get(d.ply + 1)
-                    .is_some_and(|p| !Book::get().contains(p))
+                    .is_some_and(|p| !Book::get().on_line(p))
             })
             .map(|d| {
                 let white = d.ply % 2 == 0;

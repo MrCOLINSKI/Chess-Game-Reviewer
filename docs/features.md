@@ -5,7 +5,7 @@
 Enter a chess.com or Lichess username (or paste a Lichess game link), pick a game, get a full engine review:
 move labels (Brilliant, Great, Best, Excellent, Good, Book, Forced, Inaccuracy, Mistake, Miss, Blunder),
 accuracy per player, eval bar + graph, best-move arrows, opening name. Paste-a-PGN works too.
-Move classes use expected points scaled to each player's rating (the same eval swing costs a 2200 more than an 800). The curve's steepness per rating (`score::rating_scale`) and the loss bands (3/6/12/25 win-chance points) are fitted to chess.com's own labels: 16 fully labelled games around 800 and 1,005 games at 2400+. A Miss is letting go of a winning position the opponent's error handed you without falling into a clearly lost one.
+Move classes use expected points scaled to each player's rating (the same eval swing costs a 2200 more than an 800). The curve's steepness per rating (`score::rating_scale`) and the loss bands (3/6/12/25 win-chance points) are fitted to chess.com's own labels: 16 fully labelled games around 800 and 1,005 games at 2400+. Book lasts as long as the game stays on a named opening line or in positions reached in 8+ master games (247k games between 2000+ players from Lichess's broadcast database, CC0; `core/data/master_book.bin`, built by `tools book_stats`): that matches 92% of chess.com's Book moves, up from 67%. A Miss is letting go of a winning position the opponent's error handed you without falling into a clearly lost one.
 Brilliant (`core/src/brilliant.rs`): the move must leave a knight, bishop, rook or queen to be taken
 for at least two pawns more than it took itself, measured with a real exchange evaluation (legal
 moves only, so pins count), must not be played out of check or promote, must not lose more than

@@ -28,5 +28,7 @@
 # Data files: the app asks for them with a hash of the file in the URL (web/build.rs).
 /openings.txt
   Cache-Control: public, max-age=31536000, immutable
+/master_book.bin
+  Cache-Control: public, max-age=31536000, immutable
 /puzzles/*
   Cache-Control: public, max-age=31536000, immutable

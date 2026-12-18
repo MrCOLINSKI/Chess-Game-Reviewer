@@ -861,6 +861,65 @@ fn classes_cmd(csv_path: &str, cache: &str, out: &str, test_ids: Option<&str>) {
     }
 }
 
+/// Book labels if positions seen `n`+ times in master games (`book_stats` output) also count
+/// as book, against chess.com's Book labels.
+fn book_cmd(csv_path: &str, counts: &str, test_ids: Option<&str>) {
+    use shakmaty::{zobrist::Zobrist64, EnPassantMode};
+    let counts: std::collections::HashMap<u64, u32> = std::fs::read_to_string(counts)
+        .expect("counts")
+        .lines()
+        .filter_map(|l| {
+            let (k, c) = l.split_once('\t')?;
+            Some((k.parse().ok()?, c.parse().ok()?))
+        })
+        .collect();
+    let test: HashSet<String> = test_ids
+        .map(|p| {
+            let mut r = csv::Reader::from_path(p).expect("test csv");
+            r.records().map(|x| x.unwrap()[0].to_string()).collect()
+        })
+        .unwrap_or_default();
+    let games: Vec<(bool, Game, Vec<bool>)> = read_games(csv_path)
+        .iter()
+        .filter_map(|(id, rows)| {
+            let g = build(id, rows)?;
+            Some((
+                test.contains(id),
+                g,
+                rows.iter().map(|r| r.class == "book").collect(),
+            ))
+        })
+        .collect();
+    let book = review_core::book::Book::get();
+    for n in [0u32, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50, 100, 1_000_000] {
+        let mut t = [[0usize; 4]; 2]; // per split: tp, fp, fn, total moves
+        for (is_test, g, labels) in &games {
+            let mut in_book = true;
+            for (i, &label) in labels.iter().enumerate() {
+                let p = &g.positions[i + 1];
+                let k = p.zobrist_hash::<Zobrist64>(EnPassantMode::Legal).0;
+                in_book = in_book
+                    && (book.contains(p) || (n > 0 && counts.get(&k).is_some_and(|&c| c >= n)));
+                let s = &mut t[*is_test as usize];
+                s[0] += (in_book && label) as usize;
+                s[1] += (in_book && !label) as usize;
+                s[2] += (!in_book && label) as usize;
+                s[3] += 1;
+            }
+        }
+        let f = |s: [usize; 4]| {
+            format!(
+                "tp {} fp {} fn {} -> wrong {}",
+                s[0],
+                s[1],
+                s[2],
+                s[1] + s[2]
+            )
+        };
+        eprintln!("n {n:>7}: dev {} | test {}", f(t[0]), f(t[1]));
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -890,6 +949,7 @@ fn main() {
             &args[3],
             args.get(4).map(String::as_str),
         ),
+        Some("book") => book_cmd(&args[1], &args[2], args.get(3).map(String::as_str)),
         Some("score") => score_cmd(&args[1], &args[2], args.get(3).map(String::as_str)),
         _ => eprintln!("usage: brilliant_bench analyze|score moves.csv cache/ ..."),
     }

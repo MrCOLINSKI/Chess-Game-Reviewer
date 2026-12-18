@@ -7,7 +7,7 @@
 //   change under a URL: served from the cache once there.
 // - Old builds' files are dropped once a newer page has been fetched.
 const CACHE = "hindsight";
-const FIXED = /^\/(web-|style-|stockfish\/|puzzles\/|openings\.txt|icons\/|brand\/)/;
+const FIXED = /^\/(web-|style-|stockfish\/|puzzles\/|openings\.txt|master_book\.bin|icons\/|brand\/)/;
 
 self.addEventListener("install", (e) => {
   self.skipWaiting();
