@@ -133,9 +133,29 @@ fn read_games(path: &str) -> BTreeMap<String, Vec<Row>> {
 }
 
 /// Rebuild the game (standard start) from UCI moves via a SAN movetext.
-fn build(rows: &[Row]) -> Option<Game> {
+/// Player ratings per game id from the CSV in `RATINGS` (`id,welo,belo,...`), if set.
+fn ratings() -> &'static std::collections::HashMap<String, (String, String)> {
+    static R: std::sync::OnceLock<std::collections::HashMap<String, (String, String)>> =
+        std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let Ok(p) = std::env::var("RATINGS") else {
+            return Default::default();
+        };
+        let mut r = csv::Reader::from_path(p).expect("ratings csv");
+        r.records()
+            .map(|x| {
+                let x = x.unwrap();
+                (x[0].to_string(), (x[1].to_string(), x[2].to_string()))
+            })
+            .collect()
+    })
+}
+
+fn build(id: &str, rows: &[Row]) -> Option<Game> {
     let mut pos = Chess::default();
-    let mut text = String::new();
+    let mut text = ratings().get(id).map_or(String::new(), |(w, b)| {
+        format!("[WhiteElo \"{w}\"]\n[BlackElo \"{b}\"]\n\n")
+    });
     for (i, r) in rows.iter().enumerate() {
         if r.ply != i + 1 {
             return None;
@@ -193,10 +213,41 @@ fn analyze_cmd(csv_path: &str, cache: &str, depth: u32, threads: usize) {
     let games = read_games(csv_path);
     let jobs: Vec<(String, Game)> = games
         .iter()
-        .filter_map(|(id, rows)| Some((id.clone(), build(rows)?)))
-        .filter(|(id, _)| !std::path::Path::new(&format!("{cache}/{id}.txt")).exists())
+        .filter_map(|(id, rows)| Some((id.clone(), build(id, rows)?)))
         .collect();
-    let total: usize = jobs.iter().map(|(_, g)| positions_needed(g).len()).sum();
+    // ALL=1: every position (appending to what's cached), not just around possible Brilliants.
+    let all = std::env::var("ALL").is_ok();
+    let cache_s = cache.to_string();
+    let todo = move |id: &str, g: &Game| -> Vec<usize> {
+        let path = format!("{cache_s}/{id}.txt");
+        let have: HashSet<usize> = std::fs::read_to_string(&path)
+            .map(|t| {
+                t.lines()
+                    .filter_map(|l| l.split('\t').next()?.parse().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !all && std::path::Path::new(&path).exists() {
+            return vec![];
+        }
+        let want = if all {
+            (0..g.positions.len()).collect()
+        } else {
+            positions_needed(g)
+        };
+        want.into_iter()
+            .filter(|p| !have.contains(p) && terminal_eval(&g.positions[*p]).is_none())
+            .collect()
+    };
+    let jobs: Vec<(String, Game, Vec<usize>)> = jobs
+        .into_iter()
+        .map(|(id, g)| {
+            let need = todo(&id, &g);
+            (id, g, need)
+        })
+        .filter(|j| !j.2.is_empty())
+        .collect();
+    let total: usize = jobs.iter().map(|j| j.2.len()).sum();
     eprintln!("{} games, {total} positions to analyse", jobs.len());
     let queue = Arc::new(Mutex::new(jobs));
     let done = Arc::new(Mutex::new(0usize));
@@ -207,18 +258,16 @@ fn analyze_cmd(csv_path: &str, cache: &str, depth: u32, threads: usize) {
             std::thread::spawn(move || {
                 let mut eng = Engine::start();
                 loop {
-                    let Some((id, game)) = queue.lock().unwrap().pop() else {
+                    let Some((id, game, need)) = queue.lock().unwrap().pop() else {
                         return;
                     };
-                    let need = positions_needed(&game);
                     let mut out = String::new();
                     for &p in &need {
-                        if terminal_eval(&game.positions[p]).is_some() {
-                            continue;
-                        }
                         out.push_str(&format!("{p}\t{}\n", eng.analyze(&game, p, depth, 3)));
                     }
-                    std::fs::write(format!("{cache}/{id}.txt"), out).expect("write");
+                    let path = format!("{cache}/{id}.txt");
+                    let old = std::fs::read_to_string(&path).unwrap_or_default();
+                    std::fs::write(&path, old + &out).expect("write");
                     let mut d = done.lock().unwrap();
                     *d += need.len();
                     let secs = start.elapsed().as_secs_f64();
@@ -303,7 +352,9 @@ fn score_cmd(csv_path: &str, cache: &str, test_ids: Option<&str>) {
     let mut misses = Vec::new();
     let mut fps = Vec::new();
     for (id, rows) in &games {
-        let Some(game) = build(rows) else { continue };
+        let Some(game) = build(id, rows) else {
+            continue;
+        };
         let Some(lines) = load_all(cache, id, &game) else {
             continue;
         };
@@ -422,7 +473,9 @@ fn features_cmd(csv_path: &str, cache: &str, out: &str, test_ids: Option<&str>) 
     )
     .unwrap();
     for (id, rows) in &games {
-        let Some(game) = build(rows) else { continue };
+        let Some(game) = build(id, rows) else {
+            continue;
+        };
         let Some(lines) = load_all(cache, id, &game) else {
             continue;
         };
@@ -565,7 +618,9 @@ fn deep_cmd(csv_path: &str, cache: &str, deep: &str, depth: u32, threads: usize)
         if std::path::Path::new(&format!("{deep}/{id}.txt")).exists() {
             continue;
         }
-        let Some(game) = build(rows) else { continue };
+        let Some(game) = build(id, rows) else {
+            continue;
+        };
         let Some(lines) = load_all(cache, id, &game) else {
             continue;
         };
@@ -668,7 +723,15 @@ fn convert_cmd(json: &str, out: &str) {
             let mine = (i % 2 == 0) == white;
             let no = (i / 2 + 1) as u64;
             let san = m.san.trim_end_matches(['+', '#']);
-            let class = if mine && expected.iter().any(|(n, s)| *n == no && s == san) {
+            let full = g["labels"]
+                .as_object()
+                .and_then(|l| l.get(&(i + 1).to_string()))
+                .and_then(|v| v.as_str());
+            let class = if let Some(c) = full {
+                c
+            } else if g["labels"].is_object() {
+                "skip"
+            } else if mine && expected.iter().any(|(n, s)| *n == no && s == san) {
                 "brilliant"
             } else if mine && (rated || negatives.iter().any(|(n, s)| *n == no && s == san)) {
                 "none"
@@ -680,6 +743,118 @@ fn convert_cmd(json: &str, out: &str) {
                 &(i + 1).to_string(),
                 &m.uci,
                 class,
+            ])
+            .unwrap();
+        }
+    }
+}
+
+/// Every move with both labels and the grading inputs (mover's view), for tuning all classes.
+fn classes_cmd(csv_path: &str, cache: &str, out: &str, test_ids: Option<&str>) {
+    let games = read_games(csv_path);
+    let test: HashSet<String> = test_ids
+        .map(|p| {
+            let mut r = csv::Reader::from_path(p).expect("test csv");
+            r.records().map(|x| x.unwrap()[0].to_string()).collect()
+        })
+        .unwrap_or_default();
+    let mut w = csv::Writer::from_path(out).expect("out");
+    w.write_record([
+        "id",
+        "ply",
+        "test",
+        "label",
+        "ours",
+        "prev_label",
+        "best",
+        "cp_best",
+        "cp_second",
+        "cp_after",
+        "n_legal",
+        "in_check",
+        "capture",
+        "recapture",
+        "gives_check",
+        "lead",
+        "cp_prev",
+        "elo",
+    ])
+    .unwrap();
+    let pov = |s: Score, c: shakmaty::Color| match s {
+        Score::Cp(v) => {
+            if c == shakmaty::Color::White {
+                v
+            } else {
+                -v
+            }
+        }
+        Score::Mate { white_wins, moves } => {
+            let v = 10000 - 10 * moves as i32;
+            if white_wins == (c == shakmaty::Color::White) {
+                v
+            } else {
+                -v
+            }
+        }
+    };
+    for (id, rows) in &games {
+        let Some(game) = build(id, rows) else {
+            continue;
+        };
+        let Some(lines) = load_all(cache, id, &game) else {
+            continue;
+        };
+        let evals = to_evals(&game, &lines);
+        let r = review(&game, &evals);
+        for (i, row) in rows.iter().enumerate() {
+            let (Some(b), Some(a)) = (&evals[i], &evals[i + 1]) else {
+                continue;
+            };
+            let pos = &game.positions[i];
+            let c = pos.turn();
+            let mv = &game.moves[i].mv;
+            let recapture = i > 0
+                && game.moves[i - 1].mv.is_capture()
+                && mv.is_capture()
+                && game.moves[i - 1].mv.to() == mv.to();
+            w.write_record([
+                id.clone(),
+                row.ply.to_string(),
+                (test.contains(id) as u8).to_string(),
+                row.class.clone(),
+                r.moves[i]
+                    .as_ref()
+                    .map_or("-", |m| m.class.name())
+                    .to_lowercase(),
+                if i > 0 {
+                    rows[i - 1].class.clone()
+                } else {
+                    String::new()
+                },
+                ((b.best.as_deref() == Some(row.uci.as_str())) as u8).to_string(),
+                pov(b.score, c).to_string(),
+                b.second.map_or(String::new(), |s| pov(s, c).to_string()),
+                pov(a.score, c).to_string(),
+                pos.legal_moves().len().to_string(),
+                (pos.is_check() as u8).to_string(),
+                (mv.is_capture() as u8).to_string(),
+                (recapture as u8).to_string(),
+                (game.positions[i + 1].is_check() as u8).to_string(),
+                (br::material(pos, c) - br::material(pos, !c)).to_string(),
+                if i > 0 {
+                    evals[i - 1]
+                        .as_ref()
+                        .map_or(String::new(), |e| pov(e.score, c).to_string())
+                } else {
+                    String::new()
+                },
+                game.header(if c == shakmaty::Color::White {
+                    "WhiteElo"
+                } else {
+                    "BlackElo"
+                })
+                .unwrap_or("")
+                .to_string(),
             ])
             .unwrap();
         }
@@ -709,6 +884,12 @@ fn main() {
             args.get(4).map(String::as_str),
         ),
         Some("convert") => convert_cmd(&args[1], &args[2]),
+        Some("classes") => classes_cmd(
+            &args[1],
+            &args[2],
+            &args[3],
+            args.get(4).map(String::as_str),
+        ),
         Some("score") => score_cmd(&args[1], &args[2], args.get(3).map(String::as_str)),
         _ => eprintln!("usage: brilliant_bench analyze|score moves.csv cache/ ..."),
     }

@@ -16,6 +16,18 @@ fn win_curve(cp: i32, scale: f64) -> f64 {
     50.0 + 50.0 * (2.0 / (1.0 + (-0.00368208 * scale * cp).exp()) - 1.0)
 }
 
+/// Steepness of the expected-points curve for a player rating, fitted to chess.com's own
+/// labels (tools/src/bin/brilliant_bench.rs `classes`): about 0.75-0.8 around 800,
+/// the plain curve at 1500, and 2.7 for 2400+ (flat from there up to 3200).
+pub fn rating_scale(r: u32) -> f64 {
+    let r = r as f64;
+    if r <= 1500.0 {
+        (0.6 + 0.4 * r / 1500.0).max(0.75)
+    } else {
+        (1.0 + (r - 1500.0) * 1.7 / 900.0).min(2.7)
+    }
+}
+
 impl Score {
     /// Convert a side-to-move relative UCI score into White POV.
     pub fn from_uci(raw: RawScore, turn: Color) -> Score {
@@ -53,11 +65,7 @@ impl Score {
     /// 1500 (or no rating) is the plain lichess curve.
     pub fn expected_pct_for(self, color: Color, rating: Option<u32>) -> f64 {
         let w = match self {
-            Score::Cp(cp) => {
-                let scale =
-                    rating.map_or(1.0, |r| (0.6 + 0.4 * r as f64 / 1500.0).clamp(0.75, 1.35));
-                win_curve(cp, scale)
-            }
+            Score::Cp(cp) => win_curve(cp, rating.map_or(1.0, rating_scale)),
             Score::Mate { .. } => self.white_win_pct(),
         };
         if color == Color::White {

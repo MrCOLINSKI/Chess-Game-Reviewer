@@ -15,7 +15,8 @@ pub struct PosEval {
 }
 
 /// Win-chance loss (percentage points) separating Excellent | Good | Inaccuracy | Mistake | Blunder.
-pub const LOSS_THRESHOLDS: [u32; 4] = [2, 5, 10, 20];
+/// Fitted with `rating_scale` to chess.com's labels at ~800 and 2400+ (`brilliant_bench classes`).
+pub const LOSS_THRESHOLDS: [u32; 4] = [3, 6, 12, 25];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Class {
@@ -262,11 +263,11 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             };
 
             // Miss: the opponent's error handed you a winning position and you let it go.
-            // Falling into a losing position instead stays a Mistake/Blunder.
+            // Falling into a clearly lost position instead stays a Mistake/Blunder.
             if matches!(c, Class::Mistake | Class::Blunder)
                 && matches!(prev_class, Some(Class::Mistake | Class::Blunder))
                 && wp_before >= 65.0
-                && wp_after >= 40.0
+                && wp_after >= 20.0
             {
                 c = Class::Miss;
             }
@@ -382,8 +383,8 @@ mod tests {
         };
         // Lets the win go but stays about level: a miss.
         assert_eq!(run(-20), Class::Miss);
-        // Lets the win go and ends up losing: still a blunder.
-        assert_eq!(run(-300), Class::Blunder);
+        // Lets the win go and ends up clearly lost: still a blunder.
+        assert_eq!(run(-500), Class::Blunder);
     }
 
     #[test]
