@@ -261,7 +261,7 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
-    // Your lines: due, coming up and not yet drilled, each pickable; course filter.
+    // Your lines: a short session on top, lines by course, each pickable.
     {
         let p = run.tab(390, 860).await?;
         p.init_script(
@@ -272,21 +272,22 @@ async fn main() -> anyhow::Result<()> {
         p.goto(&format!("{base}#/openings")).await?;
         p.click(".crs-review", "to review today").await?;
         p.wait(".review-list h1").await?;
-        let heads = p
-            .eval("[...document.querySelectorAll('.review-list .op-section')].map(e => e.textContent).join('|')")
+        let groups = p
+            .eval("[...document.querySelectorAll('.rv-group')].map(e => e.querySelector('.rv-g-name b').textContent + ':' + e.querySelectorAll('.rv-line').length + ':' + e.querySelectorAll('.rv-line.due').length).join('|')")
             .await?;
         run.check(
-            heads == "Due today (2)|Coming up (1)|Not played from memory yet (1)",
-            format!("your lines grouped by when they're due ({heads})"),
+            groups
+                .as_str()
+                .is_some_and(|g| g.starts_with("Italian Game:3:1|") && g.ends_with(":1:1")),
+            format!("your lines grouped by course ({groups})"),
         );
-        p.click(".rv-filter .site-opt", "Italian Game").await?;
         run.check(
-            p.wait_for(".review-list .op-section", "Due today (1)", 5)
-                .await,
-            "course filter",
+            p.exists(".rv-session", "2 lines due").await
+                && p.exists(".rv-session-btns .btn", "Review 2 lines").await,
+            format!("session card ({})", p.text(".rv-session").await),
         );
         // Pick a line that isn't due: practise it, then come back to the list.
-        p.click(".rv-row:not(.due) button", "Practise now").await?;
+        p.click(".rv-line.done .rv-play", "").await?;
         run.check(
             p.wait_for(".lesson", "", 10).await
                 && p.eval("location.hash").await?.as_str() == Some("#/learn/italian/1/drill"),
@@ -308,19 +309,19 @@ async fn main() -> anyhow::Result<()> {
             "lesson opens step by step",
         );
         p.hash("#/learn/review").await?;
-        p.click(".rv-all", "").await?;
+        p.click(".rv-session-btns .btn", "Review 2 lines").await?;
         let h = p.eval("location.hash").await?;
         run.check(
             p.wait_for(".board", "", 10).await
                 && h.as_str().is_some_and(|h| h.starts_with("#/learn/")),
-            format!("review all starts the due lines ({h})"),
+            format!("the session starts the due lines ({h})"),
         );
         run.check(
             p.eval("sessionStorage.getItem('crs_review')")
                 .await?
                 .as_str()
                 == Some("1"),
-            "review all queues them",
+            "the session queues them",
         );
         let errors = p.errors();
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
@@ -357,18 +358,20 @@ async fn main() -> anyhow::Result<()> {
         );
         p.click(".crs-review", "to review today").await?;
         p.wait(".review-list h1").await?;
-        let heads = p
-            .eval("[...document.querySelectorAll('.review-list .op-section')].map(e => e.textContent).join('|')")
+        let groups = p
+            .eval(
+                "[...document.querySelectorAll('.rv-g-name b')].map(e => e.textContent).join('|')",
+            )
             .await?;
         run.check(
-            heads == "Due today (2)|Not played from memory yet (1)",
-            format!("explorer line listed with the course lines ({heads})"),
+            groups == "Italian Game|From the opening explorer",
+            format!("explorer line listed with the course lines ({groups})"),
         );
         run.check(
-            p.exists(".rv-row.due", "Amar Opening").await,
+            p.exists(".rv-line.due", "Amar Opening").await,
             "explorer line shows its opening",
         );
-        p.click(".rv-row.due:last-of-type button", "Review").await?;
+        p.click(".rv-line.due .rv-play", "Amar Opening").await?;
         let h = p.eval("location.hash").await?;
         run.check(
             p.wait_for(".board", "", 10).await && h.as_str() == Some("#/openings/0/learn/drill"),
