@@ -430,6 +430,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .sq-wrong { fill: rgba(220, 70, 60, 0.5); }
 .sq-check { fill: rgba(220, 60, 50, 0.55); }
 .sq-sel { fill: rgba(80, 140, 90, 0.45); }
+.sq-pre { fill: rgba(70, 120, 200, 0.42); }
 .tgt-dot { fill: rgba(30, 40, 35, 0.28); }
 .tgt-ring { fill: none; stroke: rgba(30, 40, 35, 0.28); stroke-width: 3.5; }
 .coord { font-size: 9.5px; font-weight: 700; font-family: var(--font-body); }

@@ -31,6 +31,12 @@ pub fn board_svg(s: &BoardState) -> String {
             square(&mut o, x, y, cls);
         }
     }
+    if let Some((f, t)) = s.premove {
+        for sq in [f, t] {
+            let (x, y) = xy(sq, s.flipped);
+            square(&mut o, x, y, r#"class="sq-pre""#);
+        }
+    }
     if let Some((sq, c)) = s.badge {
         let (x, y) = xy(sq, s.flipped);
         square(

@@ -292,6 +292,7 @@ fn SampleReview() -> impl IntoView {
                     verdict: None,
                     lifted: None,
                     hint: None,
+                    premove: None,
                 })
             }
         };

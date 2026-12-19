@@ -284,6 +284,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
             verdict: verdict.get(),
             lifted: lifted.get(),
             hint: None,
+            premove: None,
         })
     };
 

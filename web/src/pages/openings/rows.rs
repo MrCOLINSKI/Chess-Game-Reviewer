@@ -24,6 +24,7 @@ fn thumb(l: &Line) -> String {
         verdict: None,
         lifted: None,
         hint: None,
+        premove: None,
     })
 }
 

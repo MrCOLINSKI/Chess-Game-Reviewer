@@ -426,6 +426,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                 verdict: verdict.get(),
                 lifted: lifted.get(),
                 hint: hint_sq,
+                premove: None,
             })
         })
     };

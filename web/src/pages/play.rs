@@ -2,7 +2,7 @@
 //! The game in progress is kept in local storage, so a reload carries on where it was.
 use crate::app::{go, Route};
 use crate::services::engine::{level_label, DEFAULT_LEVEL, FULL, LEVELS};
-use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::ui::board::{board_svg, piece_id_at, premove_targets, targets, BoardState, PlayBoard};
 use crate::ui::icons::Ico;
 use crate::ui::sound;
 use crate::util;
@@ -79,6 +79,8 @@ pub fn Play() -> impl IntoView {
     let error = RwSignal::new(None::<String>);
     let selected = RwSignal::new(None::<u8>);
     let lifted = RwSignal::new(None::<u8>);
+    // A move queued during Stockfish's turn, played as soon as it's yours (if legal).
+    let premove = RwSignal::new(None::<(u8, u8)>);
     // Bumped to drop an engine reply that's no longer wanted (takeback, new game).
     let token = RwSignal::new(0u32);
     let drawn = StoredValue::new(usize::MAX);
@@ -187,6 +189,7 @@ pub fn Play() -> impl IntoView {
         over.set(None);
         error.set(None);
         selected.set(None);
+        premove.set(None);
         thinking.set(false);
         playing.set(true);
         save();
@@ -253,12 +256,14 @@ pub fn Play() -> impl IntoView {
         over.set(None);
         error.set(None);
         selected.set(None);
+        premove.set(None);
         save();
     };
 
     let resign = move |_| {
         token.update(|t| *t += 1);
         thinking.set(false);
+        premove.set(None);
         over.set(Some(Over::Resigned));
         save();
     };
@@ -314,8 +319,27 @@ pub fn Play() -> impl IntoView {
         set_timeout(engine_turn, Duration::from_millis(150));
     };
 
-    let on_square = move |sq: u8| {
+    // Play the queued move once it's your turn; drop it if it isn't legal any more.
+    Effect::new(move |_| {
         if !your_turn() {
+            return;
+        }
+        let Some((from, to)) = premove.get_untracked() else {
+            return;
+        };
+        premove.set(None);
+        set_timeout(
+            move || {
+                if your_turn() {
+                    try_move(from, to);
+                }
+            },
+            Duration::from_millis(90),
+        );
+    });
+
+    let on_square = move |sq: u8| {
+        if !playing.get_untracked() || over.get_untracked().is_some() {
             return;
         }
         let Some(pos) = positions.with_untracked(|p| p.last().cloned()) else {
@@ -326,6 +350,30 @@ pub fn Play() -> impl IntoView {
                 .piece_at(shakmaty::Square::new(s as u32))
                 .is_some_and(|p| p.color == side.get_untracked())
         };
+        if !your_turn() {
+            // Stockfish's turn: pick a premove (tap elsewhere to cancel it).
+            match selected.get_untracked() {
+                Some(from) if from == sq => selected.set(None),
+                // Tapping another of your pieces picks it instead; dragging onto one
+                // queues a recapture.
+                Some(from)
+                    if premove_targets(&pos, from).contains(&sq)
+                        && (!own(sq) || lifted.get_untracked().is_some()) =>
+                {
+                    selected.set(None);
+                    premove.set(Some((from, sq)));
+                }
+                _ if own(sq) => {
+                    premove.set(None);
+                    selected.set(Some(sq));
+                }
+                _ => {
+                    selected.set(None);
+                    premove.set(None);
+                }
+            }
+            return;
+        }
         match selected.get_untracked() {
             Some(from) if from == sq => selected.set(None),
             Some(_) if own(sq) => selected.set(Some(sq)),
@@ -342,7 +390,11 @@ pub fn Play() -> impl IntoView {
             let slide = drawn.get_value().wrapping_add(1) == n;
             drawn.set_value(n);
             let sel = selected.get();
-            let tg = sel.map(|f| targets(pos, f)).unwrap_or_default();
+            let tg = match sel {
+                Some(f) if your_turn() => targets(pos, f),
+                Some(f) => premove_targets(pos, f),
+                None => Vec::new(),
+            };
             board_svg(&BoardState {
                 pos,
                 flipped: side.get() == Color::Black,
@@ -355,6 +407,7 @@ pub fn Play() -> impl IntoView {
                 verdict: None,
                 lifted: lifted.get(),
                 hint: None,
+                premove: premove.get(),
             })
         })
     };
@@ -368,7 +421,10 @@ pub fn Play() -> impl IntoView {
         if let Some(e) = error.get() {
             return e;
         }
-        if thinking.get() {
+        let waiting = thinking.get() || !to_move();
+        if waiting && premove.get().is_some() {
+            "Stockfish is thinking\u{2026} Premove set.".into()
+        } else if waiting {
             "Stockfish is thinking\u{2026}".into()
         } else if positions.with(|p| p.last().is_some_and(|p| p.is_check())) {
             "Check. Your move.".into()

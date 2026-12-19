@@ -33,6 +33,7 @@ pub(super) fn thumb(ch: &Chapter) -> String {
         verdict: None,
         lifted: None,
         hint: None,
+        premove: None,
     })
 }
 

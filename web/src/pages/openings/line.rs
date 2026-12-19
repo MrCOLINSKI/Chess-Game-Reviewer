@@ -232,6 +232,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                 verdict: None,
                 lifted: lifted.get(),
                 hint: None,
+                premove: None,
             })
         })
     };

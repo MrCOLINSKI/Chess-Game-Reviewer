@@ -122,7 +122,6 @@ pub fn PlayBoard(
         };
         press.set_value(None);
         let dragged = lifted.get_untracked().is_some();
-        lifted.set(None);
         ghost.set(None);
         let to = board_el(&ev).and_then(|el| {
             square_from(
@@ -137,6 +136,8 @@ pub fn PlayBoard(
             _ if !dragged && deselect => on_square.run(from),
             _ => {}
         }
+        // Cleared after the drop, so `on_square` can tell a drag from a tap.
+        lifted.set(None);
     };
     let cancel = move |_: PointerEvent| {
         grabbing.set_value(false);

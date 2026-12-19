@@ -242,6 +242,7 @@ pub(super) fn RetryMistakes(
                 verdict,
                 lifted: lifted.get(),
                 hint: None,
+                premove: None,
             })
         }
     };

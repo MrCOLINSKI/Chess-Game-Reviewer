@@ -240,6 +240,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 verdict: None,
                 lifted: None,
                 hint: None,
+                premove: None,
             })
         }
     };

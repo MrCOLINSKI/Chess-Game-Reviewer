@@ -54,6 +54,8 @@ pub struct BoardState<'a> {
     pub lifted: Option<u8>,
     /// Puzzle hint: a bold ring on the piece that moves.
     pub hint: Option<u8>,
+    /// A move queued for when it's your turn (from, to).
+    pub premove: Option<(u8, u8)>,
 }
 
 fn xy(sq: u8, flipped: bool) -> (f64, f64) {
@@ -96,4 +98,45 @@ pub fn piece_id_at(pos: &Chess, sq: u8) -> Option<String> {
     pos.board()
         .piece_at(shakmaty::Square::new(sq as u32))
         .map(|p| piece_id(p.color, p.role))
+}
+
+/// Squares the piece on `from` could go to once the opponent has moved: its moves on an
+/// empty board (pawns: pushes and captures; kings: castling from the home square).
+pub fn premove_targets(pos: &Chess, from: u8) -> Vec<u8> {
+    use shakmaty::{attacks, Bitboard, Square};
+    let sq = Square::new(from as u32);
+    let Some(piece) = pos.board().piece_at(sq) else {
+        return Vec::new();
+    };
+    let mut bb = match piece.role {
+        Role::Pawn => {
+            let mut b = attacks::pawn_attacks(piece.color, sq);
+            let (step, home): (i32, u8) = if piece.color == Color::White {
+                (8, 1)
+            } else {
+                (-8, 6)
+            };
+            let one = from as i32 + step;
+            if (0..64).contains(&one) {
+                b.add(Square::new(one as u32));
+                if from / 8 == home {
+                    b.add(Square::new((one + step) as u32));
+                }
+            }
+            b
+        }
+        _ => attacks::attacks(sq, piece, Bitboard::EMPTY),
+    };
+    if piece.role == Role::King {
+        let home = if piece.color == Color::White { 4 } else { 60 };
+        let rights = pos.castles().castling_rights();
+        if from == home {
+            for (rook, to) in [(home + 3, home + 2), (home - 4, home - 2)] {
+                if rights.contains(Square::new(rook as u32)) {
+                    bb.add(Square::new(to as u32));
+                }
+            }
+        }
+    }
+    bb.into_iter().map(|s| s as u8).collect()
 }
