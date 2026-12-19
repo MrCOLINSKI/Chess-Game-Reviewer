@@ -41,6 +41,7 @@ pub fn Home() -> impl IntoView {
         }
         let u = clean_username(&input);
         if !u.is_empty() {
+            remember_player(site.get_untracked(), &u);
             go(Route::Games {
                 site: site.get_untracked(),
                 user: u,
@@ -106,6 +107,7 @@ pub fn Home() -> impl IntoView {
             <p class="form-hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && !valid() }>
                 "Usernames only contain letters, numbers, _ and -. You can also paste a profile link, or a Lichess game link."
             </p>
+            {recent_players()}
             <div class="home-alt">
                 <button class="link-btn" on:click=move |_| { crate::services::assets::prefetch_book(); show_pgn.update(|v| *v = !*v) }>
                     {move || if show_pgn.get() { "Hide PGN box" } else { "Or paste a PGN instead" }}
@@ -131,6 +133,7 @@ pub fn Home() -> impl IntoView {
         </section>
         <SampleReview/>
         </div>
+        <KeepGoing/>
         <section class="legend">
             <h2>"How moves are graded"</h2>
             <p class="muted">"Each move is scored by how much it lowered your winning chances compared with the engine\u{2019}s best move."</p>
@@ -341,5 +344,166 @@ fn SampleReview() -> impl IntoView {
                 }).collect_view()}
             </div>
         </aside>
+    }
+}
+
+const RECENT: &str = "recent_players";
+
+/// Players searched before, newest first: (site, username).
+fn recent() -> Vec<(Site, String)> {
+    util::store_get(RECENT)
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|e| {
+            let (s, u) = e.split_once(':')?;
+            let site = if s == "l" {
+                Site::Lichess
+            } else {
+                Site::ChessCom
+            };
+            (!u.is_empty()).then(|| (site, u.to_string()))
+        })
+        .collect()
+}
+
+fn remember_player(site: Site, user: &str) {
+    let mut list = recent();
+    list.retain(|(s, u)| !(*s == site && u.eq_ignore_ascii_case(user)));
+    list.insert(0, (site, user.to_string()));
+    list.truncate(4);
+    let text: Vec<String> = list
+        .iter()
+        .map(|(s, u)| format!("{}:{u}", if *s == Site::Lichess { "l" } else { "c" }))
+        .collect();
+    util::store_set(RECENT, &text.join(","));
+}
+
+/// One-tap links back to players searched before.
+fn recent_players() -> impl IntoView {
+    let list = recent();
+    (!list.is_empty()).then(|| {
+        view! {
+            <div class="recent-players">
+                <span class="muted small">"Recent"</span>
+                {list.into_iter().map(|(site, user)| {
+                    let href = Route::Games { site, user: user.clone(), month: None }.to_hash();
+                    let tag = if site == Site::Lichess { "Lichess" } else { "chess.com" };
+                    let title = format!("{user} on {tag}");
+                    view! { <a class="rp" href=href title=title>{user}<span class="rp-site">{tag}</span></a> }
+                }).collect_view()}
+            </div>
+        }
+    })
+}
+
+/// What to do next: today's puzzle, opening lines, puzzles and a game against Stockfish,
+/// each with the visitor's own progress.
+#[component]
+fn KeepGoing() -> impl IntoView {
+    use crate::pages::learn;
+    use crate::ui::icons::{piece, ui};
+    use review_core::course::courses;
+
+    let (daily_title, daily_sub) = match crate::pages::puzzles::daily_done() {
+        Some(true) => (
+            "Today\u{2019}s puzzle",
+            "Solved first try. A new one tomorrow.".to_string(),
+        ),
+        Some(false) => (
+            "Today\u{2019}s puzzle",
+            "Solved with help. A new one tomorrow.".to_string(),
+        ),
+        None => (
+            "Today\u{2019}s puzzle",
+            "The same position for everyone today. Can you find it?".to_string(),
+        ),
+    };
+
+    let due = learn::due_count();
+    let last = util::store_get("crs_last").and_then(|k| {
+        let (slug, i) = k.split_once('/')?;
+        let ci = learn::course_index(slug)?;
+        let i: usize = i.parse().ok()?;
+        courses()[ci]
+            .chapters
+            .get(i)
+            .map(|ch| (ci, i, ch.name.clone()))
+    });
+    let (op_title, op_sub, op_href) = if due > 0 {
+        (
+            format!(
+                "{due} opening line{} to review",
+                if due == 1 { "" } else { "s" }
+            ),
+            "Play them from memory before you forget them.".to_string(),
+            Route::ReviewDue.to_hash(),
+        )
+    } else if let Some((ci, i, ch)) = last {
+        (
+            format!("Continue the {}", courses()[ci].name),
+            format!("Chapter {}: {ch}", i + 1),
+            Route::Lesson(ci, i, false).to_hash(),
+        )
+    } else {
+        let first = courses().first();
+        (
+            "Learn an opening".to_string(),
+            first.map_or(
+                "Short lines with the reason for every move.".to_string(),
+                |c| {
+                    format!(
+                        "Start with the {}: {} short lines.",
+                        c.name,
+                        c.chapters.len()
+                    )
+                },
+            ),
+            first.map_or(Route::Openings.to_hash(), |_| Route::Course(0).to_hash()),
+        )
+    };
+
+    let rating: Option<u32> = util::store_get("puz_rating").and_then(|v| v.parse().ok());
+    let played: u32 = util::store_get("puz_played")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let pz_sub = match rating {
+        Some(r) if played > 0 => format!("Rating {r} \u{b7} {played} solved or tried"),
+        _ => "Tactics from real games, picked near your level.".to_string(),
+    };
+
+    let rows = [
+        (
+            piece("wn"),
+            daily_title.to_string(),
+            daily_sub,
+            Route::DailyPuzzle.to_hash(),
+        ),
+        (ui("book").to_string(), op_title, op_sub, op_href),
+        (
+            ui("bulb").to_string(),
+            "Puzzles".to_string(),
+            pz_sub,
+            Route::Puzzles.to_hash(),
+        ),
+        (
+            piece("bk"),
+            "Play Stockfish".to_string(),
+            "A full game at your strength, then review it.".to_string(),
+            Route::Play.to_hash(),
+        ),
+    ];
+    view! {
+        <section class="next">
+            <h2>"Keep improving"</h2>
+            <div class="next-list">
+                {rows.into_iter().map(|(ico, title, sub, href)| view! {
+                    <a class="next-row" href=href>
+                        <span class="next-ico" inner_html=ico></span>
+                        <span class="next-text"><b>{title}</b><span class="muted">{sub}</span></span>
+                        <span class="next-go" aria-hidden="true">"\u{203a}"</span>
+                    </a>
+                }).collect_view()}
+            </div>
+        </section>
     }
 }
