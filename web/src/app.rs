@@ -79,6 +79,8 @@ pub enum Route {
     ReviewNext,
     /// Sign in / profile.
     Account,
+    /// What the site stores.
+    Privacy,
 }
 
 impl Route {
@@ -156,6 +158,7 @@ impl Route {
             ["learn", "review"] => Route::ReviewDue,
             ["learn", "review", "next"] => Route::ReviewNext,
             ["account"] => Route::Account,
+            ["privacy"] => Route::Privacy,
             ["learn", slug] => crate::pages::learn::course_index(slug)
                 .map(Route::Course)
                 .unwrap_or(Route::Openings),
@@ -218,6 +221,7 @@ impl Route {
             Route::ReviewDue => "#/learn/review".into(),
             Route::ReviewNext => "#/learn/review/next".into(),
             Route::Account => "#/account".into(),
+            Route::Privacy => "#/privacy".into(),
             Route::BookLesson(i, d) => {
                 format!("#/openings/{i}/learn{}", if *d { "/drill" } else { "" })
             }
@@ -264,6 +268,7 @@ fn page_title(r: &Route) -> String {
         Route::Course(c) | Route::Lesson(c, ..) => course(*c),
         Route::ReviewDue | Route::ReviewNext => "Your lines".into(),
         Route::Account => "Profile".into(),
+        Route::Privacy => "Privacy".into(),
     };
     format!("{what} \u{b7} Hindsight")
 }
@@ -434,6 +439,7 @@ pub fn App() -> impl IntoView {
         Route::ReviewNext => view! { <WithBook><crate::pages::learn::Review/></WithBook> }.into_any(),
         Route::BookLesson(i, d) => view! { <WithBook><crate::pages::learn::BookLesson index=i drill=d/></WithBook> }.into_any(),
         Route::Account => view! { <crate::pages::profile::Account/> }.into_any(),
+        Route::Privacy => view! { <crate::pages::privacy::Privacy/> }.into_any(),
     }
     };
 
@@ -452,7 +458,9 @@ pub fn App() -> impl IntoView {
     };
     let on_puzzles = move || matches!(route.get(), Route::Puzzles | Route::DailyPuzzle);
     let on_review = move || {
-        !on_openings() && !on_puzzles() && !matches!(route.get(), Route::Account | Route::Play)
+        !on_openings()
+            && !on_puzzles()
+            && !matches!(route.get(), Route::Account | Route::Play | Route::Privacy)
     };
 
     view! {
@@ -482,6 +490,7 @@ pub fn App() -> impl IntoView {
         <main class="page">{page}</main>
         <footer class="footer">
             <span>"Stockfish 19 runs in your browser \u{b7} Not affiliated with chess.com or Lichess"</span>
+            <a class="footer-link" href="#/privacy">"Privacy"</a>
             <details>
                 <summary>"Credits"</summary>
                 <p>"Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com and Lichess public APIs. Puzzles and openings from Lichess open data (CC0). Pieces: Merida (Armando Hernandez Marroquin, GPLv2+), Celtic (Maurizio Monge, MIT), Kosal (Kosal Sen, CC BY 4.0), Classic (Cburnett, CC BY-SA 3.0)."</p>

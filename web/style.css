@@ -256,6 +256,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .footer details p { max-width: 640px; margin: 8px auto 0; }
 .footer details[open] { display: block; }
 .footer details[open] summary { margin-left: 0; }
+.footer-link { margin-left: 10px; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 
 /* buttons & inputs */
 .btn {
@@ -1117,4 +1118,28 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
   .next-row:nth-child(odd) { border-right: none; }
   .next-row:nth-child(2) { border-top: 1px solid var(--line); }
   .next-row { padding: 14px; gap: 12px; }
+}
+
+/* Privacy page */
+.privacy { max-width: 680px; margin: 16px auto 40px; }
+.pv-kicker { margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.privacy h1 { font-size: 36px; line-height: 1.15; margin: 0 0 14px; text-wrap: balance; }
+.pv-lede { font-size: 18px; line-height: 1.55; color: var(--muted); margin: 0 0 26px; }
+.pv-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 30px; }
+.pv-fact { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line)); border-radius: var(--radius); }
+.pv-fact b { font-family: var(--font-display); font-size: 17px; }
+.pv-fact span { font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+.privacy section { padding: 22px 0; border-top: 1px solid var(--line); }
+.privacy h2 { font-size: 22px; margin: 0 0 10px; }
+.privacy section p { margin: 0 0 12px; line-height: 1.65; }
+.privacy section p:last-child { margin-bottom: 0; }
+.pv-list { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 8px; line-height: 1.6; }
+.pv-list li::marker { color: var(--accent); }
+.privacy section .btn { margin-top: 4px; }
+.pv-updated { margin: 8px 0 0; padding-top: 18px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+@media (max-width: 640px) {
+  .privacy { margin-top: 4px; }
+  .privacy h1 { font-size: 28px; }
+  .pv-lede { font-size: 16.5px; }
+  .pv-facts { grid-template-columns: minmax(0, 1fr); }
 }
