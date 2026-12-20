@@ -1,5 +1,6 @@
 //! Tactics trainer over the bundled Lichess puzzles (CC0): tap a piece, tap where it goes.
 mod data;
+pub mod mine;
 mod run;
 use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
 use crate::ui::icons::Ico;
@@ -603,6 +604,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                                         }).collect_view()}
                                     </select>
                                 </label>
+                                {mistakes_link()}
                                 <a class="pz-daily-link" href="#/puzzles/daily">
                                     <span>"Daily puzzle"</span>
                                     <span class="muted">{move || match done_today.get() {
@@ -619,6 +621,21 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
             }}
         </section>
     }
+}
+
+/// "Your mistakes", once there are any.
+fn mistakes_link() -> Option<impl IntoView> {
+    let all = mine::deck();
+    if all.is_empty() {
+        return None;
+    }
+    let due = review_core::mistakes::due(&all, crate::pages::learn::today()).len();
+    Some(view! {
+        <a class="pz-daily-link" href="#/puzzles/mistakes">
+            <span>"Your mistakes"</span>
+            <span class="muted">{if due > 0 { format!("{due} to practise") } else { "All caught up".to_string() }}</span>
+        </a>
+    })
 }
 
 /// Today's date for the daily puzzle's heading, e.g. "17 December" (the puzzle changes at

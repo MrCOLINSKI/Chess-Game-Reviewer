@@ -472,32 +472,54 @@ fn KeepGoing() -> impl IntoView {
         _ => "Tactics from real games, picked near your level.".to_string(),
     };
 
+    // Saved mistakes from the visitor's own games, once there are any.
+    let mistakes = {
+        let all = crate::pages::puzzles::mine::deck();
+        let due = review_core::mistakes::due(&all, learn::today()).len();
+        (!all.is_empty()).then(|| {
+            (
+                ui("restart").to_string(),
+                if due > 0 {
+                    format!("{due} of your mistakes to practise")
+                } else {
+                    "Your mistakes".to_string()
+                },
+                if due > 0 {
+                    "Positions from your games. Find the better move this time.".to_string()
+                } else {
+                    format!("All caught up \u{b7} {} saved from your games", all.len())
+                },
+                Route::Mistakes.to_hash(),
+            )
+        })
+    };
     let rows = [
-        (
+        Some((
             piece("wn"),
             daily_title.to_string(),
             daily_sub,
             Route::DailyPuzzle.to_hash(),
-        ),
-        (ui("book").to_string(), op_title, op_sub, op_href),
-        (
+        )),
+        mistakes,
+        Some((ui("book").to_string(), op_title, op_sub, op_href)),
+        Some((
             ui("bulb").to_string(),
             "Puzzles".to_string(),
             pz_sub,
             Route::Puzzles.to_hash(),
-        ),
-        (
+        )),
+        Some((
             piece("bk"),
             "Play Stockfish".to_string(),
             "A full game at your strength, then review it.".to_string(),
             Route::Play.to_hash(),
-        ),
+        )),
     ];
     view! {
         <section class="next">
             <h2>"Keep improving"</h2>
             <div class="next-list">
-                {rows.into_iter().map(|(ico, title, sub, href)| view! {
+                {rows.into_iter().flatten().map(|(ico, title, sub, href)| view! {
                     <a class="next-row" href=href>
                         <span class="next-ico" inner_html=ico></span>
                         <span class="next-text"><b>{title}</b><span class="muted">{sub}</span></span>

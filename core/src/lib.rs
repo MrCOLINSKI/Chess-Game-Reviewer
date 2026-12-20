@@ -7,6 +7,7 @@ pub mod course;
 pub mod great;
 pub mod lichess;
 pub mod linked;
+pub mod mistakes;
 pub mod retry;
 pub mod review;
 

@@ -1,5 +1,6 @@
-//! "Retry your mistakes": after a review, the positions where a player went wrong come back
-//! as puzzles. Any move the engine rates as good as a "Good" move counts.
+//! "Retry your mistakes": positions where a player went wrong come back as puzzles, right
+//! after a review or later from "Your mistakes". Any move the engine rates as good as a
+//! "Good" move counts.
 use crate::services::engine;
 use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
 use crate::ui::icons::Ico;
@@ -9,12 +10,77 @@ use review_core::pgn::{move_squares, Game};
 use review_core::puzzle::move_between;
 use review_core::retry::good_enough;
 use review_core::review::{uci_to_move, PosEval, Review};
+use review_core::score::Score;
 use shakmaty::{san::San, Chess, Color, Move, Position};
 use std::sync::Arc;
 
 /// Depth for judging a move tried again: quick, and deep enough to tell good from bad.
 const CHECK_DEPTH: u32 = 14;
 const CHECK_MS: u32 = 2500;
+
+/// One position to try again.
+#[derive(Clone)]
+pub struct Spot {
+    /// Before the mistake, the player to move.
+    pub pos: Chess,
+    /// The move that led here, for the highlight.
+    pub last: Option<(u8, u8)>,
+    /// The move played in the game.
+    pub played: Move,
+    pub played_san: String,
+    /// The engine's best move and the position's evaluation, when known.
+    pub best: Option<Move>,
+    pub score: Option<Score>,
+    /// "mistake", "blunder"...
+    pub grade: String,
+    /// "23." or "23...".
+    pub move_no: String,
+    /// "You", "White" or "Black".
+    pub who: &'static str,
+    /// Where it's from (shown above the board), e.g. "vs magnus, 12 Dec".
+    pub from: Option<String>,
+}
+
+/// The spots for the given plies of a reviewed game.
+pub fn game_spots(
+    game: &Game,
+    evals: &[Option<PosEval>],
+    review: &Review,
+    plies: &[usize],
+    own: bool,
+) -> Vec<Spot> {
+    plies
+        .iter()
+        .map(|&p| {
+            let pos = game.positions[p - 1].clone();
+            let e = evals.get(p - 1).and_then(|e| e.as_ref());
+            let best = e
+                .and_then(|e| e.best.as_deref())
+                .and_then(|u| uci_to_move(&pos, u));
+            Spot {
+                last: (p >= 2).then(|| move_squares(&game.moves[p - 2].mv)),
+                played: game.moves[p - 1].mv,
+                played_san: game.moves[p - 1].san.clone(),
+                best,
+                score: e.map(|e| e.score),
+                grade: review
+                    .moves
+                    .get(p - 1)
+                    .and_then(|m| m.as_ref())
+                    .map(|m| m.class.name().to_lowercase())
+                    .unwrap_or_default(),
+                move_no: format!("{}{}", p.div_ceil(2), if p % 2 == 1 { "." } else { "..." }),
+                who: match (own, p % 2 == 1) {
+                    (true, _) => "You",
+                    (false, true) => "White",
+                    (false, false) => "Black",
+                },
+                from: None,
+                pos,
+            }
+        })
+        .collect()
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum St {
@@ -32,20 +98,23 @@ enum St {
 }
 
 #[component]
-pub(super) fn RetryMistakes(
-    game: Arc<Game>,
-    evals: Vec<Option<PosEval>>,
-    review: Review,
-    /// Plies of the moves to retry (see `review_core::retry::mistakes`).
-    plies: Vec<usize>,
-    /// The player's own game ("You played"); otherwise the side is named.
-    own: bool,
+pub fn RetryMistakes(
+    spots: Vec<Spot>,
+    #[prop(into)] title: String,
+    /// Label of the button that closes it.
+    back: &'static str,
+    /// The line under the toolbar.
+    note: &'static str,
+    /// Each position's first try: (index, found).
+    #[prop(optional, into)]
+    on_result: Option<Callback<(usize, bool)>>,
+    /// Offer to go through them all again at the end.
+    #[prop(default = true)]
+    again_at_end: bool,
     #[prop(into)] on_close: Callback<()>,
 ) -> impl IntoView {
-    let total = plies.len();
-    let plies = Arc::new(plies);
-    let evals = Arc::new(evals);
-    let review = Arc::new(review);
+    let total = spots.len();
+    let spots = Arc::new(spots);
     let idx = RwSignal::new(0usize);
     let st = RwSignal::new(St::YourMove);
     // The move tried on the board, and the position after it.
@@ -56,42 +125,35 @@ pub(super) fn RetryMistakes(
     let found = RwSignal::new(vec![None::<bool>; total]);
     let token = StoredValue::new(0u32);
 
-    let ply = {
-        let plies = plies.clone();
-        move || plies.get(idx.get()).copied().unwrap_or(1)
+    let spot = {
+        let spots = spots.clone();
+        move || spots[idx.get().min(total.saturating_sub(1))].clone()
     };
-    let start_pos = {
-        let game = game.clone();
-        let ply = ply.clone();
-        move || game.positions[ply() - 1].clone()
-    };
-    let best = {
-        let (evals, ply, start_pos) = (evals.clone(), ply.clone(), start_pos.clone());
-        move || -> Option<(Move, shakmaty::san::San, review_core::score::Score)> {
-            let e = evals.get(ply() - 1)?.as_ref()?;
-            let pos = start_pos();
-            let m = uci_to_move(&pos, e.best.as_deref()?)?;
-            Some((m, San::from_move(&pos, m), e.score))
-        }
+    let spot_now = {
+        let spots = spots.clone();
+        move || spots[idx.get_untracked().min(total.saturating_sub(1))].clone()
     };
     let record = move |ok: bool| {
+        let i = idx.get_untracked();
+        let mut first = false;
         found.update(|f| {
-            if let Some(slot) = f.get_mut(idx.get_untracked()) {
+            if let Some(slot) = f.get_mut(i) {
+                first = slot.is_none();
                 slot.get_or_insert(ok);
             }
         });
+        if first {
+            if let Some(cb) = on_result {
+                cb.run((i, ok));
+            }
+        }
     };
 
     let try_move = {
-        let (game, start_pos, best, ply, evals) = (
-            game.clone(),
-            start_pos.clone(),
-            best.clone(),
-            ply.clone(),
-            evals.clone(),
-        );
+        let spot_now = spot_now.clone();
         move |from: u8, to: u8| {
-            let pos = start_pos();
+            let sp = spot_now();
+            let pos = sp.pos.clone();
             let Some(m) = move_between(&pos, from, to, None) else {
                 return;
             };
@@ -99,23 +161,18 @@ pub(super) fn RetryMistakes(
             sound::play_move(&pos, &m);
             let after = pos.clone().play(m).expect("legal move");
             tried.set(Some((after.clone(), m)));
-            // The position's evaluation (its best move may be missing: then every move is
-            // checked with the engine).
-            let Some(best_score) = evals
-                .get(ply() - 1)
-                .and_then(|e| e.as_ref())
-                .map(|e| e.score)
-            else {
+            // Without an evaluation there is nothing to judge against.
+            let Some(best_score) = sp.score else {
                 tried.set(None);
                 return;
             };
-            if best().is_some_and(|(b, _, _)| b == m) {
+            if sp.best == Some(m) {
                 st.set(St::Right(true));
                 record(true);
                 sound::play("solved");
                 return;
             }
-            if m == game.moves[ply() - 1].mv {
+            if m == sp.played {
                 st.set(St::Same);
                 record(false);
                 sound::play("wrong");
@@ -153,12 +210,12 @@ pub(super) fn RetryMistakes(
     };
 
     let on_square = {
-        let start_pos = start_pos.clone();
+        let spot_now = spot_now.clone();
         move |sq: u8| {
             if st.get_untracked() != St::YourMove {
                 return;
             }
-            let pos = start_pos();
+            let pos = spot_now().pos;
             let own = |s: u8| {
                 pos.board()
                     .piece_at(shakmaty::Square::new(s as u32))
@@ -204,17 +261,12 @@ pub(super) fn RetryMistakes(
     };
 
     let board = {
-        let (game, start_pos, best, ply) =
-            (game.clone(), start_pos.clone(), best.clone(), ply.clone());
+        let spot = spot.clone();
         move || {
-            let p = ply();
-            let pos0 = start_pos();
+            let sp = spot();
             let (pos, last) = match tried.get() {
                 Some((after, m)) => (after, Some(move_squares(&m))),
-                None => (
-                    pos0.clone(),
-                    (p >= 2).then(|| move_squares(&game.moves[p - 2].mv)),
-                ),
+                None => (sp.pos.clone(), sp.last),
             };
             let s = st.get();
             let verdict = match (
@@ -226,13 +278,13 @@ pub(super) fn RetryMistakes(
                 _ => None,
             };
             let arrow = (s == St::Shown)
-                .then(|| best().map(|(m, _, _)| move_squares(&m)))
+                .then(|| sp.best.map(|m| move_squares(&m)))
                 .flatten();
             let sel = selected.get();
             let tg = sel.map(|f| targets(&pos, f)).unwrap_or_default();
             board_svg(&BoardState {
                 pos: &pos,
-                flipped: pos0.turn() == Color::Black,
+                flipped: sp.pos.turn() == Color::Black,
                 last,
                 badge: None,
                 arrow,
@@ -247,12 +299,12 @@ pub(super) fn RetryMistakes(
         }
     };
     let piece_at = {
-        let start_pos = start_pos.clone();
-        move |sq: u8| piece_id_at(&start_pos(), sq)
+        let spot_now = spot_now.clone();
+        move |sq: u8| piece_id_at(&spot_now().pos, sq)
     };
     let side = {
-        let start_pos = start_pos.clone();
-        move || start_pos().turn()
+        let spot = spot.clone();
+        move || spot().pos.turn()
     };
     let flipped = {
         let side = side.clone();
@@ -260,29 +312,20 @@ pub(super) fn RetryMistakes(
     };
 
     let bubble = {
-        let (game, review, best, ply) = (game.clone(), review.clone(), best.clone(), ply.clone());
+        let spot = spot.clone();
         move || {
-            let p = ply();
-            let played = &game.moves[p - 1];
-            let grade = review
-                .moves
-                .get(p - 1)
-                .and_then(|m| m.as_ref())
-                .map(|m| m.class.name().to_lowercase())
+            let sp = spot();
+            let best_san = sp
+                .best
+                .map(|m| San::from_move(&sp.pos, m).to_string())
                 .unwrap_or_default();
-            let move_no = format!("{}{}", p.div_ceil(2), if p % 2 == 1 { "." } else { "..." });
-            let best_san = best().map(|(_, s, _)| s.to_string()).unwrap_or_default();
+            let move_no = sp.move_no.clone();
             let (title, text, cls) = match st.get() {
                 St::YourMove => (
                     "Find a better move".to_string(),
                     format!(
-                        "{} played {move_no} {}, a {grade}.",
-                        match (own, p % 2 == 1) {
-                            (true, _) => "You",
-                            (false, true) => "White",
-                            (false, false) => "Black",
-                        },
-                        played.san
+                        "{} played {move_no} {}, a {}.",
+                        sp.who, sp.played_san, sp.grade
                     ),
                     "",
                 ),
@@ -320,12 +363,13 @@ pub(super) fn RetryMistakes(
                 "bad" => view! { <span class="pz-ico bad" inner_html=crate::ui::icons::ui("cross")></span> }.into_any(),
                 "hint" => view! { <span class="pz-ico hint" inner_html=crate::ui::icons::ui("bulb")></span> }.into_any(),
                 _ => {
-                    let k = if p % 2 == 1 { "wk" } else { "bk" };
+                    let k = if sp.pos.turn() == Color::White { "wk" } else { "bk" };
                     view! { <span class="pz-side" inner_html=crate::ui::icons::piece(k)></span> }.into_any()
                 }
             };
             view! {
                 <div class=format!("pz-bubble {cls}")>
+                    {sp.from.clone().map(|f| view! { <div class="pz-from">{f}</div> })}
                     <div class="pz-bubble-title">{ico}{title}</div>
                     {(!text.is_empty()).then(|| view! { <div class="pz-bubble-text">{text}</div> })}
                 </div>
@@ -356,8 +400,8 @@ pub(super) fn RetryMistakes(
     view! {
         <section class="retry">
             <div class="retry-head">
-                <button class="btn ghost" on:click=move |_| on_close.run(())><Ico name="back"/>"Back to review"</button>
-                <h2>{if own { "Retry your mistakes" } else { "Retry the mistakes" }}</h2>
+                <button class="btn ghost" on:click=move |_| on_close.run(())><Ico name="back"/>{back}</button>
+                <h2>{title}</h2>
                 <span class="muted small" data-retry-step=move || idx.get()>{progress}</span>
             </div>
             {move || if st.get() == St::Finished {
@@ -372,8 +416,8 @@ pub(super) fn RetryMistakes(
                             "found on the first try. The others are worth another look."
                         }}</p>
                         <div class="row">
-                            <button class="btn" on:click=move |_| restart()><Ico name="restart"/>"Again"</button>
-                            <button class="btn primary" on:click=move |_| on_close.run(())>"Back to review"</button>
+                            {again_at_end.then(|| view! { <button class="btn" on:click=move |_| restart()><Ico name="restart"/>"Again"</button> })}
+                            <button class="btn primary" on:click=move |_| on_close.run(())>{back}</button>
                         </div>
                     </div>
                 }.into_any()
@@ -388,7 +432,7 @@ pub(super) fn RetryMistakes(
                         </div>
                         <div class="panel pz-panel">
                             <div class="pz-toolbar">{toolbar}</div>
-                            <p class="muted small">"Positions from this game where a move lost a lot. Any move the engine rates as good counts, not only its first choice."</p>
+                            <p class="muted small">{note}</p>
                         </div>
                     </div>
                 }.into_any()

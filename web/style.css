@@ -1143,3 +1143,24 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
   .pv-lede { font-size: 16.5px; }
   .pv-facts { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Your mistakes */
+.kept-note { display: flex; justify-content: center; gap: 6px; margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; }
+.kept-note:hover { color: var(--text); }
+.pz-from { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; letter-spacing: .01em; }
+.mis-lede { margin: -4px 0 20px; max-width: 60ch; }
+.mis-empty { padding: 28px 24px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); border-radius: var(--radius); max-width: 640px; }
+.mis-empty p { margin: 6px 0 0; max-width: 52ch; }
+.mis-list { margin-top: 4px; }
+.mis-list .rv-lines { border-top: none; }
+.mis-list .rv-line:first-child { border-top: none; }
+.rv-play.mis-row { grid-template-columns: 48px minmax(0, 1fr) auto; padding-left: 12px; }
+.mis-thumb { width: 48px; height: 48px; }
+.mis-row .rv-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.mis-row .rv-name b { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mis-row .rv-when { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 760px) {
+  .rv-play.mis-row { grid-template-columns: 44px minmax(0, 1fr); row-gap: 2px; }
+  .mis-thumb { width: 44px; height: 44px; grid-row: span 2; }
+  .mis-row .rv-when { grid-column: 2; }
+}

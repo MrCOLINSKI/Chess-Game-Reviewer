@@ -81,6 +81,8 @@ pub enum Route {
     Account,
     /// What the site stores.
     Privacy,
+    /// Positions from the player's own games where they went wrong.
+    Mistakes,
 }
 
 impl Route {
@@ -137,6 +139,7 @@ impl Route {
             ["play"] => Route::Play,
             ["puzzles"] => Route::Puzzles,
             ["puzzles", "daily"] => Route::DailyPuzzle,
+            ["puzzles", "mistakes"] => Route::Mistakes,
             ["openings"] => Route::Openings,
             ["openings", "family", f] => Route::OpeningFamily(dec(f)),
             ["openings", i] => i
@@ -206,6 +209,7 @@ impl Route {
             Route::Play => "#/play".into(),
             Route::Puzzles => "#/puzzles".into(),
             Route::DailyPuzzle => "#/puzzles/daily".into(),
+            Route::Mistakes => "#/puzzles/mistakes".into(),
             Route::Openings => "#/openings".into(),
             Route::OpeningFamily(f) => format!("#/openings/family/{}", enc(f)),
             Route::Opening(i, false) => format!("#/openings/{i}"),
@@ -263,6 +267,7 @@ fn page_title(r: &Route) -> String {
         Route::Play => "Play Stockfish".into(),
         Route::Puzzles => "Puzzles".into(),
         Route::DailyPuzzle => "Daily puzzle".into(),
+        Route::Mistakes => "Your mistakes".into(),
         Route::OpeningFamily(f) => f.clone(),
         Route::Openings | Route::Opening(..) | Route::BookLesson(..) => "Openings".into(),
         Route::Course(c) | Route::Lesson(c, ..) => course(*c),
@@ -406,6 +411,7 @@ pub fn App() -> impl IntoView {
                 | Route::OpeningFamily(_)
                 | Route::Course(_)
                 | Route::ReviewDue
+                | Route::Mistakes
         ) {
             pulled.track();
         }
@@ -426,6 +432,7 @@ pub fn App() -> impl IntoView {
         Route::Play => view! { <crate::pages::play::Play/> }.into_any(),
         Route::Puzzles => view! { <crate::pages::puzzles::Puzzles/> }.into_any(),
         Route::DailyPuzzle => view! { <crate::pages::puzzles::Puzzles daily=true/> }.into_any(),
+        Route::Mistakes => view! { <crate::pages::puzzles::mine::MyMistakes/> }.into_any(),
         // The openings pages need the opening book, which is fetched on first use.
         Route::Openings => view! { <WithBook><crate::pages::openings::Openings/></WithBook> }.into_any(),
         Route::OpeningFamily(f) => view! { <WithBook><crate::pages::openings::Openings family=f.clone()/></WithBook> }.into_any(),
@@ -456,7 +463,12 @@ pub fn App() -> impl IntoView {
                 | Route::ReviewNext
         )
     };
-    let on_puzzles = move || matches!(route.get(), Route::Puzzles | Route::DailyPuzzle);
+    let on_puzzles = move || {
+        matches!(
+            route.get(),
+            Route::Puzzles | Route::DailyPuzzle | Route::Mistakes
+        )
+    };
     let on_review = move || {
         !on_openings()
             && !on_puzzles()

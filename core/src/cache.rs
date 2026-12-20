@@ -11,7 +11,7 @@ use crate::score::Score;
 /// Bump when the format or grading inputs change, so stale entries are ignored.
 pub const VERSION: u32 = 1;
 
-fn enc_score(s: Score) -> String {
+pub fn enc_score(s: Score) -> String {
     match s {
         Score::Cp(cp) => format!("c{cp}"),
         Score::Mate { white_wins, moves } => {
@@ -20,7 +20,7 @@ fn enc_score(s: Score) -> String {
     }
 }
 
-fn dec_score(s: &str) -> Option<Score> {
+pub fn dec_score(s: &str) -> Option<Score> {
     if let Some(cp) = s.strip_prefix('c') {
         return cp.parse().ok().map(Score::Cp);
     }

@@ -22,6 +22,8 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let show_arrow = RwSignal::new(true);
     // "Retry your mistakes" open over the review.
     let retrying = RwSignal::new(false);
+    // The player's own mistakes from this game kept in "Your mistakes".
+    let kept = RwSignal::new(0usize);
     let user_color = data.user_color;
 
     // Navigation shared by buttons, keyboard and clicks.
@@ -127,6 +129,11 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     };
     // The player's own game, once reviewed: logged for the profile's favourite openings.
     if let Some(color) = data.user_color {
+        let vs = if color == Color::White {
+            data.black.name.clone()
+        } else {
+            data.white.name.clone()
+        };
         let book_name = openings
             .iter()
             .rev()
@@ -142,6 +149,15 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             if done == Some(true) || refined.get() < positions || !complete.get() {
                 return done.unwrap_or(false);
             }
+            kept.set(rev.with_untracked(|r| {
+                crate::pages::puzzles::mine::save_review(
+                    &game,
+                    r,
+                    &evals.get_untracked(),
+                    color,
+                    &vs,
+                )
+            }));
             if let Some(name) = &name {
                 let white = color == Color::White;
                 let side = rev.with_untracked(|r| {
@@ -405,6 +421,12 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 </div>
                 <div class="counts">{rows}</div>
                 {retry_button(&r, done && refined.get() == progress.get().1)}
+                {move || (kept.get() > 0).then(|| view! {
+                    <a class="kept-note" href="#/puzzles/mistakes">
+                        {format!("{} saved to Your mistakes", if kept.get() == 1 { "1 position".to_string() } else { format!("{} positions", kept.get()) })}
+                        <span aria-hidden="true">"\u{203a}"</span>
+                    </a>
+                })}
             }
         }
     };
@@ -440,8 +462,13 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 move || {
                     let r = rev.get_untracked();
                     let plies = review_core::retry::mistakes(&r, user_color);
+                    let own = user_color.is_some();
+                    let spots = game_spots(&game, &evals.get_untracked(), &r, &plies, own);
                     view! {
-                        <RetryMistakes game=game.clone() evals=evals.get_untracked() review=r plies=plies own=user_color.is_some()
+                        <RetryMistakes spots=spots
+                            title=if own { "Retry your mistakes" } else { "Retry the mistakes" }
+                            back="Back to review"
+                            note="Positions from this game where a move lost a lot. Any move the engine rates as good counts, not only its first choice."
                             on_close=move |_| retrying.set(false)/>
                     }
                 }
