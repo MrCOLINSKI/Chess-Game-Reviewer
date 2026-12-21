@@ -158,6 +158,11 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
         .into_any()
     };
 
+    let placeholder = match family {
+        Some(f) => format!("Search the {f}"),
+        None => "Search: Sicilian, King's Gambit, B90, 1. e4 e5 2. f4\u{2026}".to_string(),
+    };
+
     // Searching or filtering: results go straight under the search bar, courses step aside.
     let browsing = Memo::new(move |_| {
         query.with(|q| q.trim().is_empty()) && !gambits.get() && family.is_none()
@@ -166,12 +171,12 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
     view! {
         <section class="openings">
             <div class="pz-head op-explorer-head">
-                <h1>"Openings"</h1>
-                <div class="muted small">{format!("{total} openings · {done_count} practised")}</div>
+                <h1>{family.unwrap_or("Openings")}</h1>
+                {family.is_none().then(|| view! { <div class="muted small">{format!("{total} openings · {done_count} practised")}</div> })}
             </div>
             <div class="search op-search">
                 <span class="search-icon" aria-hidden="true"><Ico name="search"/></span>
-                <input type="search" placeholder="Search: Sicilian, King's Gambit, B90, 1. e4 e5 2. f4…" aria-label="Search openings"
+                <input type="search" placeholder=placeholder aria-label="Search openings"
                     prop:value=move || query.get() on:input=move |ev| query.set(event_target_value(&ev))/>
             </div>
             <div class="toolbar">
@@ -180,8 +185,8 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
                     <button class="chip" class:active=move || gambits.get() aria-pressed=move || gambits.get().to_string() on:click=move |_| gambits.set(true)>"Gambits"</button>
                 </div>
                 <div class="row op-family-actions">
-                    {family.map(|f| view! {
-                        <button class="btn ghost" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>{f}</button>
+                    {family.is_some().then(|| view! {
+                        <button class="btn ghost" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>"Openings"</button>
                     })}
                     <button class="btn primary" on:click=move |_| drill()>"Practise a random line"</button>
                 </div>

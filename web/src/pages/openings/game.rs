@@ -98,6 +98,40 @@ impl Game {
         });
     }
 
+    /// Opens the game so far (book moves and all) in the game review.
+    pub(super) fn review(self, opening: &str) {
+        let side = self.side.get_untracked();
+        let bot = format!("Stockfish ({})", level_label(self.elo.get_untracked()));
+        let (white, black) = if side == Color::White {
+            ("You".to_string(), bot)
+        } else {
+            (bot, "You".to_string())
+        };
+        let res = self
+            .positions
+            .with_untracked(|ps| review_core::play::ending(ps))
+            .map_or("*", |e| e.result);
+        let d = js_sys::Date::new_0();
+        let date = format!(
+            "{}.{:02}.{:02}",
+            d.get_full_year(),
+            d.get_month() + 1,
+            d.get_date()
+        );
+        let headers = [
+            ("Event", format!("{opening} vs Stockfish")),
+            ("Date", date),
+            ("White", white),
+            ("Black", black),
+            ("Result", res.to_string()),
+        ];
+        let text = self
+            .sans
+            .with_untracked(|sv| review_core::play::to_pgn(&headers, sv, res));
+        crate::util::session_set("pgn", &text);
+        crate::app::go(crate::app::Route::Pgn);
+    }
+
     /// A Retry button while Stockfish's last move failed.
     pub(super) fn retry_button(self) -> impl IntoView {
         move || {

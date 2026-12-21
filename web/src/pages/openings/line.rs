@@ -256,7 +256,9 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
             .is_some_and(|t| matches!(t.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
+        // The board handles its own keys while it has focus.
         if typing
+            || ev.default_prevented()
             || ev.ctrl_key()
             || ev.meta_key()
             || ev.alt_key()
@@ -304,6 +306,34 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                 .collect_view()
         })
     };
+
+    // Keep the current move visible inside the list (never scroll the page).
+    let list_ref = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        ply.track();
+        sans.track();
+        request_animation_frame(move || {
+            let Some(list) = list_ref.get_untracked() else {
+                return;
+            };
+            let Some(cur) = list
+                .query_selector(".mv.current")
+                .ok()
+                .flatten()
+                .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+            else {
+                list.set_scroll_top(0);
+                return;
+            };
+            let (top, h) = (cur.offset_top(), cur.offset_height());
+            let (view_top, view_h) = (list.scroll_top(), list.client_height());
+            if top < view_top + 4 {
+                list.set_scroll_top((top - 40).max(0));
+            } else if top + h > view_top + view_h - 4 {
+                list.set_scroll_top(top + h - view_h + 40);
+            }
+        });
+    });
 
     let next_lines = next_lines(line);
     let next_practice = next_lines.first().copied();
@@ -428,6 +458,9 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                             }.into_any(),
                             Mode::Play => view! {
                                 <button class="btn" on:click=move |_| watch()>"Back to the line"</button>
+                                {move || (len() > n).then(|| view! {
+                                    <button class="btn primary op-review" on:click=move |_| g.review(name)>"Review this game"</button>
+                                })}
                             }.into_any(),
                         }}
                     </div>
@@ -436,7 +469,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                         <button class="btn" class:primary=move || { mode.get() == Mode::Practice && ply.get() >= n }
                             on:click=move |_| start_play()>{move || if mode.get() == Mode::Play { "New game".to_string() } else { format!("Play it out as {}", side_label()) }}</button>
                     </div>
-                    <div class="card movelist">{move_list}</div>
+                    <div class="card movelist" node_ref=list_ref>{move_list}</div>
                     {(n > named).then(|| view! {
                         <div class="op-legend muted small">
                             <span><i class="lg named"></i>"Named line"</span>

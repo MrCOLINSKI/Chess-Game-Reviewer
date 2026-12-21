@@ -87,6 +87,34 @@ pub fn choose_move(pos: &Chess, from: u8, to: u8, play: impl FnOnce(Move) + 'sta
     }
 }
 
+/// Moves focus to the next (or previous) piece in the promotion picker, whose only
+/// children are the pieces.
+fn step_pick(ev: &leptos::ev::KeyboardEvent, forward: bool) {
+    use wasm_bindgen::JsCast;
+    let Some(dialog) = ev
+        .current_target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+    else {
+        return;
+    };
+    let active = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .filter(|a| a.parent_element().is_some_and(|p| p == dialog));
+    let next = match (active, forward) {
+        (Some(a), true) => a
+            .next_element_sibling()
+            .or_else(|| dialog.first_element_child()),
+        (Some(a), false) => a
+            .previous_element_sibling()
+            .or_else(|| dialog.last_element_child()),
+        (None, _) => dialog.first_element_child(),
+    };
+    if let Some(b) = next.and_then(|p| p.dyn_into::<web_sys::HtmlElement>().ok()) {
+        let _ = b.focus();
+    }
+}
+
 /// "white knight" for a sprite id like "wn".
 fn piece_name(id: &str) -> String {
     let mut c = id.chars();
@@ -142,6 +170,10 @@ pub fn PlayBoard(
     let ghost = RwSignal::new(None::<(String, f64)>);
     let ghost_el = NodeRef::<leptos::svg::Svg>::new();
     let cursor = RwSignal::new(None::<u8>);
+    // Space is down on the board: a button focused before it's let go would be clicked by
+    // its release, so the promotion picker takes focus only then.
+    let space_held = StoredValue::new(false);
+    let first_pick = NodeRef::<leptos::html::Button>::new();
     let said = RwSignal::new(String::new());
     let board_el = |ev: &PointerEvent| {
         ev.current_target()
@@ -299,6 +331,7 @@ pub fn PlayBoard(
             "ArrowRight" => step(1, 0),
             "Enter" | " " => {
                 ev.prevent_default();
+                space_held.set_value(ev.key() == " ");
                 cursor.set(Some(sq));
                 on_square.run(sq);
                 describe(sq);
@@ -317,6 +350,17 @@ pub fn PlayBoard(
         cursor.set(Some(sq));
         describe(sq);
     };
+    let ask_key = PROMO.with(Clone::clone);
+    let key_up = move |ev: KeyboardEvent| {
+        if ev.key() == " " && space_held.get_value() {
+            space_held.set_value(false);
+            if ask_key.with_untracked(Option::is_some) {
+                if let Some(b) = first_pick.get_untracked() {
+                    let _ = b.focus();
+                }
+            }
+        }
+    };
     let focused = move |_| {
         if cursor.get_untracked().is_none() {
             cursor.set(Some(start_square()));
@@ -332,10 +376,9 @@ pub fn PlayBoard(
     // Promotion picker: a column of pieces from the promotion square toward the middle.
     let ask = PROMO.with(Clone::clone);
     let hit = NodeRef::<leptos::html::Div>::new();
-    let first_pick = NodeRef::<leptos::html::Button>::new();
     let ask_open = ask.clone();
     Effect::new(move |_| {
-        if ask_open.get().is_some() {
+        if ask_open.get().is_some() && !space_held.get_value() {
             request_animation_frame(move || {
                 if let Some(b) = first_pick.get_untracked() {
                     let _ = b.focus();
@@ -371,7 +414,16 @@ pub fn PlayBoard(
             view! {
                 <div class="promo-veil" on:pointerdown=move |ev: PointerEvent| { ev.prevent_default(); close(None) }></div>
                 <div class="promo" role="dialog" aria-label="Promote to"
-                    on:keydown=move |ev: KeyboardEvent| if ev.key() == "Escape" { ev.prevent_default(); close(None) }>
+                    on:keydown=move |ev: KeyboardEvent| match ev.key().as_str() {
+                        "Escape" => { ev.prevent_default(); close(None) }
+                        // Arrow keys step through the pieces, wrapping round.
+                        k @ ("ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight") => {
+                            ev.prevent_default();
+                            let fwd = matches!(k, "ArrowDown" | "ArrowRight") == down;
+                            step_pick(&ev, fwd);
+                        }
+                        _ => {}
+                    }>
                     {roles.into_iter().enumerate().map(|(i, (role, ch, name))| {
                         let row = if down { r as usize + i } else { (r as usize).saturating_sub(i) };
                         let style = format!("left:{}%;top:{}%", f64::from(c) * 12.5, row as f64 * 12.5);
@@ -389,14 +441,18 @@ pub fn PlayBoard(
     };
 
     // Touch events follow the pointer events: cancelling the touch that grabbed a
-    // piece stops the page from scrolling under the drag. Needs a non-passive listener,
+    // piece stops the page from scrolling under the drag, and cancelling its end stops the
+    // browser's follow-up click. Needs a non-passive listener,
     // removed again (and its closure freed) when the board goes away.
     let listener = StoredValue::new_local(None::<TouchGuard>);
     Effect::new(move |_| {
         let Some(el) = hit.get() else { return };
         let f = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::TouchEvent)>::new(
             move |ev: web_sys::TouchEvent| {
-                if grabbing.try_get_value().unwrap_or(false) && ev.cancelable() {
+                // At the end of a touch, no mouse events or click follow: they would land on
+                // whatever the tap just opened, like the promotion picker, and choose for you.
+                let stop = ev.type_() == "touchend" || grabbing.try_get_value().unwrap_or(false);
+                if stop && ev.cancelable() {
                     ev.prevent_default();
                 }
             },
@@ -425,7 +481,8 @@ pub fn PlayBoard(
                 <div class="board-hit" node_ref=hit tabindex="0" role="application"
                     aria-label="Board: arrow keys move, Enter picks up or drops a piece"
                     on:pointerdown=down on:pointermove=moved on:pointerup=up on:pointercancel=cancel
-                    on:keydown=key on:focus=focused></div>
+                    on:keydown=key on:keyup=key_up on:focus=focused
+                    on:blur=move |_| space_held.set_value(false)></div>
                 <div class="board-cursor" aria-hidden="true" style=cursor_style></div>
                 {picker}
             </div>
@@ -446,7 +503,7 @@ struct TouchGuard {
 }
 
 impl TouchGuard {
-    const EVENTS: [&'static str; 2] = ["touchstart", "touchmove"];
+    const EVENTS: [&'static str; 3] = ["touchstart", "touchmove", "touchend"];
 }
 
 impl Drop for TouchGuard {
