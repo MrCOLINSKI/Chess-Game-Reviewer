@@ -145,7 +145,7 @@ impl Memory {
         if mistakes == 0 && self.level > 0 && self.due > today {
             self
         } else if mistakes == 0 {
-            let level = (self.level + 1).min(MAX_LEVEL);
+            let level = self.level.saturating_add(1).min(MAX_LEVEL);
             Memory {
                 level,
                 due: today + INTERVALS[level as usize - 1],
@@ -177,7 +177,7 @@ pub fn parse_memory(s: &str) -> Vec<(String, Memory)> {
         .filter_map(|e| {
             let mut p = e.rsplitn(3, ':');
             let due = p.next()?.parse().ok()?;
-            let level = p.next()?.parse().ok()?;
+            let level = p.next()?.parse::<u8>().ok()?.min(MAX_LEVEL);
             Some((p.next()?.to_string(), Memory { level, due }))
         })
         .collect()
@@ -241,6 +241,19 @@ mod tests {
         ];
         assert_eq!(parse_memory(&format_memory(&all)), all);
         assert!(parse_memory("").is_empty() && parse_memory("junk").is_empty());
+    }
+
+    #[test]
+    fn corrupt_levels_are_clamped() {
+        let m = Memory {
+            level: 255,
+            due: 10,
+        };
+        assert_eq!(m.after_drill(0, 10).level, MAX_LEVEL);
+        let back = parse_memory("italian/0:255:20100;traps/1:200:5");
+        assert_eq!(back[0].1.level, MAX_LEVEL);
+        assert_eq!(back[1].1.level, MAX_LEVEL);
+        assert!(parse_memory("x:256:5").is_empty());
     }
 }
 

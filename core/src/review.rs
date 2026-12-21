@@ -2,7 +2,7 @@
 use crate::book::Book;
 use crate::pgn::Game;
 use crate::score::Score;
-use shakmaty::{san::San, uci::UciMove, Chess, Color, Move, Position};
+use shakmaty::{san::San, uci::UciMove, Chess, Color, EnPassantMode, Move, Position};
 
 /// Engine verdict for one position (White POV).
 #[derive(Debug, Clone, PartialEq)]
@@ -145,6 +145,41 @@ pub fn terminal_eval(pos: &Chess) -> Option<PosEval> {
     })
 }
 
+/// Same position for the repetition rule: pieces, side to move, castling rights and a
+/// capturable en passant square.
+fn same_position(a: &Chess, b: &Chess) -> bool {
+    a.board() == b.board()
+        && a.turn() == b.turn()
+        && a.castles().castling_rights() == b.castles().castling_rights()
+        && a.ep_square(EnPassantMode::Legal) == b.ep_square(EnPassantMode::Legal)
+}
+
+/// Eval for `game.positions[ply]` when no engine is needed: mate, stalemate, insufficient
+/// material, or a game that ends on a draw the player could claim (threefold repetition or
+/// the 50-move rule) and wasn't won some other way. Only the final position counts as a
+/// claimed draw: a game that played on past a repetition didn't take it.
+pub fn game_eval(game: &Game, ply: usize) -> Option<PosEval> {
+    let pos = game.positions.get(ply)?;
+    if let Some(t) = terminal_eval(pos) {
+        return Some(t);
+    }
+    let decisive = matches!(game.termination.as_deref(), Some("1-0" | "0-1"));
+    if ply + 1 != game.positions.len() || decisive {
+        return None;
+    }
+    // Positions can only repeat since the last capture or pawn move.
+    let back = (pos.halfmoves() as usize).min(ply);
+    let seen = game.positions[ply - back..=ply]
+        .iter()
+        .filter(|p| same_position(p, pos))
+        .count();
+    (seen >= 3 || pos.halfmoves() >= 100).then_some(PosEval {
+        score: Score::Cp(0),
+        best: None,
+        second: None,
+    })
+}
+
 pub fn move_accuracy(wp_loss: f64) -> f64 {
     (103.1668 * (-0.04354 * wp_loss).exp() - 3.1669).clamp(0.0, 100.0)
 }
@@ -160,7 +195,7 @@ fn comment_for(class: Class, san: &str, best: Option<&str>) -> String {
     };
     match class {
         Class::Brilliant => format!("{san} is brilliant!"),
-        Class::Great => format!("{san} is a great move — the only good option."),
+        Class::Great => format!("{san} is a great move: the only one that holds."),
         Class::Best => format!("{san} is the best move."),
         Class::Excellent => alt(&format!("{san} is excellent.")),
         Class::Good => alt(&format!("{san} is good.")),
@@ -197,14 +232,15 @@ fn engine_free_classes(game: &Game) -> Vec<Option<Class>> {
 }
 
 /// Per position: whether a deep search can change the review. A position
-/// only feeds the grades of the move into it and the move out of it, so if
-/// both are graded without the engine, a rough eval will do.
+/// only feeds the grades of the move into it, the move out of it and (for a
+/// Great move) the move after that, so if all are graded without the engine,
+/// a rough eval will do.
 pub fn needs_deep_eval(game: &Game) -> Vec<bool> {
     let free = engine_free_classes(game);
     let graded = |i: usize| free[i].is_none();
     let n = free.len();
     (0..=n)
-        .map(|i| (i > 0 && graded(i - 1)) || (i < n && graded(i)))
+        .map(|i| (i > 0 && graded(i - 1)) || (i < n && graded(i)) || (i + 1 < n && graded(i + 1)))
         .collect()
 }
 
@@ -425,8 +461,9 @@ mod tests {
         let g = crate::pgn::parse("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 Qh4").unwrap();
         let d = needs_deep_eval(&g);
         assert_eq!(d.len(), 9);
-        assert!(!d[0] && !d[6]);
-        assert!(d[7] && d[8]);
+        assert!(!d[0] && !d[5]);
+        // Position 6 feeds the Great check of the graded move out of position 7.
+        assert!(d[6] && d[7] && d[8]);
     }
 
     #[test]
@@ -510,5 +547,27 @@ mod tests {
             }
         );
         assert!(terminal_eval(&g.positions[0]).is_none());
+    }
+
+    #[test]
+    fn claimable_draws_at_the_end() {
+        let g = parse("1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8").unwrap();
+        assert_eq!(game_eval(&g, 8).unwrap().score, Score::Cp(0));
+        // Twice is not enough, and only the final position counts.
+        assert!(game_eval(&g, 4).is_none());
+        let g = parse("1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1").unwrap();
+        assert!(game_eval(&g, 7).is_none());
+        // A game won some other way keeps the engine's eval.
+        let g = parse("1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 1-0").unwrap();
+        assert!(game_eval(&g, 8).is_none());
+        // 50-move rule.
+        let g = parse("[FEN \"8/8/8/4k3/8/8/3QK3/8 w - - 99 80\"]\n\n80. Qd3").unwrap();
+        assert_eq!(game_eval(&g, 1).unwrap().score, Score::Cp(0));
+        // Mate still wins.
+        let g = parse("1. f3 e5 2. g4 Qh4#").unwrap();
+        assert!(matches!(
+            game_eval(&g, 4).unwrap().score,
+            Score::Mate { .. }
+        ));
     }
 }

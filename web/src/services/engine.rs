@@ -414,7 +414,7 @@ pub async fn analyze(
     slot: u32,
 ) -> Result<PosEval, String> {
     let pos = &game.positions[ply];
-    if let Some(t) = terminal_eval(pos) {
+    if let Some(t) = review_core::review::game_eval(game, ply) {
         return Ok(t);
     }
     let out = sf_analyze(

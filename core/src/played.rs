@@ -1,6 +1,6 @@
 //! A log of the player's own reviewed games (opening, side, result, accuracy), for the
 //! profile's favourite-opening stats. Stored as text and synced across devices.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Most games kept (newest win).
 pub const KEEP: usize = 300;
@@ -96,8 +96,11 @@ pub fn merge(a: &[Played], b: &[Played]) -> Vec<Played> {
     }
     let mut all: Vec<Played> = by_id.into_values().cloned().collect();
     // Stable: same-day games keep the order they were first listed in.
-    let order: Vec<&str> = a.iter().chain(b).map(|p| p.id.as_str()).collect();
-    let pos = |id: &str| order.iter().position(|x| *x == id).unwrap_or(0);
+    let mut first: HashMap<&str, usize> = HashMap::new();
+    for (i, p) in a.iter().chain(b).enumerate() {
+        first.entry(p.id.as_str()).or_insert(i);
+    }
+    let pos = |id: &str| first.get(id).copied().unwrap_or(0);
     all.sort_by_key(|p| (p.day, pos(&p.id)));
     let extra = all.len().saturating_sub(KEEP);
     all.drain(..extra);
