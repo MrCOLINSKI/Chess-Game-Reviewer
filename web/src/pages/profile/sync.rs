@@ -385,9 +385,14 @@ pub(super) async fn leave(s: Sync, delete: bool) -> Result<(), Error> {
     } else {
         authed(Request::post("/api/account/logout"), &sess)
     };
-    let (code, _) = send(req.build()).await?;
-    if delete && code != 200 && code != 401 {
-        return Err(status_error(code));
+    let sent = send(req.build()).await;
+    // Deleting must reach the server. Signing out works offline too: the token is dropped
+    // from this device, so nobody here can use it again.
+    if delete {
+        let (code, _) = sent?;
+        if code != 200 && code != 401 {
+            return Err(status_error(code));
+        }
     }
     forget(s);
     s.status.set(Status::Idle);
