@@ -79,6 +79,17 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
             }
             spawn_local(async move {
                 let ms = api::archives(site, &user).await;
+                match &ms {
+                    Ok(_) => {
+                        crate::pages::home::player_found(site, &user);
+                        // The profile may have come first: its spelling wins either way.
+                        if let Some(p) = profile.try_get_untracked().flatten() {
+                            crate::pages::home::player_named(site, &p.username);
+                        }
+                    }
+                    Err(e) if !e.retry => crate::pages::home::forget_player(site, &user),
+                    Err(_) => {}
+                }
                 if let Ok(list) = &ms {
                     let requested = month.and_then(|(y, m)| {
                         list.iter().find(|x| x.year == y && x.month == m).cloned()
@@ -135,6 +146,9 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
         let user = user.clone();
         spawn_local(async move {
             let p = api::profile(site, &user).await;
+            if let Some(p) = &p {
+                crate::pages::home::player_named(site, &p.username);
+            }
             let _ = profile.try_set(p);
         });
         // Get the engine and opening book ready while the user picks a game.

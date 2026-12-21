@@ -32,6 +32,11 @@ pub fn store_remove(key: &str) {
 pub fn session_get(key: &str) -> Option<String> {
     session()?.get_item(key).ok().flatten()
 }
+pub fn session_remove(key: &str) {
+    if let Some(s) = session() {
+        let _ = s.remove_item(key);
+    }
+}
 pub fn session_set(key: &str, val: &str) {
     if let Some(s) = session() {
         let _ = s.set_item(key, val);

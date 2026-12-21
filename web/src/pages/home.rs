@@ -41,7 +41,9 @@ pub fn Home() -> impl IntoView {
         }
         let u = clean_username(&input);
         if !u.is_empty() {
-            remember_player(site.get_untracked(), &as_typed(&input, &u));
+            // Saved to Recent once the site confirms the player exists (see `player_found`).
+            let code = site_code(site.get_untracked());
+            util::session_set(PENDING, &format!("{code}:{}", as_typed(&input, &u)));
             go(Route::Games {
                 site: site.get_untracked(),
                 user: u,
@@ -109,7 +111,7 @@ pub fn Home() -> impl IntoView {
             <p class="form-hint" id="name-hint" class:show=show_hint>
                 "Usernames only contain letters, numbers, _ and -. You can also paste a profile link, or a Lichess game link."
             </p>
-            {recent_players()}
+            <RecentPlayers/>
             <div class="home-alt">
                 <button class="link-btn" on:click=move |_| { crate::services::assets::prefetch_book(); show_pgn.update(|v| *v = !*v) }>
                     {move || if show_pgn.get() { "Hide PGN box" } else { "Or paste a PGN instead" }}
@@ -397,16 +399,68 @@ fn recent() -> Vec<(Site, String)> {
         .collect()
 }
 
-fn remember_player(site: Site, user: &str) {
-    let mut list = recent();
-    list.retain(|(s, u)| !(*s == site && u.eq_ignore_ascii_case(user)));
-    list.insert(0, (site, user.to_string()));
-    list.truncate(4);
+fn site_code(site: Site) -> &'static str {
+    if site == Site::Lichess {
+        "l"
+    } else {
+        "c"
+    }
+}
+
+fn save_recent(list: &[(Site, String)]) {
     let text: Vec<String> = list
         .iter()
-        .map(|(s, u)| format!("{}:{u}", if *s == Site::Lichess { "l" } else { "c" }))
+        .map(|(s, u)| format!("{}:{u}", site_code(*s)))
         .collect();
     util::store_set(RECENT, &text.join(","));
+}
+
+/// The name typed on the home page, waiting for the site to confirm the player exists.
+const PENDING: &str = "pending_player";
+
+/// The games page found this player: a name searched from the home page joins Recent,
+/// spelt as it was typed. Names that don't exist never get there.
+pub fn player_found(site: Site, user: &str) {
+    let Some(p) = util::session_get(PENDING) else {
+        return;
+    };
+    let Some((code, typed)) = p.split_once(':') else {
+        return;
+    };
+    if code != site_code(site) || !typed.eq_ignore_ascii_case(user) {
+        return;
+    }
+    util::session_remove(PENDING);
+    let mut list = recent();
+    list.retain(|(s, u)| !(*s == site && u.eq_ignore_ascii_case(user)));
+    list.insert(0, (site, typed.to_string()));
+    list.truncate(4);
+    save_recent(&list);
+}
+
+/// The player's own spelling ("MagnusCarlsen" from the profile link) replaces the typed one.
+pub fn player_named(site: Site, shown: &str) {
+    let mut list = recent();
+    let mut changed = false;
+    for (s, u) in &mut list {
+        if *s == site && u.eq_ignore_ascii_case(shown) && u != shown {
+            *u = shown.to_string();
+            changed = true;
+        }
+    }
+    if changed {
+        save_recent(&list);
+    }
+}
+
+/// No such player (or the account is closed): off the Recent list.
+pub fn forget_player(site: Site, user: &str) {
+    let mut list = recent();
+    let n = list.len();
+    list.retain(|(s, u)| !(*s == site && u.eq_ignore_ascii_case(user)));
+    if list.len() != n {
+        save_recent(&list);
+    }
 }
 
 /// The username as it was typed ("MagnusCarlsen"), found in the input (a name or a
@@ -420,22 +474,39 @@ fn as_typed(input: &str, clean: &str) -> String {
         .to_string()
 }
 
-/// One-tap links back to players searched before.
-fn recent_players() -> impl IntoView {
-    let list = recent();
-    (!list.is_empty()).then(|| {
-        view! {
-            <div class="recent-players">
-                <span class="muted small">"Recent"</span>
-                {list.into_iter().map(|(site, user)| {
-                    let href = Route::Games { site, user: user.to_ascii_lowercase(), month: None }.to_hash();
-                    let tag = if site == Site::Lichess { "Lichess" } else { "chess.com" };
-                    let title = format!("{user} on {tag}");
-                    view! { <a class="rp" href=href title=title>{user}<span class="rp-site">{tag}</span></a> }
-                }).collect_view()}
-            </div>
-        }
-    })
+/// One-tap links back to players searched before. Each is checked again (cached
+/// answers, so usually no request): a player who no longer exists drops off the list.
+#[component]
+fn RecentPlayers() -> impl IntoView {
+    let list = RwSignal::new(recent());
+    for (site, user) in list.get_untracked() {
+        leptos::task::spawn_local(async move {
+            if let Err(e) = crate::services::api::archives(site, &user).await {
+                if !e.retry {
+                    forget_player(site, &user);
+                    let _ = list.try_update(|l| {
+                        l.retain(|(s, u)| !(*s == site && u.eq_ignore_ascii_case(&user)))
+                    });
+                }
+            }
+        });
+    }
+    move || {
+        let l = list.get();
+        (!l.is_empty()).then(|| {
+            view! {
+                <div class="recent-players">
+                    <span class="muted small">"Recent"</span>
+                    {l.into_iter().map(|(site, user)| {
+                        let href = Route::Games { site, user: user.to_ascii_lowercase(), month: None }.to_hash();
+                        let tag = if site == Site::Lichess { "Lichess" } else { "chess.com" };
+                        let title = format!("{user} on {tag}");
+                        view! { <a class="rp" href=href title=title>{user}<span class="rp-site">{tag}</span></a> }
+                    }).collect_view()}
+                </div>
+            }
+        })
+    }
 }
 
 /// What to do next: today's puzzle, opening lines, puzzles and a game against Stockfish,
