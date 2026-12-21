@@ -44,6 +44,33 @@ fn context() -> Option<(AudioContext, AudioBuffer)> {
     })
 }
 
+/// Creates (or wakes) the audio context on the first tap, click or key press anywhere:
+/// browsers only allow sound after a gesture, and a context started then is ready by the
+/// time the first move sound plays.
+pub fn unlock_on_first_gesture() {
+    use wasm_bindgen::{closure::Closure, JsCast};
+    let Some(w) = web_sys::window() else { return };
+    let f = Closure::<dyn Fn()>::new(|| {
+        if !muted() {
+            let _ = context();
+        }
+    });
+    let opts = web_sys::AddEventListenerOptions::new();
+    opts.set_once(true);
+    opts.set_passive(true);
+    opts.set_capture(true);
+    // A touch only counts as a gesture once it ends, so pointerup too.
+    for name in ["pointerdown", "pointerup", "keydown"] {
+        let _ = w.add_event_listener_with_callback_and_add_event_listener_options(
+            name,
+            f.as_ref().unchecked_ref(),
+            &opts,
+        );
+    }
+    // Lives for the page: it's one small closure, called at most three times.
+    f.forget();
+}
+
 /// Wooden "tock": a filtered noise burst plus a short low thump.
 fn knock(c: &AudioContext, noise: &AudioBuffer, t: f64, pitch: f32, vol: f32) -> Option<()> {
     let out: &AudioNode = &c.destination();

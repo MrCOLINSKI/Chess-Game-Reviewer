@@ -1,25 +1,117 @@
-//! The board you play on: tap or drag pieces, with touch handling that still lets the page scroll.
+//! The board you play on: tap, drag or use the keyboard, with touch handling that still
+//! lets the page scroll, and the piece picker for a promotion.
 use leptos::prelude::*;
-use shakmaty::Color;
+use shakmaty::{Chess, Color, Move, Position, Role};
+use std::cell::RefCell;
 
-/// The square under a point on a board element.
-fn square_from(el: &web_sys::Element, x: f64, y: f64, flipped: bool) -> Option<u8> {
-    let rect = el.get_bounding_client_rect();
-    if rect.width() <= 0.0 {
+/// The board's place on screen, taken when a press starts: (left, top, size).
+type Rect = (f64, f64, f64);
+
+fn rect_of(el: &web_sys::Element) -> Rect {
+    let r = el.get_bounding_client_rect();
+    (r.left(), r.top(), r.width())
+}
+
+/// The square under a point, or None off the board.
+fn square_from((left, top, size): Rect, x: f64, y: f64, flipped: bool) -> Option<u8> {
+    if size <= 0.0 {
         return None;
     }
-    let cell = |v: f64, start: f64, size: f64| {
-        ((((v - start) / size) * 8.0).floor() as i32).clamp(0, 7) as u8
+    let cell = |v: f64, start: f64| {
+        let i = (((v - start) / size) * 8.0).floor();
+        (0.0..8.0).contains(&i).then_some(i as u8)
     };
-    let (fx, fy) = (
-        cell(x, rect.left(), rect.width()),
-        cell(y, rect.top(), rect.height()),
-    );
+    let (fx, fy) = (cell(x, left)?, cell(y, top)?);
     let (file, rank) = if flipped { (7 - fx, fy) } else { (fx, 7 - fy) };
     Some(rank * 8 + file)
 }
 
-/// A board you can play on by tapping (piece, then square) or dragging.
+/// Where a square is drawn: (column, row) from the top left.
+fn screen_cell(sq: u8, flipped: bool) -> (u8, u8) {
+    let (file, rank) = (sq % 8, sq / 8);
+    if flipped {
+        (7 - file, rank)
+    } else {
+        (file, 7 - rank)
+    }
+}
+
+/// A promotion waiting for its piece: the square and the side promoting.
+type Ask = Option<(u8, Color)>;
+/// What to do with the piece picked.
+type Done = Option<Box<dyn FnOnce(Role)>>;
+
+thread_local! {
+    static PROMO: ArcRwSignal<Ask> = ArcRwSignal::new(None);
+    static PROMO_DONE: RefCell<Done> = const { RefCell::new(None) };
+}
+
+fn close_promotion(pick: Option<Role>) {
+    PROMO.with(|s| s.set(None));
+    let done = PROMO_DONE.with(|d| d.borrow_mut().take());
+    if let (Some(done), Some(role)) = (done, pick) {
+        done(role);
+    }
+}
+
+/// Plays the move from `from` to `to` with `play`. A promotion with a choice of piece
+/// first shows the picker on the board, and plays once a piece is picked (or nothing,
+/// if it's cancelled). False when there's no such legal move.
+pub fn choose_move(pos: &Chess, from: u8, to: u8, play: impl FnOnce(Move) + 'static) -> bool {
+    let cands: Vec<Move> = pos
+        .legal_moves()
+        .into_iter()
+        .filter(|m| review_core::pgn::move_squares(m) == (from, to))
+        .collect();
+    match cands.as_slice() {
+        [] => false,
+        [m] => {
+            play(*m);
+            true
+        }
+        _ if cands.iter().any(|m| m.promotion().is_none()) => {
+            play(cands[0]);
+            true
+        }
+        _ => {
+            PROMO_DONE.with(|d| {
+                *d.borrow_mut() = Some(Box::new(move |role| {
+                    if let Some(m) = cands.into_iter().find(|m| m.promotion() == Some(role)) {
+                        play(m);
+                    }
+                }))
+            });
+            PROMO.with(|s| s.set(Some((to, pos.turn()))));
+            true
+        }
+    }
+}
+
+/// "white knight" for a sprite id like "wn".
+fn piece_name(id: &str) -> String {
+    let mut c = id.chars();
+    let colour = if c.next() == Some('w') {
+        "white"
+    } else {
+        "black"
+    };
+    let role = match c.next().map(|r| r.to_ascii_lowercase()) {
+        Some('k') => "king",
+        Some('q') => "queen",
+        Some('r') => "rook",
+        Some('b') => "bishop",
+        Some('n') => "knight",
+        _ => "pawn",
+    };
+    format!("{colour} {role}")
+}
+
+fn square_name(sq: u8) -> String {
+    format!("{}{}", (b'a' + sq % 8) as char, sq / 8 + 1)
+}
+
+/// A board you can play on by tapping (piece, then square), dragging, or the keyboard
+/// (arrow keys move a cursor, Enter or Space taps its square, Escape lets go).
 /// `on_square` gets tap semantics: it selects, deselects or moves using `selected`.
 /// A touch that starts on one of `side`'s pieces grabs it; any other touch can
 /// scroll the page, and only counts as a tap if it ends without scrolling.
@@ -36,7 +128,7 @@ pub fn PlayBoard(
     #[prop(into)]
     side: Signal<Color>,
 ) -> impl IntoView {
-    use leptos::ev::PointerEvent;
+    use leptos::ev::{KeyboardEvent, PointerEvent};
     use wasm_bindgen::JsCast;
     // (square picked up, start x, start y, deselect on release if not dragged)
     let press = StoredValue::new(None::<(u8, f64, f64, bool)>);
@@ -44,7 +136,13 @@ pub fn PlayBoard(
     let tap = StoredValue::new(None::<(u8, f64, f64)>);
     // The current touch grabbed a piece, so it must not scroll the page.
     let grabbing = StoredValue::new(false);
-    let ghost = RwSignal::new(None::<(String, f64, f64, f64)>);
+    // The board's rectangle, measured once per press.
+    let rect = StoredValue::new((0.0, 0.0, 0.0));
+    // The dragged piece's sprite id and size; its position is set on the element directly.
+    let ghost = RwSignal::new(None::<(String, f64)>);
+    let ghost_el = NodeRef::<leptos::svg::Svg>::new();
+    let cursor = RwSignal::new(None::<u8>);
+    let said = RwSignal::new(String::new());
     let board_el = |ev: &PointerEvent| {
         ev.current_target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
@@ -57,6 +155,20 @@ pub fn PlayBoard(
         };
         piece_at.run(sq).is_some_and(|id| id.starts_with(c))
     };
+    let place_ghost = move |x: f64, y: f64| {
+        let (left, top, size) = rect.get_value();
+        if let Some(el) = ghost_el.get_untracked() {
+            let s = size / 8.0;
+            let _ = el.set_attribute(
+                "style",
+                &format!(
+                    "width:{s}px;height:{s}px;transform:translate({}px,{}px) scale(1.12)",
+                    x - left - s / 2.0,
+                    y - top - s / 2.0
+                ),
+            );
+        }
+    };
 
     let down = move |ev: PointerEvent| {
         if !ev.is_primary() || ev.button() > 0 {
@@ -64,7 +176,8 @@ pub fn PlayBoard(
         }
         let Some(el) = board_el(&ev) else { return };
         let (x, y) = (ev.client_x() as f64, ev.client_y() as f64);
-        let Some(sq) = square_from(&el, x, y, flipped.get_untracked()) else {
+        rect.set_value(rect_of(&el));
+        let Some(sq) = square_from(rect.get_value(), x, y, flipped.get_untracked()) else {
             return;
         };
         tap.set_value(None);
@@ -89,23 +202,18 @@ pub fn PlayBoard(
             return;
         };
         let (x, y) = (ev.client_x() as f64, ev.client_y() as f64);
-        if lifted.get_untracked().is_none() && (x - sx).hypot(y - sy) < 6.0 {
-            return;
-        }
-        let Some(el) = board_el(&ev) else { return };
-        let rect = el.get_bounding_client_rect();
-        let size = rect.width() / 8.0;
         if lifted.get_untracked().is_none() {
+            if (x - sx).hypot(y - sy) < 6.0 {
+                return;
+            }
             lifted.set(Some(from));
+            if let Some(id) = piece_at.run(from) {
+                ghost.set(Some((id, rect.get_value().2 / 8.0)));
+            }
+            // The ghost is drawn on the next tick; place it then.
+            request_animation_frame(move || place_ghost(x, y));
         }
-        if let Some(id) = piece_at.run(from) {
-            ghost.set(Some((
-                id,
-                x - rect.left() - size / 2.0,
-                y - rect.top() - size / 2.0,
-                size,
-            )));
-        }
+        place_ghost(x, y);
     };
     let up = move |ev: PointerEvent| {
         grabbing.set_value(false);
@@ -123,21 +231,26 @@ pub fn PlayBoard(
         press.set_value(None);
         let dragged = lifted.get_untracked().is_some();
         ghost.set(None);
-        let to = board_el(&ev).and_then(|el| {
-            square_from(
-                &el,
-                ev.client_x() as f64,
-                ev.client_y() as f64,
-                flipped.get_untracked(),
-            )
-        });
+        let to = square_from(
+            rect.get_value(),
+            ev.client_x() as f64,
+            ev.client_y() as f64,
+            flipped.get_untracked(),
+        );
         match to {
             Some(to) if dragged && to != from => on_square.run(to),
+            // Dropped off the board: the piece goes back.
+            None if dragged => selected.set(None),
             _ if !dragged && deselect => on_square.run(from),
             _ => {}
         }
-        // Cleared after the drop, so `on_square` can tell a drag from a tap.
-        lifted.set(None);
+        // Cleared after the board has redrawn, so `on_square` can tell a drag from a tap
+        // and the dropped piece isn't slid in again from where it started.
+        if dragged {
+            request_animation_frame(move || {
+                lifted.try_set(None);
+            });
+        }
     };
     let cancel = move |_: PointerEvent| {
         grabbing.set_value(false);
@@ -147,13 +260,140 @@ pub fn PlayBoard(
         ghost.set(None);
     };
 
+    // Keyboard play: a cursor square, moved with the arrow keys.
+    let describe = move |sq: u8| {
+        let what = piece_at
+            .run(sq)
+            .map_or_else(|| "empty".to_string(), |id| piece_name(&id));
+        let held = if selected.get_untracked() == Some(sq) {
+            ", picked up"
+        } else {
+            ""
+        };
+        said.set(format!("{}, {what}{held}", square_name(sq)));
+    };
+    let start_square = move || {
+        selected
+            .get_untracked()
+            .unwrap_or(if side.get_untracked() == Color::White {
+                12
+            } else {
+                52
+            })
+    };
+    let key = move |ev: KeyboardEvent| {
+        if ev.alt_key() || ev.ctrl_key() || ev.meta_key() {
+            return;
+        }
+        let sq = cursor.get_untracked().unwrap_or_else(start_square);
+        let (file, rank) = ((sq % 8) as i8, (sq / 8) as i8);
+        let flip = if flipped.get_untracked() { -1 } else { 1 };
+        let step = |df: i8, dr: i8| {
+            let (f, r) = (file + df * flip, rank + dr * flip);
+            ((0..8).contains(&f) && (0..8).contains(&r)).then(|| (r * 8 + f) as u8)
+        };
+        let next = match ev.key().as_str() {
+            "ArrowUp" => step(0, 1),
+            "ArrowDown" => step(0, -1),
+            "ArrowLeft" => step(-1, 0),
+            "ArrowRight" => step(1, 0),
+            "Enter" | " " => {
+                ev.prevent_default();
+                cursor.set(Some(sq));
+                on_square.run(sq);
+                describe(sq);
+                return;
+            }
+            "Escape" if selected.get_untracked().is_some() => {
+                ev.prevent_default();
+                selected.set(None);
+                describe(sq);
+                return;
+            }
+            _ => return,
+        };
+        ev.prevent_default();
+        let sq = next.unwrap_or(sq);
+        cursor.set(Some(sq));
+        describe(sq);
+    };
+    let focused = move |_| {
+        if cursor.get_untracked().is_none() {
+            cursor.set(Some(start_square()));
+        }
+    };
+    let cursor_style = move || {
+        cursor.get().map(|sq| {
+            let (c, r) = screen_cell(sq, flipped.get());
+            format!("left:{}%;top:{}%", f64::from(c) * 12.5, f64::from(r) * 12.5)
+        })
+    };
+
+    // Promotion picker: a column of pieces from the promotion square toward the middle.
+    let ask = PROMO.with(Clone::clone);
+    let hit = NodeRef::<leptos::html::Div>::new();
+    let first_pick = NodeRef::<leptos::html::Button>::new();
+    let ask_open = ask.clone();
+    Effect::new(move |_| {
+        if ask_open.get().is_some() {
+            request_animation_frame(move || {
+                if let Some(b) = first_pick.get_untracked() {
+                    let _ = b.focus();
+                }
+            });
+        }
+    });
+    let close = move |pick: Option<Role>| {
+        let had_focus = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.active_element())
+            .is_some_and(|a| a.closest(".promo").ok().flatten().is_some());
+        selected.set(None);
+        close_promotion(pick);
+        if had_focus {
+            if let Some(h) = hit.get_untracked() {
+                let _ = h.focus();
+            }
+        }
+    };
+    on_cleanup(|| close_promotion(None));
+    let picker = move || {
+        ask.get().map(|(to, colour)| {
+            let (c, r) = screen_cell(to, flipped.get_untracked());
+            let down = r == 0;
+            let w = if colour == Color::White { 'w' } else { 'b' };
+            let roles = [
+                (Role::Queen, 'q', "Queen"),
+                (Role::Rook, 'r', "Rook"),
+                (Role::Bishop, 'b', "Bishop"),
+                (Role::Knight, 'n', "Knight"),
+            ];
+            view! {
+                <div class="promo-veil" on:pointerdown=move |ev: PointerEvent| { ev.prevent_default(); close(None) }></div>
+                <div class="promo" role="dialog" aria-label="Promote to"
+                    on:keydown=move |ev: KeyboardEvent| if ev.key() == "Escape" { ev.prevent_default(); close(None) }>
+                    {roles.into_iter().enumerate().map(|(i, (role, ch, name))| {
+                        let row = if down { r as usize + i } else { (r as usize).saturating_sub(i) };
+                        let style = format!("left:{}%;top:{}%", f64::from(c) * 12.5, row as f64 * 12.5);
+                        let node = if i == 0 { first_pick } else { NodeRef::new() };
+                        view! {
+                            <button type="button" class="promo-pick" style=style aria-label=name node_ref=node
+                                on:click=move |_| close(Some(role))>
+                                <svg viewBox="0 0 40 40" aria-hidden="true" inner_html=format!(r##"<use href="#{w}{ch}"/>"##)></svg>
+                            </button>
+                        }
+                    }).collect_view()}
+                </div>
+            }
+        })
+    };
+
     // Touch events follow the pointer events: cancelling the touch that grabbed a
     // piece stops the page from scrolling under the drag. Needs a non-passive listener,
     // removed again (and its closure freed) when the board goes away.
-    let node = NodeRef::<leptos::html::Div>::new();
     let listener = StoredValue::new_local(None::<TouchGuard>);
     Effect::new(move |_| {
-        let Some(el) = node.get() else { return };
+        let Some(el) = hit.get() else { return };
         let f = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::TouchEvent)>::new(
             move |ev: web_sys::TouchEvent| {
                 if grabbing.try_get_value().unwrap_or(false) && ev.cancelable() {
@@ -182,11 +422,17 @@ pub fn PlayBoard(
             // mid-gesture loses its later touch events, so it could not stop the scroll.
             <div class="board pz-board">
                 <div class="board-face" inner_html=move || html.get()></div>
-                <div class="board-hit" node_ref=node
-                    on:pointerdown=down on:pointermove=moved on:pointerup=up on:pointercancel=cancel></div>
+                <div class="board-hit" node_ref=hit tabindex="0" role="application"
+                    aria-label="Board: arrow keys move, Enter picks up or drops a piece"
+                    on:pointerdown=down on:pointermove=moved on:pointerup=up on:pointercancel=cancel
+                    on:keydown=key on:focus=focused></div>
+                <div class="board-cursor" aria-hidden="true" style=cursor_style></div>
+                {picker}
             </div>
-            {move || ghost.get().map(|(id, x, y, size)| view! {
-                <svg class="drag-ghost" viewBox="0 0 40 40" style=format!("left:{x}px;top:{y}px;width:{size}px;height:{size}px")
+            <span class="visually-hidden" aria-live="polite">{move || said.get()}</span>
+            {move || ghost.get().map(|(id, size)| view! {
+                <svg class="drag-ghost" viewBox="0 0 40 40" node_ref=ghost_el
+                    style=format!("width:{size}px;height:{size}px")
                     inner_html=format!(r##"<use href="#{id}"/>"##)></svg>
             })}
         </div>

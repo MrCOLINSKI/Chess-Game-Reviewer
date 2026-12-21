@@ -11,6 +11,7 @@ fn main() {
     util::store_remove("puz_hist");
     util::set_theme(&util::theme(), false);
     services::update::watch();
+    ui::sound::unlock_on_first_gesture();
     // The placeholder top bar from index.html; the app draws the real one.
     if let Some(boot) = util::window()
         .document()

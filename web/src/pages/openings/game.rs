@@ -8,6 +8,8 @@ use review_core::pgn::move_number as move_no;
 use shakmaty::{Chess, Color, Move, Position};
 use std::time::Duration;
 
+const ENGINE_FAILED: &str = "Stockfish couldn\u{2019}t move.";
+
 #[derive(Clone, Copy)]
 pub(super) struct Game {
     pub(super) positions: RwSignal<Vec<Chess>>,
@@ -37,7 +39,7 @@ impl Game {
         let Some(pos) = self.last() else {
             return;
         };
-        let san = shakmaty::san::San::from_move(&pos, m).to_string();
+        let san = shakmaty::san::SanPlus::from_move(pos.clone(), m).to_string();
         let Ok(next) = pos.play(m) else { return };
         self.positions.update(|v| v.push(next));
         self.moves.update(|v| v.push(m));
@@ -47,24 +49,22 @@ impl Game {
 
     /// Ends the game if it's over; true when it is.
     pub(super) fn check_over(self) -> bool {
-        let Some(pos) = self.last() else {
-            return true;
-        };
-        let msg = if pos.is_checkmate() {
-            if pos.turn() == self.side.get_untracked() {
-                "Checkmate. Stockfish wins."
-            } else {
-                "Checkmate. You win!"
-            }
-        } else if pos.is_stalemate() {
-            "Stalemate. It\u{2019}s a draw."
-        } else if pos.is_insufficient_material() {
-            "Draw: not enough material to mate."
-        } else {
+        let Some(end) = self
+            .positions
+            .with_untracked(|ps| review_core::play::ending(ps))
+        else {
             return false;
         };
-        self.note.set(Some(msg.into()));
-        if msg.ends_with("win!") {
+        let won = (end.result == "1-0") == (self.side.get_untracked() == Color::White);
+        let msg = if end.result == "1/2-1/2" {
+            format!("Draw by {}.", end.reason)
+        } else if won {
+            "Checkmate. You win!".into()
+        } else {
+            "Checkmate. Stockfish wins.".into()
+        };
+        self.note.set(Some(msg));
+        if end.result != "1/2-1/2" && won {
             set_timeout(|| sound::play("solved"), Duration::from_millis(180));
         }
         true
@@ -93,11 +93,18 @@ impl Game {
                     self.push(m);
                     self.check_over();
                 }
-                None => self
-                    .note
-                    .set(Some("Stockfish couldn\u{2019}t move. Try again.".into())),
+                None => self.note.set(Some(ENGINE_FAILED.into())),
             }
         });
+    }
+
+    /// A Retry button while Stockfish's last move failed.
+    pub(super) fn retry_button(self) -> impl IntoView {
+        move || {
+            self.note
+                .with(|n| n.as_deref() == Some(ENGINE_FAILED))
+                .then(|| view! { <button class="btn" on:click=move |_| self.engine_turn()>"Retry"</button> })
+        }
     }
 
     /// Note on the move just played, while watching the book line (`n` book moves).
