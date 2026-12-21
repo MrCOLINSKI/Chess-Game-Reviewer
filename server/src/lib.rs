@@ -8,13 +8,19 @@
 //! SHA-256(random salt || key), so a leaked store can't be used to sign in.
 //!
 //! KV layout
-//!   user:<name>              {salt, hash, created}
+//!   user:<name>              {id, salt, hash, created}   id: random, new for every signup
 //!   progress:<name>          {rev, data, updated}   data: {localStorage key: value}
 //!   picture:<name>           data:image/... URL (small, resized in the browser)
-//!   session:<sha256(token)>  <name>                 expires after 180 days
+//!   session:<sha256(token)>  <name>\t<id>\t<day issued>   expires 180 days after issue; renewed
+//!                            when over 30 days old. Only valid for the profile with that
+//!                            id, so a deleted and re-registered name starts clean. (Older
+//!                            sessions hold just <name>; they count for profiles without id.)
 //!   fail:<name>:<ip>         failed sign-ins from that address in the last 15 minutes
 //!                            (per address, so nobody can lock someone else out)
+//!   logins:<name>:<ip>       sign-ins from that address in the last 15 minutes
 //!   signup:<ip>              profiles created from that address in the last hour
+//!
+//! <ip> is the address, or its /64 network for IPv6 (one connection usually has a whole /64).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -24,13 +30,20 @@ use worker::{
 };
 
 const SESSION_TTL: u64 = 180 * 24 * 3600;
+/// Sessions older than this many days get a fresh 180 days on their next use.
+const SESSION_RENEW_DAYS: u64 = 30;
 const MAX_FAILS: u32 = 10;
+/// Successful sign-ins per name and address in 15 minutes (each one writes a session).
+const MAX_LOGINS: u32 = 10;
 const MAX_SIGNUPS: u32 = 5;
 const MAX_DATA: usize = 64 * 1024;
 const MAX_PICTURE: usize = 48 * 1024;
 
 #[derive(Serialize, Deserialize)]
 struct User {
+    /// Random, set at signup; empty for profiles made before ids existed.
+    #[serde(default)]
+    id: String,
     /// The name as typed when signing up (sign-in ignores case).
     #[serde(default)]
     display: String,
@@ -140,11 +153,52 @@ async fn body(req: &mut Request) -> Option<Value> {
 }
 
 fn ip(req: &Request) -> String {
-    req.headers()
+    let addr = req
+        .headers()
         .get("cf-connecting-ip")
         .ok()
         .flatten()
-        .unwrap_or_else(|| "unknown".into())
+        .unwrap_or_else(|| "unknown".into());
+    ip_bucket(&addr)
+}
+
+/// The key a client address is counted under: IPv4 as it is, IPv6 by its /64 network, since
+/// a single connection is usually handed a whole /64 and could otherwise rotate through it.
+pub fn ip_bucket(addr: &str) -> String {
+    match addr.trim().parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(v6)) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.to_string(),
+            None => {
+                let s = v6.segments();
+                format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+            }
+        },
+        Ok(a) => a.to_string(),
+        Err(_) => addr.to_string(),
+    }
+}
+
+fn today() -> u64 {
+    worker::Date::now().as_millis() / 86_400_000
+}
+
+/// A stored session: (name, profile id, day issued). Old sessions are just the name, with
+/// no id and no day.
+pub fn parse_session(v: &str) -> (&str, &str, Option<u64>) {
+    let mut parts = v.split('\t');
+    let name = parts.next().unwrap_or("");
+    let id = parts.next().unwrap_or("");
+    let day = parts.next().and_then(|d| d.parse().ok());
+    (name, id, day)
+}
+
+pub fn session_value(name: &str, id: &str, day: u64) -> String {
+    format!("{name}\t{id}\t{day}")
+}
+
+/// Whether a session issued on `issued` (None: an old one, age unknown) should be renewed.
+pub fn needs_renewal(issued: Option<u64>, today: u64) -> bool {
+    issued.is_none_or(|d| today.saturating_sub(d) > SESSION_RENEW_DAYS)
 }
 
 async fn count(kv: &KvStore, key: &str) -> Result<u32> {
@@ -156,12 +210,18 @@ async fn count(kv: &KvStore, key: &str) -> Result<u32> {
         .unwrap_or(0))
 }
 
-async fn new_session(kv: &KvStore, name: &str) -> Result<String> {
-    let token = random(32);
-    kv.put(&format!("session:{}", sha256(token.as_bytes())), name)?
+async fn put_session(kv: &KvStore, key: &str, name: &str, id: &str) -> Result<()> {
+    kv.put(key, session_value(name, id, today()))?
         .expiration_ttl(SESSION_TTL)
         .execute()
         .await?;
+    Ok(())
+}
+
+async fn new_session(kv: &KvStore, name: &str, user: &User) -> Result<String> {
+    let token = random(32);
+    let key = format!("session:{}", sha256(token.as_bytes()));
+    put_session(kv, &key, name, &user.id).await?;
     Ok(token)
 }
 
@@ -171,13 +231,21 @@ async fn auth(kv: &KvStore, req: &Request) -> Result<Option<(String, String, Use
     let Some(token) = header.strip_prefix("Bearer ").filter(|t| valid_key(t)) else {
         return Ok(None);
     };
-    let id = format!("session:{}", sha256(token.as_bytes()));
-    let Some(name) = kv.get(&id).text().await? else {
+    let key = format!("session:{}", sha256(token.as_bytes()));
+    let Some(value) = kv.get(&key).text().await? else {
         return Ok(None);
     };
-    // A deleted profile's other sessions stop working too.
+    let (name, id, issued) = parse_session(&value);
+    // A deleted profile's sessions stop working, also once someone else takes the name.
     let user: Option<User> = kv.get(&format!("user:{name}")).json().await?;
-    Ok(user.map(|u| (name, id, u)))
+    let Some(user) = user.filter(|u| same(&u.id, id)) else {
+        return Ok(None);
+    };
+    // Still in use: keep it going (one write a month at most).
+    if needs_renewal(issued, today()) {
+        put_session(kv, &key, name, id).await?;
+    }
+    Ok(Some((name.to_string(), key, user)))
 }
 
 /// (name as typed, key) from a sign-in body.
@@ -221,6 +289,7 @@ async fn signup(kv: &KvStore, mut req: Request) -> Result<Response> {
     }
     let salt = random(16);
     let user = User {
+        id: random(16),
         display,
         hash: hash_key(&salt, &key).unwrap_or_default(),
         salt,
@@ -233,7 +302,7 @@ async fn signup(kv: &KvStore, mut req: Request) -> Result<Response> {
         .expiration_ttl(3600)
         .execute()
         .await?;
-    let token = new_session(kv, &name).await?;
+    let token = new_session(kv, &name, &user).await?;
     signed_in(&user, &name, &token)
 }
 
@@ -243,10 +312,17 @@ async fn login(kv: &KvStore, mut req: Request) -> Result<Response> {
     if !valid_name(&name) || !valid_key(&key) {
         return fail(401, "wrong");
     }
-    let fail_key = format!("fail:{name}:{}", ip(&req));
+    let addr = ip(&req);
+    let fail_key = format!("fail:{name}:{addr}");
     let fails = count(kv, &fail_key).await?;
     if fails >= MAX_FAILS {
         return fail(429, "locked");
+    }
+    // Each sign-in writes a session; a loop of them would use up the store's daily writes.
+    let logins_key = format!("logins:{name}:{addr}");
+    let logins = count(kv, &logins_key).await?;
+    if logins >= MAX_LOGINS {
+        return fail(429, "too_many");
     }
     let user: Option<User> = kv.get(&format!("user:{name}")).json().await?;
     let Some(user) = user else {
@@ -261,7 +337,11 @@ async fn login(kv: &KvStore, mut req: Request) -> Result<Response> {
             .await?;
         return fail(401, "wrong");
     }
-    let token = new_session(kv, &name).await?;
+    kv.put(&logins_key, (logins + 1).to_string())?
+        .expiration_ttl(900)
+        .execute()
+        .await?;
+    let token = new_session(kv, &name, &user).await?;
     signed_in(&user, &name, &token)
 }
 
@@ -313,17 +393,26 @@ async fn account(kv: &KvStore, name: &str, user: &User) -> Result<Response> {
 }
 
 async fn set_picture(kv: &KvStore, mut req: Request, name: &str) -> Result<Response> {
-    let pic = body(&mut req)
+    // Only an explicit "" removes the picture; a missing or unreadable body changes nothing.
+    let Some(pic) = body(&mut req)
         .await
         .and_then(|b| b["picture"].as_str().map(String::from))
-        .unwrap_or_default();
+    else {
+        return fail(400, "picture");
+    };
+    if !pic.is_empty() && !valid_picture(&pic) {
+        return fail(400, "picture");
+    }
     let key = format!("picture:{name}");
+    let old = kv.get(&key).text().await?;
+    // Unchanged: no write.
+    if old.as_deref().unwrap_or("") == pic {
+        return reply(json!({}), 200);
+    }
     if pic.is_empty() {
         kv.delete(&key).await?;
-    } else if valid_picture(&pic) {
-        kv.put(&key, pic)?.execute().await?;
     } else {
-        return fail(400, "picture");
+        kv.put(&key, pic)?.execute().await?;
     }
     reply(json!({}), 200)
 }
@@ -397,7 +486,8 @@ fn precompressed_type(path: &str) -> Option<&'static str> {
         || path.starts_with("/style-")
         || path.starts_with("/stockfish/")
         || path.starts_with("/puzzles/")
-        || path == "/openings.txt";
+        || path == "/openings.txt"
+        || path == "/master_book.bin";
     if !hashed || path.contains("..") {
         return None;
     }
@@ -406,6 +496,7 @@ fn precompressed_type(path: &str) -> Option<&'static str> {
         "js" => Some("text/javascript; charset=utf-8"),
         "css" => Some("text/css; charset=utf-8"),
         "txt" => Some("text/plain; charset=utf-8"),
+        "bin" => Some("application/octet-stream"),
         _ => None,
     }
 }
@@ -484,6 +575,45 @@ mod tests {
             Some("text/plain; charset=utf-8")
         );
         assert_eq!(precompressed_type("/brand/icon.svg"), None);
+        assert_eq!(
+            precompressed_type("/master_book.bin"),
+            Some("application/octet-stream")
+        );
+        assert_eq!(precompressed_type("/other.bin"), None);
+        assert_eq!(precompressed_type("/puzzles/../x.txt"), None);
+    }
+
+    #[test]
+    fn ip_buckets() {
+        assert_eq!(ip_bucket("203.0.113.9"), "203.0.113.9");
+        assert_eq!(ip_bucket("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2::/64");
+        assert_eq!(ip_bucket("2001:DB8:1:2::9"), "2001:db8:1:2::/64");
+        assert_eq!(ip_bucket("2001:db8::1"), "2001:db8:0:0::/64");
+        assert_eq!(
+            ip_bucket("2001:db8::1"),
+            ip_bucket("2001:0db8:0000:0000:ffff:ffff:ffff:ffff")
+        );
+        assert_eq!(ip_bucket("::ffff:198.51.100.4"), "198.51.100.4");
+        assert_eq!(ip_bucket("unknown"), "unknown");
+    }
+
+    #[test]
+    fn sessions() {
+        let v = session_value("ann", "ab12", 20_000);
+        assert_eq!(parse_session(&v), ("ann", "ab12", Some(20_000)));
+        // Old sessions: only the name, which matches profiles without an id.
+        assert_eq!(parse_session("ann"), ("ann", "", None));
+        assert_eq!(
+            parse_session(&session_value("ann", "", 5)),
+            ("ann", "", Some(5))
+        );
+        assert!(same("", "") && !same("", "ab12") && !same("ab12", ""));
+        assert!(needs_renewal(None, 20_000));
+        assert!(!needs_renewal(Some(20_000), 20_000));
+        assert!(!needs_renewal(Some(19_970), 20_000));
+        assert!(needs_renewal(Some(19_969), 20_000));
+        // A clock behind the issue day doesn't renew.
+        assert!(!needs_renewal(Some(20_001), 20_000));
     }
 
     #[test]

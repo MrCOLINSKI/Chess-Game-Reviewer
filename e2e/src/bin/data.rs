@@ -51,7 +51,11 @@ async fn main() -> anyhow::Result<()> {
         );
         p.hash("#/puzzles").await?;
         p.wait(".puzzles .board svg").await?;
-        p.sleep(4000).await;
+        // The rest arrive in the background.
+        p.until(20, || async {
+            data(&p).iter().filter(|u| is_band(u)).count() >= 20
+        })
+        .await;
         let d = data(&p);
         let bands: Vec<&String> = d.iter().filter(|u| is_band(u)).collect();
         run.check(
@@ -60,9 +64,14 @@ async fn main() -> anyhow::Result<()> {
         );
         // With the site open, puzzles keep coming after the connection drops.
         p.offline(true).await?;
-        for _ in 0..8 {
-            p.click(".pz-tool, .pz-next", "").await.ok();
-            p.sleep(600).await;
+        for _ in 0..4 {
+            if p.click(".pz-tool", "Solution").await.is_err() || p.wait(".pz-next").await.is_err() {
+                break;
+            }
+            let shown = board(&p).await;
+            p.click(".pz-next", "").await.ok();
+            // The next puzzle is on the board.
+            p.until(10, || async { board(&p).await != shown }).await;
         }
         p.hash("#/").await?;
         p.wait(".hero h1").await?;
@@ -224,7 +233,12 @@ async fn main() -> anyhow::Result<()> {
         p.mock_lichess();
         p.goto(&format!("{base}#/lu/LichessUser")).await?;
         p.wait(".game:not(.skeleton)").await?;
-        p.sleep(500).await;
+        p.until(5, || async {
+            p.requested(|u| u.starts_with("https://lichess.org"))
+                .iter()
+                .any(|u| u == "/api/user/lichessuser")
+        })
+        .await;
         let api = p.requested(|u| u.starts_with("https://lichess.org"));
         let profile = api.iter().filter(|u| *u == "/api/user/lichessuser").count();
         run.check(
@@ -453,6 +467,51 @@ async fn main() -> anyhow::Result<()> {
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }
 
+    // Your mistakes: reviewing your own game keeps its mistakes; practising one moves it
+    // down the schedule, and that survives a reload.
+    {
+        let p = run.tab(390, 844).await?;
+        p.goto(&base).await?;
+        p.eval("sessionStorage.setItem('pgn', '[White \"You\"]\\n[Black \"Bob\"]\\n[Result \"0-1\"]\\n\\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3# 0-1')").await?;
+        p.hash("#/pgn").await?;
+        let kept = p.wait_for(".kept-note", "", 150).await;
+        run.check(
+            kept,
+            format!(
+                "your own reviewed game keeps its mistakes ({})",
+                p.text(".kept-note").await
+            ),
+        );
+        if kept {
+            p.click(".kept-note", "").await?;
+            p.wait(".mis-list").await?;
+            let rows = p.count(".mis-list .mis-row").await;
+            run.check(
+                rows >= 2,
+                format!("Your mistakes lists the positions ({rows})"),
+            );
+            let state = "[...document.querySelectorAll('.mis-list .rv-line')].map(e => e.className + ':' + e.textContent).join('|')";
+            let before = p.eval(state).await?;
+            let deck = p.local("mis_deck").await;
+            p.click(".mis-list .mis-row", "").await?;
+            p.click(".retry .pz-tool", "Skip").await?;
+            p.wait(".retry-done").await?;
+            p.click(".retry-done .btn", "").await?;
+            p.wait(".mis-list").await?;
+            let after = p.eval(state).await?;
+            run.check(
+                after != before && p.local("mis_deck").await != deck,
+                format!("practising one reschedules it ({after})"),
+            );
+            p.reload().await?;
+            p.wait(".mis-list").await?;
+            let again = p.eval(state).await?;
+            run.check(again == after, format!("still so after a reload ({again})"));
+        }
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
     // Playing Stockfish: moves and replies, a reload carries on, take back, resign, and the
     // game goes straight to a review with the player's side known.
     {
@@ -537,12 +596,15 @@ async fn main() -> anyhow::Result<()> {
             p.wait_for(".pz-daily-link", "Done today", 5).await,
             "puzzles page links the daily puzzle, marked done",
         );
+        let mut shown = board(&p).await;
         p.eval("(() => { const s = document.querySelector('.pz-theme select'); s.value = 'fork'; s.dispatchEvent(new Event('change', { bubbles: true })); })()").await?;
         let mut forks = 0;
         for _ in 0..3 {
-            p.sleep(800).await;
+            // A new puzzle (from the theme) is on the board.
+            p.until(10, || async { board(&p).await != shown }).await;
             p.click(".pz-tool", "Solution").await?;
             p.wait_text(".pz-next", "Next puzzle").await?;
+            shown = board(&p).await;
             if p.text(".pz-panel .muted.small").await.contains("Fork") {
                 forks += 1;
             }
@@ -600,10 +662,9 @@ async fn main() -> anyhow::Result<()> {
         );
         p.click(".btn.ghost", "Sicilian Defense").await?;
         p.fill("input[type=search]", "Giuoco Pianissimo").await?;
-        p.sleep(400).await;
-        let same = p
-            .eval("[...document.querySelectorAll('.list .op-row .op-name')].filter(e => e.textContent.trim() === 'Italian Game: Classical Variation, Giuoco Pianissimo').length")
-            .await?;
+        let found = "[...document.querySelectorAll('.list .op-row .op-name')].filter(e => e.textContent.trim() === 'Italian Game: Classical Variation, Giuoco Pianissimo').length";
+        p.until_js(5, &format!("{found} > 0")).await;
+        let same = p.eval(found).await?;
         run.check(
             same == 1,
             format!("search lists an opening once, not per move order ({same})"),
@@ -641,6 +702,15 @@ async fn main() -> anyhow::Result<()> {
 
     run.finish().await;
     Ok(())
+}
+
+/// What the puzzle board shows (changes when a new puzzle comes up).
+async fn board(p: &Tab) -> String {
+    p.eval("[...document.querySelectorAll('.puzzles .board svg use')].map(e => e.getAttribute('href') + e.getAttribute('transform')).join()")
+        .await
+        .ok()
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_default()
 }
 
 /// Moves on the board in the game against Stockfish.

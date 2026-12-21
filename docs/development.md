@@ -47,11 +47,11 @@ The same commands work against the live site (`https://hindsight-chess.pages.dev
 | Command | What it does |
 |---|---|
 | `cargo run -p tools --release --bin pick_puzzles -- lichess_db_puzzle.csv.zst` | Picks the puzzle set from the Lichess puzzle dump into `web/assets/puzzles/` |
-| `cargo run -p tools --release --bin deepen_openings` | Extends every opening line with master-book moves, then Stockfish |
+| `cargo run -p tools --release --bin deepen_openings -- BOOK.bin [BOOK.bin…]` | Extends every opening line with master-book moves (Polyglot books, first that knows the position wins), then Stockfish (`stockfish` on PATH or `STOCKFISH=`) |
 | `cargo run -p tools --bin piece_sprites -- <dir> <out.svg> "<credit>"` | Builds a piece-set sprite for `web/src/ui/board/pieces/` |
 | `cargo run -p tools --release --bin calibrate` | Calibrates accuracy and move classes against reference reviews |
 | `MASTER_BIN=8 RARE_BELOW=5 cargo run -p tools --release --bin book_stats -- core/data/master_book.bin 2000 40 lichess_db_broadcast_*.pgn.zst` | Rebuilds the master-games book positions from Lichess broadcast dumps |
-| `cargo run -p tools --release --bin brilliant_bench -- analyze\|features\|score moves.csv cache/ …` | Measures Brilliant detection against chess.com labels (CSV `game_id,ply,uci,chesscom_class`); `features` writes the model inputs for refitting `core/src/brilliant.rs` |
+| `cargo run -p tools --release --bin brilliant_bench -- analyze\|deep\|score\|features\|classes\|book\|convert …` | Measures Brilliant detection against chess.com labels (CSV `game_id,ply,uci,chesscom_class`); `features` writes the model inputs for refitting `core/src/brilliant.rs` |
 
 ## Deploy
 
@@ -60,7 +60,9 @@ Live at https://hindsight-chess.pages.dev (Cloudflare Pages).
 Every push to `main` runs `.github/workflows/deploy.yml`: `build.sh` installs Rust and Trunk,
 builds into `web/dist`, and `wrangler pages deploy` uploads it to the `hindsight-chess` Pages
 project, then to the old `hindsight` project (hindsight-5ru.pages.dev, which shows a "moved" notice).
-After uploading, the workflow checks that the live site serves the new build.
+It deploys only after the checks in `ci.yml` (fmt, clippy, unit tests) and the `smoke` and `data`
+browser tests against the fresh `web/dist` pass. After uploading, it checks that the live site's
+`/version.txt` (the commit, written by `build.sh`) matches.
 It needs the repo secret `CLOUDFLARE_API_TOKEN` (a token with *Account → Cloudflare Pages → Edit*).
 
 Profiles need a KV namespace bound to the Pages project as `PROFILES` (dashboard: Workers & Pages →

@@ -6,7 +6,8 @@
     "/style-*",
     "/stockfish/*",
     "/puzzles/*",
-    "/openings.txt"
+    "/openings.txt",
+    "/master_book.bin"
   ],
   "exclude": []
 }

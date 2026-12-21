@@ -10,7 +10,9 @@ fn wanted(rel: &str) -> bool {
     let top = !rel.contains('/') && (rel.starts_with("web-") || rel.starts_with("style-"));
     let dir = rel.starts_with("stockfish/") || rel.starts_with("puzzles/");
     let ext = rel.rsplit_once('.').map(|(_, e)| e);
-    (top || dir || rel == "openings.txt") && matches!(ext, Some("wasm" | "js" | "css" | "txt"))
+    let book = rel == "master_book.bin";
+    book || ((top || dir || rel == "openings.txt")
+        && matches!(ext, Some("wasm" | "js" | "css" | "txt")))
 }
 
 fn files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -64,7 +66,8 @@ mod tests {
     fn picks_build_files() {
         assert!(wanted("web-12ab_bg.wasm") && wanted("web-12ab.js") && wanted("style-1.css"));
         assert!(wanted("stockfish/stockfish-19-lite-single.wasm") && wanted("puzzles/03.txt"));
-        assert!(wanted("openings.txt"));
+        assert!(wanted("openings.txt") && wanted("master_book.bin"));
+        assert!(!wanted("other.bin") && !wanted("puzzles/master_book.bin.br"));
         assert!(!wanted("index.html") && !wanted("brand/icon.svg") && !wanted("web-1.wasm.br"));
         assert!(!wanted("_worker.js/index.js"));
     }
