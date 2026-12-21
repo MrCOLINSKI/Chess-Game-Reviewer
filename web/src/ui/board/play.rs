@@ -87,6 +87,34 @@ pub fn choose_move(pos: &Chess, from: u8, to: u8, play: impl FnOnce(Move) + 'sta
     }
 }
 
+/// Moves focus to the next (or previous) piece in the promotion picker, whose only
+/// children are the pieces.
+fn step_pick(ev: &leptos::ev::KeyboardEvent, forward: bool) {
+    use wasm_bindgen::JsCast;
+    let Some(dialog) = ev
+        .current_target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+    else {
+        return;
+    };
+    let active = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .filter(|a| a.parent_element().is_some_and(|p| p == dialog));
+    let next = match (active, forward) {
+        (Some(a), true) => a
+            .next_element_sibling()
+            .or_else(|| dialog.first_element_child()),
+        (Some(a), false) => a
+            .previous_element_sibling()
+            .or_else(|| dialog.last_element_child()),
+        (None, _) => dialog.first_element_child(),
+    };
+    if let Some(b) = next.and_then(|p| p.dyn_into::<web_sys::HtmlElement>().ok()) {
+        let _ = b.focus();
+    }
+}
+
 /// "white knight" for a sprite id like "wn".
 fn piece_name(id: &str) -> String {
     let mut c = id.chars();
@@ -386,7 +414,16 @@ pub fn PlayBoard(
             view! {
                 <div class="promo-veil" on:pointerdown=move |ev: PointerEvent| { ev.prevent_default(); close(None) }></div>
                 <div class="promo" role="dialog" aria-label="Promote to"
-                    on:keydown=move |ev: KeyboardEvent| if ev.key() == "Escape" { ev.prevent_default(); close(None) }>
+                    on:keydown=move |ev: KeyboardEvent| match ev.key().as_str() {
+                        "Escape" => { ev.prevent_default(); close(None) }
+                        // Arrow keys step through the pieces, wrapping round.
+                        k @ ("ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight") => {
+                            ev.prevent_default();
+                            let fwd = matches!(k, "ArrowDown" | "ArrowRight") == down;
+                            step_pick(&ev, fwd);
+                        }
+                        _ => {}
+                    }>
                     {roles.into_iter().enumerate().map(|(i, (role, ch, name))| {
                         let row = if down { r as usize + i } else { (r as usize).saturating_sub(i) };
                         let style = format!("left:{}%;top:{}%", f64::from(c) * 12.5, row as f64 * 12.5);
