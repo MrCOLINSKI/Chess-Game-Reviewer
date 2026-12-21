@@ -17,6 +17,7 @@ pub(super) fn move_cell(game: &Game, rev: Memo<Review>, i: usize, ply: RwSignal<
         <button
             class="mv"
             class:current=move || ply.get() == target
+            aria-current=move || (ply.get() == target).then_some("step")
             style=move || class.get().map(|c| format!("--c:{}", class_color(c))).unwrap_or_default()
             data-ply=target.to_string()
             data-class=move || class.get().map(|c| c.name().to_ascii_lowercase())

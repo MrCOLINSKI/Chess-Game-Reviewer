@@ -112,9 +112,17 @@ pub fn PgnReview() -> impl IntoView {
                 } else {
                     None
                 },
-                subtitle: ["Event", "Date"].iter().filter_map(|k| game.known_header(k)).collect::<Vec<_>>().join(" · "),
+                subtitle: [
+                    game.known_header("Event").map(str::to_string),
+                    game.known_header("Date").map(pgn_date),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · "),
                 link: None,
-                        game: Arc::new(game),
+                game: Arc::new(game),
             };
             // The review grades book moves: wait for the opening book.
             let back = if data.user_color.is_some() { Route::Play } else { Route::Home };
@@ -125,5 +133,28 @@ pub fn PgnReview() -> impl IntoView {
             <button class="btn primary" on:click=move |_| go(Route::Home)>"Go home"</button></div>
         }
         .into_any(),
+    }
+}
+
+/// A PGN date ("2026.11.18", "2026.11.??", "2026.??.??") written like the other dates
+/// in the app: "Nov 18, 2026", "Nov 2026", "2026". Anything else is shown as it is.
+fn pgn_date(d: &str) -> String {
+    let parts: Vec<&str> = d.split(['.', '-', '/']).collect();
+    let [y, m, day] = parts[..] else {
+        return d.to_string();
+    };
+    let Ok(year) = y.parse::<u32>() else {
+        return d.to_string();
+    };
+    let month = m
+        .parse::<usize>()
+        .ok()
+        .filter(|m| (1..=12).contains(m))
+        .map(|m| review_core::chesscom::MONTH_ABBR[m - 1]);
+    let day = day.parse::<u32>().ok().filter(|d| (1..=31).contains(d));
+    match (month, day) {
+        (Some(m), Some(d)) => format!("{m} {d}, {year}"),
+        (Some(m), None) => format!("{m} {year}"),
+        _ => year.to_string(),
     }
 }

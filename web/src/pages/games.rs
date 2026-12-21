@@ -6,6 +6,9 @@ use crate::util::{self, format_date, game_id};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use review_core::chesscom::{clean_username, GameSummary, Month, Outcome, Profile};
+use std::sync::Arc;
+
+type GamesState = Option<Result<Arc<Vec<GameSummary>>, api::ApiError>>;
 
 /// Rows rendered at a time; big months (500+ games) stay snappy.
 const PAGE: usize = 40;
@@ -41,17 +44,29 @@ fn keeps(f: Filter, g: &GameSummary) -> bool {
 pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoView {
     let user = clean_username(&user);
     let months = RwSignal::new(None::<Result<Vec<Month>, api::ApiError>>);
-    let games = RwSignal::new(None::<Result<Vec<GameSummary>, api::ApiError>>);
+    let games = RwSignal::new(None::<Result<Arc<Vec<GameSummary>>, api::ApiError>>);
     let profile = RwSignal::new(None::<Profile>);
-    // Coming Back from a review: the filter and list length as they were left.
+    // Coming Back from a review: the filter and list length as they were left. Another
+    // month of the same player keeps the filter too (for this browser tab).
+    let filter_key = format!("g_tc_{}_{}", site.name(), user.to_lowercase());
     let filter = RwSignal::new(
         util::history_get("g_filter")
-            .and_then(|f| FILTERS.into_iter().find(|x| x.0 == f))
+            .or_else(|| util::session_get(&filter_key))
+            .and_then(|f| filters(site).find(|x| x.0 == f))
             .unwrap_or(FILTERS[0]),
     );
+    Effect::new(move |prev: Option<()>| {
+        let f = filter.get();
+        if prev.is_some() {
+            util::session_set(&filter_key, f.0);
+        }
+    });
     let selected = RwSignal::new(None::<Month>);
     let retry = RwSignal::new(0u32);
 
+    // Nothing to look up (a name of only spaces or symbols): archives() says so, without
+    // a request.
+    let has_user = !user.is_empty();
     {
         let user = user.clone();
         Effect::new(move |_| {
@@ -59,7 +74,7 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
             let user = user.clone();
             let _ = months.try_set(None);
             let _ = games.try_set(None);
-            if month.is_none() {
+            if month.is_none() && has_user {
                 api::prefetch_newest(site, &user);
             }
             spawn_local(async move {
@@ -116,22 +131,21 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
             });
         });
     }
-    {
+    if has_user {
         let user = user.clone();
         spawn_local(async move {
             let p = api::profile(site, &user).await;
             let _ = profile.try_set(p);
         });
+        // Get the engine and opening book ready while the user picks a game.
+        engine::sf_warmup();
+        spawn_local(async {
+            if crate::services::assets::opening_book().await.is_ok() {
+                // Build it now rather than when a review opens.
+                review_core::book::Book::get();
+            }
+        });
     }
-
-    // Get the engine and opening book ready while the user picks a game.
-    engine::sf_warmup();
-    spawn_local(async {
-        if crate::services::assets::opening_book().await.is_ok() {
-            // Build it now rather than when a review opens.
-            review_core::book::Book::get();
-        }
-    });
 
     let user_hdr = user.clone();
     let user_sel = user.clone();
@@ -161,10 +175,10 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                         None => view! { <div class="avatar ph">{user_hdr.chars().next().unwrap_or('?').to_ascii_uppercase().to_string()}</div> }.into_any(),
                     }}
                     <div>
-                        <div class="p-name">
+                        <h1 class="p-name">
                             {move || profile.get().and_then(|p| p.title).map(|t| view! { <span class="title-tag">{t}</span> })}
                             {move || profile.get().map(|p| p.username).filter(|u| !u.is_empty()).unwrap_or_else(|| user.clone())}
-                        </div>
+                        </h1>
                         <div class="muted small">{format!("{} games", site.name())}</div>
                     </div>
                 </div>
@@ -178,7 +192,7 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                     <button class="btn primary" on:click=move |_| go(Route::Home)>"Search another player"</button></div>
                 }.into_any(),
                 Some(Ok(ms)) => {
-                    let sel = selected.get().map(|m| month_key(&m)).unwrap_or_default();
+                    let sel = selected.get_untracked().map(|m| month_key(&m)).unwrap_or_default();
                     let on_month = on_month.clone();
                     let user_list = user_list.clone();
                     view! {
@@ -192,7 +206,7 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                             </select>
                             <div class="chips">
                                 {filters(site).map(|f| view! {
-                                    <button class="chip" class:active=move || filter.get() == f on:click=move |_| filter.set(f)>{f.0}</button>
+                                    <button class="chip" class:active=move || filter.get() == f aria-pressed=move || (filter.get() == f).to_string() on:click=move |_| filter.set(f)>{f.0}</button>
                                 }).collect_view()}
                             </div>
                         </div>
@@ -212,7 +226,7 @@ fn SkeletonList() -> impl IntoView {
 #[component]
 fn GameList(
     site: Site,
-    games: RwSignal<Option<Result<Vec<GameSummary>, api::ApiError>>>,
+    games: RwSignal<GamesState>,
     retry: RwSignal<u32>,
     filter: RwSignal<Filter>,
     user: String,
@@ -260,7 +274,7 @@ fn GameList(
                             .filter(|g| keeps(f, g))
                             .skip(p * PAGE)
                             .take(PAGE)
-                            .map(|g| game_row(site, g.clone(), &user, &month))
+                            .map(|g| game_row(site, g, &user, &month))
                             .collect_view(),
                         _ => Vec::new(),
                     })
@@ -284,7 +298,7 @@ fn GameList(
     }
 }
 
-fn game_row(site: Site, g: GameSummary, user: &str, month: &Month) -> impl IntoView {
+fn game_row(site: Site, g: &GameSummary, user: &str, month: &Month) -> impl IntoView {
     let (cls, sign, label) = match g.outcome {
         Outcome::Win => ("win", "+", "Won"),
         Outcome::Loss => ("loss", "−", "Lost"),

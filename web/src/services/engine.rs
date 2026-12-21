@@ -25,6 +25,11 @@ const FILE_WASM: &str = "stockfish/stockfish-19-lite-single.js";
 /// several times slower, but it runs anywhere.
 const FILE_ASM: &str = "stockfish/stockfish-19-asm.js";
 const BOOT_MS: u64 = 30_000;
+/// The JavaScript build takes much longer to load on the old devices that need it.
+const BOOT_MS_JS: u64 = 90_000;
+/// Engines unused this long are shut down to give their memory back; they boot again
+/// on the next search.
+const IDLE_MS: u64 = 60_000;
 
 enum Msg {
     Line(String),
@@ -52,13 +57,20 @@ struct Slot {
     /// One search at a time per engine, in call order.
     turn: Mutex<()>,
     running: RefCell<Option<Running>>,
+    /// The search under way is part of a game review (the only kind `sf_stop` stops).
+    review: std::cell::Cell<bool>,
 }
 
 thread_local! {
     static SLOTS: Vec<Rc<Slot>> = (0..slot_count()).map(|_| Rc::new(Slot::default())).collect();
-    /// Bumped by `sf_stop`: a search asked for earlier but not yet sent to its engine
+    /// Bumped by `sf_stop`: a review search asked for earlier but not yet sent to its engine
     /// (still waiting for the engine to load or to finish another search) is dropped.
     static STOPS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// Bumped whenever a search or warm-up starts: a pending release sees the engines are
+    /// wanted again and leaves them running.
+    static ACTIVITY: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The idle timer, restarted after every search.
+    static IDLE: RefCell<Option<leptos::prelude::TimeoutHandle>> = const { RefCell::new(None) };
 }
 
 /// What the device can take, worked out once.
@@ -144,11 +156,12 @@ pub fn sf_slots() -> u32 {
     SLOTS.with(|s| s.len() as u32)
 }
 
-/// Stops every running search (each still answers with its best move so far).
+/// Stops every running game-review search (each still answers with its best move so
+/// far). A move being searched for Play or a retried move is left alone.
 pub fn sf_stop() {
     STOPS.with(|c| c.set(c.get().wrapping_add(1)));
     SLOTS.with(|s| {
-        for sl in s {
+        for sl in s.iter().filter(|sl| sl.review.get()) {
             if let Some(r) = sl.running.borrow().as_ref() {
                 let _ = r.worker.post_message(&"stop".into());
             }
@@ -159,10 +172,54 @@ pub fn sf_stop() {
 /// Starts the first engine before it's needed; the rest boot on their first search,
 /// so a visitor who never opens a review doesn't compile several engines.
 pub fn sf_warmup() {
+    bump_activity();
     leptos::task::spawn_local(async {
         let s = slot(0);
         let _turn = s.turn.lock().await;
         let _ = boot(&s).await;
+        arm_idle();
+    });
+}
+
+fn bump_activity() {
+    ACTIVITY.with(|c| c.set(c.get().wrapping_add(1)));
+}
+
+/// Shuts down the extra engines (all but the first) once their searches finish, unless
+/// another search starts first. Called when a review is done or closed: Play and the
+/// retried moves only use the first engine.
+pub fn sf_release_idle() {
+    release(1);
+}
+
+/// Shuts down engines `from..` once each is free, unless any search starts meanwhile.
+fn release(from: u32) {
+    let at = ACTIVITY.with(|c| c.get());
+    leptos::task::spawn_local(async move {
+        for i in from..sf_slots() {
+            let s = slot(i);
+            if s.running.borrow().is_none() {
+                continue;
+            }
+            let _turn = s.turn.lock().await;
+            if ACTIVITY.with(|c| c.get()) != at {
+                return;
+            }
+            drop(s.running.borrow_mut().take());
+        }
+    });
+}
+
+/// (Re)starts the idle timer: a minute without a search shuts every engine down.
+fn arm_idle() {
+    IDLE.with(|h| {
+        let mut h = h.borrow_mut();
+        if let Some(old) = h.take() {
+            old.clear();
+        }
+        *h =
+            leptos::prelude::set_timeout_with_handle(|| release(0), Duration::from_millis(IDLE_MS))
+                .ok();
     });
 }
 
@@ -233,7 +290,7 @@ async fn boot(s: &Slot) -> Result<(), String> {
         _on_msg: on_msg,
         _on_err: on_err,
     };
-    let mut deadline = sleep(BOOT_MS);
+    let mut deadline = sleep(if device().simd { BOOT_MS } else { BOOT_MS_JS });
     loop {
         match next_line(&mut rx, &mut deadline, "Engine took too long to load").await {
             Ok(l) if l == "readyok" => break,
@@ -248,10 +305,28 @@ async fn boot(s: &Slot) -> Result<(), String> {
 
 /// Runs one search on engine `i`: sends `cmds`, returns every scored info line and the
 /// bestmove line. A crashed or silent engine is restarted on the next search.
-async fn search(i: u32, cmds: &[String], movetime_ms: u32) -> Result<Vec<String>, String> {
+/// `review`: part of a game review, so `sf_stop` stops it.
+async fn search(
+    i: u32,
+    cmds: &[String],
+    movetime_ms: u32,
+    review: bool,
+) -> Result<Vec<String>, String> {
+    bump_activity();
+    let result = search_on(i, cmds, movetime_ms, review).await;
+    arm_idle();
+    result
+}
+
+async fn search_on(
+    i: u32,
+    cmds: &[String],
+    movetime_ms: u32,
+    review: bool,
+) -> Result<Vec<String>, String> {
     let s = slot(i);
     let asked = STOPS.with(|c| c.get());
-    let stopped = || STOPS.with(|c| c.get()) != asked;
+    let stopped = || review && STOPS.with(|c| c.get()) != asked;
     let _turn = s.turn.lock().await;
     // A search dropped midway takes the reply channel with it: start that engine afresh.
     if s.running.borrow().as_ref().is_some_and(|r| r.rx.is_none()) {
@@ -266,6 +341,7 @@ async fn search(i: u32, cmds: &[String], movetime_ms: u32) -> Result<Vec<String>
         let r = r.as_mut().ok_or("Engine not running")?;
         (r.rx.take().ok_or("Engine busy")?, r.worker.clone())
     };
+    s.review.set(review);
     for c in cmds {
         post(&worker, c);
     }
@@ -285,6 +361,7 @@ async fn search(i: u32, cmds: &[String], movetime_ms: u32) -> Result<Vec<String>
             Err(e) => break Err(e),
         }
     };
+    s.review.set(false);
     match &result {
         Ok(_) => {
             if let Some(r) = s.running.borrow_mut().as_mut() {
@@ -297,7 +374,7 @@ async fn search(i: u32, cmds: &[String], movetime_ms: u32) -> Result<Vec<String>
     result
 }
 
-/// Full-strength analysis of one position on engine `slot`.
+/// Full-strength analysis of one position on engine `slot` (`review`: see `search`).
 async fn sf_analyze(
     fen: &str,
     depth: u32,
@@ -305,6 +382,7 @@ async fn sf_analyze(
     multipv: u32,
     chess960: bool,
     slot: u32,
+    review: bool,
 ) -> Result<Vec<String>, String> {
     let cmds = [
         // Fresh hash per search: grades then don't depend on which engine searched what
@@ -316,7 +394,7 @@ async fn sf_analyze(
         format!("position fen {fen}"),
         format!("go depth {depth} movetime {movetime}"),
     ];
-    search(slot, &cmds, movetime).await
+    search(slot, &cmds, movetime, review).await
 }
 
 /// A move from Stockfish limited to roughly `elo` (1320-3190), for games against it.
@@ -329,7 +407,7 @@ async fn sf_play(fen: &str, elo: u32, movetime: u32) -> Result<Vec<String>, Stri
         format!("position fen {fen}"),
         format!("go movetime {movetime}"),
     ];
-    search(0, &cmds, movetime).await
+    search(0, &cmds, movetime, false).await
 }
 
 /// Bot strengths offered, weakest first. Below 1320 a shallow search with a weighted
@@ -353,13 +431,13 @@ pub fn level_label(elo: u32) -> String {
 /// Stockfish's move (UCI) at about `elo` strength.
 pub async fn play(fen: &str, elo: u32) -> Result<String, String> {
     if let Some(w) = review_core::uci::WEAK_LEVELS.iter().find(|w| w.elo == elo) {
-        let r = collect(&sf_analyze(fen, w.depth, 400, w.multipv, false, 0).await?);
+        let r = collect(&sf_analyze(fen, w.depth, 400, w.multipv, false, 0, false).await?);
         return review_core::uci::weighted_pick(&r.lines, w.temp, js_sys::Math::random())
             .or(r.bestmove)
             .ok_or_else(|| "Engine returned no move".into());
     }
     let out = if elo >= FULL {
-        sf_analyze(fen, 40, 1000, 1, false, 0).await?
+        sf_analyze(fen, 40, 1000, 1, false, 0, false).await?
     } else {
         sf_play(fen, elo, 400).await?
     };
@@ -391,7 +469,7 @@ pub async fn analyze_position(
         return Ok(t);
     }
     let fen = shakmaty::fen::Fen::from_position(pos, shakmaty::EnPassantMode::Legal).to_string();
-    let out = sf_analyze(&fen, depth, movetime_ms, 1, false, 0).await?;
+    let out = sf_analyze(&fen, depth, movetime_ms, 1, false, 0, false).await?;
     let r = collect(&out);
     let first = r
         .lines
@@ -424,6 +502,7 @@ pub async fn analyze(
         multipv,
         game.mode == CastlingMode::Chess960,
         slot,
+        true,
     )
     .await?;
     let r = collect(&out);

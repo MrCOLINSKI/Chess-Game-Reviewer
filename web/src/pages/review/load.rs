@@ -33,8 +33,8 @@ pub(super) async fn load_game(
     month: u32,
     id: &str,
 ) -> Result<ReviewData, api::ApiError> {
-    let find = |list: Vec<review_core::chesscom::GameSummary>| {
-        list.into_iter().find(|g| game_id(&g.game.url) == id)
+    let find = |list: Arc<Vec<review_core::chesscom::GameSummary>>| {
+        list.iter().find(|g| game_id(&g.game.url) == id).cloned()
     };
     let m = match site {
         Site::ChessCom => Month {

@@ -7,6 +7,7 @@ use review_core::lichess;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Responses kept: a busy month's JSON can be megabytes, and WebAssembly memory never
 /// shrinks, so the oldest go once the cache holds this much.
@@ -58,6 +59,43 @@ thread_local! {
     static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
     /// Requests on their way, so two parts of a page asking for the same URL share one.
     static PENDING: RefCell<HashMap<String, Pending>> = RefCell::new(HashMap::new());
+    /// Recently parsed game lists, newest last: (URL, player, the text they came from,
+    /// the games). Opening a game from the list, or coming Back to it, reuses the parse.
+    static PARSED: RefCell<VecDeque<Parsed>> = const { RefCell::new(VecDeque::new()) };
+}
+
+type Parsed = (String, String, Rc<str>, Arc<Vec<GameSummary>>);
+/// Parsed lists kept: the month on screen and a few visited before it.
+const PARSED_KEEP: usize = 4;
+
+/// `text` (the body of `url`) parsed as a game list for `user`, reusing an earlier parse
+/// of the same response.
+fn parse_games(site: Site, url: &str, user: &str, text: Rc<str>) -> Option<Arc<Vec<GameSummary>>> {
+    let hit = PARSED.with(|p| {
+        p.borrow()
+            .iter()
+            .find(|(u, n, t, _)| u == url && n == user && Rc::ptr_eq(t, &text))
+            .map(|e| e.3.clone())
+    });
+    if hit.is_some() {
+        return hit;
+    }
+    let games = Arc::new(
+        match site {
+            Site::ChessCom => chesscom::parse_games(&text, user),
+            Site::Lichess => lichess::parse_games(&text, user),
+        }
+        .ok()?,
+    );
+    PARSED.with(|p| {
+        let mut p = p.borrow_mut();
+        p.retain(|(u, n, _, _)| !(u == url && n == user));
+        p.push_back((url.to_string(), user.to_string(), text, games.clone()));
+        while p.len() > PARSED_KEEP {
+            p.pop_front();
+        }
+    });
+    Some(games)
 }
 
 /// An error to show the user; `retry` says whether trying again can help.
@@ -124,7 +162,15 @@ async fn fetch(site: Site, url: String) -> Result<Rc<str>, FetchError> {
         ))
     };
     let list = site == Site::Lichess && url.contains("/api/games/user/");
-    let mut req = Request::get(&url);
+    // The query goes in as parameters: gloo appends its own (empty) query to a URL that
+    // already has one, which left a stray "&" on the end.
+    let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+    let mut req = Request::get(path).query(
+        query
+            .split('&')
+            .filter_map(|kv| kv.split_once('='))
+            .collect::<Vec<_>>(),
+    );
     if site == Site::Lichess {
         // Game lists stream one JSON game a line; a single game is plain JSON
         // (without this it would come back as PGN).
@@ -300,7 +346,11 @@ pub async fn archives(site: Site, user: &str) -> Result<Vec<Month>, ApiError> {
     }
 }
 
-pub async fn games(site: Site, month: &Month, user: &str) -> Result<Vec<GameSummary>, ApiError> {
+pub async fn games(
+    site: Site,
+    month: &Month,
+    user: &str,
+) -> Result<Arc<Vec<GameSummary>>, ApiError> {
     // Past months never change; the current one (and Lichess's latest games) gets
     // new games, so keep it briefly. Archives are by UTC month; near midnight on the
     // 1st the local month can differ, so either counts as current.
@@ -313,30 +363,26 @@ pub async fn games(site: Site, month: &Month, user: &str) -> Result<Vec<GameSumm
     } else {
         Ttl::Forever
     };
-    let parse = |t: &str| match site {
-        Site::ChessCom => chesscom::parse_games(t, user),
-        Site::Lichess => lichess::parse_games(t, user),
-    };
     match get_text(site, &month.url, ttl).await {
-        Ok(t) => parse(&t)
-            .map_err(|_| ApiError::retryable(format!("Unexpected response from {}.", site.name()))),
-        Err(FetchError::NotFound) => Ok(vec![]),
+        Ok(t) => parse_games(site, &month.url, user, t).ok_or_else(|| {
+            ApiError::retryable(format!("Unexpected response from {}.", site.name()))
+        }),
+        Err(FetchError::NotFound) => Ok(Arc::new(vec![])),
         Err(FetchError::Other(e)) => Err(ApiError::retryable(e)),
     }
 }
 
 /// A month's games if its list is in the cache, however old: a finished game never
 /// changes, so a game opened from the list needs no second request.
-pub fn cached_games(site: Site, month: &Month, user: &str) -> Option<Vec<GameSummary>> {
+pub fn cached_games(site: Site, month: &Month, user: &str) -> Option<Arc<Vec<GameSummary>>> {
     let t = CACHE.with(|c| c.borrow().get(&month.url, |_| true))?;
-    match site {
-        Site::ChessCom => chesscom::parse_games(&t, user),
-        Site::Lichess => lichess::parse_games(&t, user),
-    }
-    .ok()
+    parse_games(site, &month.url, user, t)
 }
 
 pub async fn profile(site: Site, user: &str) -> Option<Profile> {
+    if chesscom::clean_username(user).is_empty() {
+        return None;
+    }
     match site {
         Site::ChessCom => {
             let t = get_text(site, &chesscom::profile_url(user), Ttl::Forever)

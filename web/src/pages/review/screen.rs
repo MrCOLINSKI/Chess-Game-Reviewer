@@ -5,7 +5,15 @@ use super::*;
 pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let game = data.game.clone();
     let n = game.moves.len();
-    let ply = RwSignal::new(0usize);
+    // Back from another page (or from chess.com after "Open on"): the move it was left on.
+    let ply = RwSignal::new(
+        util::history_get("ply")
+            .and_then(|p| p.parse::<usize>().ok())
+            .unwrap_or(0)
+            .min(n),
+    );
+    // Home offers this review again ("Continue where you left off").
+    util::store_set("last_review", &util::current_hash());
     let flipped = RwSignal::new(data.user_color == Some(Color::Black));
     let evals = RwSignal::new(vec![None::<PosEval>; n + 1]);
     let error = RwSignal::new(None::<String>);
@@ -38,6 +46,32 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             p
         });
     }
+    // The move on screen is kept in the history entry, a moment after stepping stops
+    // (browsers limit how often the entry can be rewritten).
+    {
+        let timer = StoredValue::new(None::<TimeoutHandle>);
+        Effect::new(move |_| {
+            let p = ply.get();
+            if let Some(t) = timer.get_value() {
+                t.clear();
+            }
+            let hash = util::current_hash();
+            let save = move || {
+                // Not once another page has taken over the history entry.
+                if util::current_hash() == hash {
+                    util::history_set("ply", &p.to_string());
+                }
+            };
+            timer.set_value(
+                set_timeout_with_handle(save, std::time::Duration::from_millis(400)).ok(),
+            );
+        });
+        on_cleanup(move || {
+            if let Some(t) = timer.get_value() {
+                t.clear();
+            }
+        });
+    }
     let goto = move |p: usize| ply.set(p.min(n));
     let step = move |d: isize| ply.update(|p| *p = p.saturating_add_signed(d).min(n));
     let flip = move || flipped.update(|f| *f = !*f);
@@ -60,6 +94,8 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             GENERATION.fetch_add(1, Ordering::SeqCst);
             engine::sf_stop();
         }
+        // Extra engines go once their last search ends, unless another review starts.
+        engine::sf_release_idle();
     });
 
     let rev = {
@@ -200,8 +236,9 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         match ev.key().as_str() {
             "ArrowLeft" => step(-1),
             "ArrowRight" => step(1),
-            "ArrowUp" | "Home" => goto(0),
-            "ArrowDown" | "End" => goto(n),
+            // Up and Down keep scrolling the page.
+            "Home" => goto(0),
+            "End" => goto(n),
             "f" | "F" => flip(),
             _ => return,
         }
@@ -292,29 +329,60 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         }
     };
 
-    let comment = {
+    // The current move's review. Only its own move's grade (not every engine result)
+    // re-renders it, and screen readers hear each new comment.
+    let cur_move = Memo::new(move |_| {
+        let p = ply.get();
+        (p > 0)
+            .then(|| rev.with(|r| r.moves[p - 1].clone()))
+            .flatten()
+    });
+    let start_hint = if media("(pointer: coarse)") {
+        "Start of the game. Tap a move or use the buttons below to step through."
+    } else {
+        "Start of the game. Step through with \u{2190} \u{2192}, or click any move."
+    };
+    let comment_body = {
         let game = game.clone();
         move || {
             let p = ply.get();
             if p == 0 {
-                return view! { <div class="comment"><span class="c-text">"Start of the game. Step through with ← →, or tap any move."</span></div> }.into_any();
+                return view! { <span class="c-text">{start_hint}</span> }.into_any();
             }
-            match rev.with(|r| r.moves[p - 1].clone()) {
-                None => view! { <div class="comment"><span class="spinner sm"></span><span class="c-text">{format!("Analyzing {}…", game.moves[p - 1].san)}</span></div> }.into_any(),
+            match cur_move.get() {
+                None => view! { <span class="spinner sm"></span><span class="c-text">{format!("Analysing {}\u{2026}", game.moves[p - 1].san)}</span> }.into_any(),
                 Some(m) => {
-                    let eval = evals.with(|v| v[p].as_ref().map(|e| e.score.label())).unwrap_or_default();
+                    let eval = move || evals.with(|v| v[p].as_ref().map(|e| e.score.label())).unwrap_or_default();
                     view! {
-                        <div class="comment" style=format!("--c:{}", class_color(m.class))>
-                            <span class="c-ico" inner_html=class_icon(m.class)></span>
-                            <span class="c-text">{grade_words(&m.comment, m.class)}</span>
-                            <span class="c-eval">{eval}</span>
-                        </div>
+                        <span class="c-ico" inner_html=class_icon(m.class)></span>
+                        <span class="c-text">{grade_words(&m.comment, m.class)}</span>
+                        <span class="c-eval">{eval}</span>
                     }
                     .into_any()
                 }
             }
         }
     };
+    let comment_style = move || {
+        cur_move
+            .with(|m| m.as_ref().map(|m| format!("--c:{}", class_color(m.class))))
+            .unwrap_or_default()
+    };
+    // Phones: stepping with the comment scrolled out of sight brings it back (with the
+    // board and controls right under it).
+    let comment_ref = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |prev: Option<usize>| {
+        let p = ply.get();
+        if prev.is_some_and(|q| q != p) && media("(max-width: 759px)") {
+            if let Some(c) = comment_ref.get_untracked() {
+                // Above the screen or under the sticky top bar.
+                if c.get_bounding_client_rect().top() < 64.0 {
+                    c.scroll_into_view();
+                }
+            }
+        }
+        p
+    });
 
     // Keep the current move visible inside the list (never scroll the page).
     let list_ref = NodeRef::<leptos::html::Div>::new();
@@ -362,75 +430,123 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     };
 
     // Once the review is final: the player's own mistakes (both sides' when it's not their game).
-    let retry_button = move |r: &Review, done: bool| {
-        let n = review_core::retry::mistakes(r, user_color).len();
-        (done && n > 0).then(|| {
-            let label = if user_color.is_some() {
-                "Retry your mistakes"
-            } else {
-                "Retry the mistakes"
-            };
+    let final_done = Memo::new(move |_| complete.get() && refined.get() == progress.get().1);
+    let mistakes =
+        Memo::new(move |_| rev.with(|r| review_core::retry::mistakes(r, user_color).len()));
+    let can_retry = Memo::new(move |_| final_done.get() && mistakes.get() > 0);
+    let retry_label = if user_color.is_some() {
+        "Retry your mistakes"
+    } else {
+        "Retry the mistakes"
+    };
+    // What had focus (and where the page was) when the retry opened: both come back after.
+    let opener = StoredValue::new_local(None::<(web_sys::HtmlElement, f64)>);
+    let open_retry = move |ev: leptos::ev::MouseEvent| {
+        let el = ev
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok());
+        let w = crate::util::window();
+        opener.set_value(el.map(|e| (e, w.scroll_y().unwrap_or(0.0))));
+        retrying.set(true);
+        w.scroll_to_with_x_and_y(0.0, 0.0);
+    };
+    let close_retry = move || {
+        retrying.set(false);
+        if let Some((el, y)) = opener.get_value() {
+            request_animation_frame(move || {
+                crate::util::window().scroll_to_with_x_and_y(0.0, y);
+                let _ = el.focus();
+            });
+        }
+    };
+    let retry_button = move || {
+        can_retry.get().then(|| {
             view! {
-                <button class="btn primary retry-open" on:click=move |_| {
-                    retrying.set(true);
-                    crate::util::window().scroll_to_with_x_and_y(0.0, 0.0);
-                }><Ico name="restart"/>{format!("{label} ({n})")}</button>
+                <button class="btn primary retry-open" on:click=open_retry><Ico name="restart"/>{move || format!("{retry_label} ({})", mistakes.get())}</button>
             }
         })
     };
-    let summary = {
-        let (white, black) = (data.white.clone(), data.black.clone());
-        move || {
-            let r: Review = rev.get();
-            let done = complete.get();
-            let acc = |a: Option<f64>| match (done, a) {
-                (false, _) => "…".to_string(),
-                (true, Some(a)) => format!("{a:.1}"),
-                (true, None) => "—".to_string(),
-            };
-            let side = |cls: &'static str, dot: &'static str, p: &Player, a: Option<f64>| {
-                let rating = p.rating.map(|r| format!("({r})")).unwrap_or_default();
-                view! {
-                    <div class=format!("acc {cls}")>
-                        <div class="acc-name"><span class=format!("dot {dot}")></span><span class="nm">{p.name.clone()}</span><span class="rt">{rating}</span></div>
-                        <div class="acc-num">{acc(a)}</div>
-                        <div class="muted small">"Accuracy"</div>
-                    </div>
-                }
-            };
-            let rows = r
-                .white
+    // Built once; only the numbers change as the analysis goes.
+    let accs = Memo::new(move |_| rev.with(|r| (r.white.accuracy, r.black.accuracy)));
+    let counts = Memo::new(move |_| {
+        rev.with(|r| {
+            r.white
                 .counts
                 .iter()
                 .zip(&r.black.counts)
-                .map(|(&(c, wc), &(_, bc))| {
-                    let color = class_color(c);
-                    view! {
-                        <div class="crow" class:zero=wc + bc == 0>
-                            <span class="cnum" style=format!("color:{color}")>{wc}</span>
-                            <span class="cname"><span class="cico" inner_html=class_icon(c)></span>{c.name()}</span>
-                            <span class="cnum" style=format!("color:{color}")>{bc}</span>
-                        </div>
-                    }
-                })
-                .collect_view();
-            view! {
-                <div class="acc-row">
-                    {side("white-side", "white", &white, r.white.accuracy)}
-                    {side("black-side", "black", &black, r.black.accuracy)}
-                </div>
-                <div class="counts">{rows}</div>
-                {retry_button(&r, done && refined.get() == progress.get().1)}
-                {move || (kept.get() > 0).then(|| view! {
-                    <a class="kept-note" href="#/puzzles/mistakes">
-                        {format!("{} saved to Your mistakes", if kept.get() == 1 { "1 position".to_string() } else { format!("{} positions", kept.get()) })}
-                        <span aria-hidden="true">"\u{203a}"</span>
-                    </a>
-                })}
+                .map(|(&(_, w), &(_, b))| (w, b))
+                .collect::<Vec<_>>()
+        })
+    });
+    let summary = {
+        let (white, black) = (data.white.clone(), data.black.clone());
+        let acc = move |white: bool| {
+            let a = accs.with(|a| if white { a.0 } else { a.1 });
+            match (complete.get(), a) {
+                (false, _) => "\u{2026}".to_string(),
+                (true, Some(a)) => format!("{a:.1}"),
+                (true, None) => "\u{2014}".to_string(),
             }
+        };
+        let side = move |cls: &'static str, dot: &'static str, p: &Player, is_white: bool| {
+            let rating = p.rating.map(|r| format!("({r})")).unwrap_or_default();
+            view! {
+                <div class=format!("acc {cls}")>
+                    <div class="acc-name" title=p.label()><span class=format!("dot {dot}")></span><span class="nm">{p.name.clone()}</span><span class="rt">{rating}</span></div>
+                    <div class="acc-num">{move || acc(is_white)}</div>
+                    <div class="muted small">"Accuracy"</div>
+                </div>
+            }
+        };
+        let count = move |i: usize, white: bool| {
+            move || {
+                counts.with(|c| {
+                    c.get(i)
+                        .map(|&(w, b)| if white { w } else { b })
+                        .unwrap_or(0)
+                })
+            }
+        };
+        let rows = Class::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| {
+                let color = class_color(c);
+                view! {
+                    <div class="crow" class:zero=move || counts.with(|v| v.get(i).is_none_or(|&(w, b)| w + b == 0))>
+                        <span class="cnum" style=format!("color:{color}")>{count(i, true)}</span>
+                        <span class="cname"><span class="cico" inner_html=class_icon(c)></span>{c.name()}</span>
+                        <span class="cnum" style=format!("color:{color}")>{count(i, false)}</span>
+                    </div>
+                }
+            })
+            .collect_view();
+        view! {
+            <div class="acc-row">
+                {side("white-side", "white", &white, true)}
+                {side("black-side", "black", &black, false)}
+            </div>
+            <div class="counts">{rows}</div>
+            {retry_button}
+            {move || (kept.get() > 0).then(|| view! {
+                <a class="kept-note" href="#/puzzles/mistakes">
+                    {format!("{} saved to Your mistakes", if kept.get() == 1 { "1 position".to_string() } else { format!("{} positions", kept.get()) })}
+                    <span aria-hidden="true">"\u{203a}"</span>
+                </a>
+            })}
         }
     };
 
+    // first half: quick pass, second half: refining pass
+    let progress_frac = move || {
+        let (d, t) = progress.get();
+        let r = refined.get();
+        if r == t {
+            1.0
+        } else {
+            (d + r) as f64 / (2 * t.max(1)) as f64
+        }
+    };
     let depth_select = move |ev: leptos::ev::Event| {
         if let Ok(d) = event_target_value(&ev).parse::<u32>() {
             ctx().set_depth(d);
@@ -469,17 +585,17 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                             title=if own { "Retry your mistakes" } else { "Retry the mistakes" }
                             back="Back to review"
                             note="Positions from this game where a move lost a lot. Any move the engine rates as good counts, not only its first choice."
-                            on_close=move |_| retrying.set(false)/>
+                            on_close=move |_| close_retry()/>
                     }
                 }
             }
         </Show>
-        <section class="review" class:hidden=move || retrying.get()>
+        <section class="review" class:hidden=move || retrying.get() class:has-now=has_opening>
             <div class="review-head">
                 <button class="btn ghost" on:click=move |_| crate::app::back_to(back.clone())><Ico name="back"/>"Back"</button>
                 <div class="rh-title">
-                    <h2>{title}<span class="result-tag">{result}</span></h2>
-                    <div class="muted small">{subtitle}</div>
+                    <h1 class="rv-title"><span class="rv-names">{title}</span><span class="result-tag">{result}</span></h1>
+                    <div class="muted small rv-sub">{subtitle}</div>
                     {opening_name.map(|o| view! { <div class="opening">{o}</div> })}
                     {left_book.map(|(p, mv, who, book, line)| view! {
                         <div class="left-book">
@@ -500,29 +616,30 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                         </select>
                         {link.map(|l| {
                             let site = if l.contains("lichess.org") { "Lichess" } else { "chess.com" };
-                            view! { <a class="btn ghost sm" href=l>{format!("Open on {site}")}<Ico name="external"/></a> }
+                            // Same tab: coming Back returns to this move (kept in the history entry).
+                            view! { <a class="btn ghost sm" href=l rel="noopener" on:click=move |_| util::history_set("ply", &ply.get_untracked().to_string())>{format!("Open on {site}")}<Ico name="external"/></a> }
                         })}
                     </div>
-                    <div class="progress" class:done=move || refined.get() == progress.get().1>
-                        <div class="bar" style:width=move || {
-                            // first half: quick pass, second half: refining pass
-                            let (d, t) = progress.get();
-                            let r = refined.get();
-                            let frac = if r == t { 1.0 } else { (d + r) as f64 / (2 * t.max(1)) as f64 };
-                            format!("{}%", frac * 100.0)
-                        }></div>
+                    <Show when=move || !can_retry.get() fallback=move || view! {
+                        <button class="btn primary sm rh-retry" on:click=open_retry><Ico name="restart"/>{move || format!("{retry_label} ({})", mistakes.get())}</button>
+                    }>
+                    <div class="progress" class:done=move || refined.get() == progress.get().1
+                        role="progressbar" aria-label="Analysis progress" aria-valuemin="0" aria-valuemax="100"
+                        aria-valuenow=move || format!("{:.0}", progress_frac() * 100.0)>
+                        <div class="bar" style:width=move || format!("{}%", progress_frac() * 100.0)></div>
                         <span class="ptext">{move || {
                             let (d, t) = progress.get();
                             match error.get() {
                                 Some(e) => format!("{e}."),
-                                None if from_cache.get() => "Review complete · saved review".to_string(),
+                                None if from_cache.get() => "Review complete · loaded from earlier".to_string(),
                                 None if refined.get() == t => format!("Review complete · {}", engine::label(true)),
                                 None if d == t => format!("Refining at depth {} · {} / {t}", depth.get(), refined.get()),
-                                None if !has_quick_pass(depth.get()) => format!("Analyzing at depth {} · {d} / {t} · {}", depth.get(), engine::label(d > 0)),
+                                None if !has_quick_pass(depth.get()) => format!("Analysing at depth {} · {d} / {t} · {}", depth.get(), engine::label(d > 0)),
                                 None => format!("Quick look · {d} / {t} positions · {}", engine::label(d > 0)),
                             }
                         }}</span>
                     </div>
+                    </Show>
                 </div>
             </div>
 
@@ -543,10 +660,10 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     </div>
                     <div class="pname">{bottom_name}</div>
                     <div class="controls">
-                        <button class="btn icon" title="Start (↑)" aria-label="First move" on:click=move |_| goto(0) inner_html=ICON_FIRST></button>
+                        <button class="btn icon" title="Start (Home)" aria-label="First move" on:click=move |_| goto(0) inner_html=ICON_FIRST></button>
                         <button class="btn icon" title="Previous (←)" aria-label="Previous move" on:click=move |_| step(-1) inner_html=ICON_PREV></button>
                         <button class="btn icon" title="Next (→)" aria-label="Next move" on:click=move |_| step(1) inner_html=ICON_NEXT></button>
-                        <button class="btn icon" title="End (↓)" aria-label="Last move" on:click=move |_| goto(n) inner_html=ICON_LAST></button>
+                        <button class="btn icon" title="End (End)" aria-label="Last move" on:click=move |_| goto(n) inner_html=ICON_LAST></button>
                         <button class="btn icon" title="Flip board (F)" aria-label="Flip board" on:click=move |_| flip() inner_html=ICON_FLIP></button>
                         <button class="btn icon wide" class:active=move || show_arrow.get() aria-pressed=move || show_arrow.get().to_string() title="Show the better move as an arrow" on:click=move |_| show_arrow.update(|a| *a = !*a)>{move || if show_arrow.get() { "Hints on" } else { "Hints off" }}</button>
                     </div>
@@ -559,8 +676,8 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                             <span>{opening_now}</span>
                         </div>
                     })}
-                    {comment}
-                    <div class="card graph" on:click=graph_click title="Click to jump">
+                    <div class="comment" node_ref=comment_ref style=comment_style aria-live="polite" aria-atomic="true">{comment_body}</div>
+                    <div class="card graph" on:click=graph_click title="Click to jump" aria-hidden="true">
                         <div class="graph-inner">
                             <div class="graph-body" inner_html=graph_html></div>
                             <div class="g-cur" style:left=graph_cursor></div>
@@ -590,4 +707,16 @@ fn line_name(i: usize) -> String {
                 .to_string()
         })
         .unwrap_or_else(|| "line".into())
+}
+
+/// Whether a CSS media query matches (e.g. a touch screen, a phone-width layout).
+fn media(q: &str) -> bool {
+    let w = crate::util::window();
+    js_sys::Reflect::get(&w, &"matchMedia".into())
+        .ok()
+        .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+        .and_then(|f| f.call1(&w, &q.into()).ok())
+        .and_then(|m| js_sys::Reflect::get(&m, &"matches".into()).ok())
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
 }
