@@ -57,8 +57,6 @@ pub(super) fn start_analysis(game: Arc<Game>, depth: u32, p: Progress) -> u32 {
         let _ = p.evals.try_set(saved);
         let _ = p.refined.try_set(n);
         let _ = p.from_cache.try_set(true);
-        // Nothing to search: the extra engines started for it can go.
-        engine::sf_release_idle();
         return gen;
     }
     let _ = p.evals.try_set(vec![None; n]);
