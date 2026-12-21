@@ -163,6 +163,17 @@ async fn main() -> anyhow::Result<()> {
             format!("the {text} link opens in the same tab ({pages} tabs, {before} before)"),
         );
     }
+    // Leaving a page the moment it opens: nothing it scheduled (next-frame scrolls,
+    // timers) may touch it once it's gone.
+    for (route, _) in ROUTES {
+        p.eval(&format!(
+            "location.hash = {}; setTimeout(() => location.hash = '#/', 0)",
+            e2e::js_str(route)
+        ))
+        .await?;
+        p.sleep(150).await;
+    }
+    p.sleep(500).await;
     let opened = p.eval("window.__opened").await?.as_u64().unwrap_or(0);
     run.check(opened == 0, format!("nothing calls window.open ({opened})"));
     let errors = p.errors();

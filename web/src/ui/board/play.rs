@@ -188,8 +188,11 @@ pub fn PlayBoard(
         piece_at.run(sq).is_some_and(|id| id.starts_with(c))
     };
     let place_ghost = move |x: f64, y: f64| {
-        let (left, top, size) = rect.get_value();
-        if let Some(el) = ghost_el.get_untracked() {
+        // Also runs a frame later, when the board may have gone.
+        let Some((left, top, size)) = rect.try_get_value() else {
+            return;
+        };
+        if let Some(el) = ghost_el.try_get_untracked().flatten() {
             let s = size / 8.0;
             let _ = el.set_attribute(
                 "style",
@@ -380,7 +383,7 @@ pub fn PlayBoard(
     Effect::new(move |_| {
         if ask_open.get().is_some() && !space_held.get_value() {
             request_animation_frame(move || {
-                if let Some(b) = first_pick.get_untracked() {
+                if let Some(b) = first_pick.try_get_untracked().flatten() {
                     let _ = b.focus();
                 }
             });

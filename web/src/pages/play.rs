@@ -512,7 +512,7 @@ pub fn Play() -> impl IntoView {
     Effect::new(move |_| {
         sans.track();
         request_animation_frame(move || {
-            if let Some(el) = list_el.get_untracked() {
+            if let Some(el) = list_el.try_get_untracked().flatten() {
                 el.set_scroll_top(el.scroll_height());
             }
         });

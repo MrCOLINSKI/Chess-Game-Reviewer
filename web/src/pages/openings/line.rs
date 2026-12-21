@@ -313,7 +313,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
         ply.track();
         sans.track();
         request_animation_frame(move || {
-            let Some(list) = list_ref.get_untracked() else {
+            let Some(list) = list_ref.try_get_untracked().flatten() else {
                 return;
             };
             let Some(cur) = list
