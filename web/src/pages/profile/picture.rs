@@ -82,6 +82,9 @@ pub(super) async fn set_picture(s: Sync, pic: Option<String>) -> Result<(), Stri
             s.picture.set(pic);
             Ok(())
         }
+        Ok((429, _)) => {
+            Err("That\u{2019}s a lot of new pictures for one day. Try again tomorrow.".into())
+        }
         Ok((c, _)) => Err(status_error(c).to_string()),
         Err(e) => Err(e.to_string()),
     }

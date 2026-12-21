@@ -9,7 +9,9 @@
 //!
 //! KV layout
 //!   user:<name>              {id, salt, hash, created}   id: random, new for every signup
-//!   progress:<name>          {rev, data, updated}   data: {localStorage key: value}
+//!   progress:<name>          {rev, data, updated, day, writes}   data: {localStorage key: value};
+//!                            writes: saves on `day` (a daily budget, kept in the record so
+//!                            counting costs no extra write)
 //!   picture:<name>           data:image/... URL (small, resized in the browser)
 //!   session:<sha256(token)>  <name>\t<id>\t<day issued>   expires 180 days after issue; renewed
 //!                            when over 30 days old. Only valid for the profile with that
@@ -19,6 +21,7 @@
 //!                            (per address, so nobody can lock someone else out)
 //!   logins:<name>:<ip>       sign-ins from that address in the last 15 minutes
 //!   signup:<ip>              profiles created from that address in the last hour
+//!   pictures:<name>          picture changes in the last day
 //!
 //! <ip> is the address, or its /64 network for IPv6 (one connection usually has a whole /64).
 
@@ -38,6 +41,12 @@ const MAX_LOGINS: u32 = 10;
 const MAX_SIGNUPS: u32 = 5;
 const MAX_DATA: usize = 64 * 1024;
 const MAX_PICTURE: usize = 48 * 1024;
+/// Progress saves per profile per day. A busy day of puzzles is well under this (the app
+/// saves at most every 15 s, and only after a change); it stops one profile from using up
+/// the store's daily writes for everyone.
+const MAX_SAVES_PER_DAY: u32 = 1000;
+/// Picture changes per profile per day.
+const MAX_PICTURES_PER_DAY: u32 = 20;
 
 #[derive(Serialize, Deserialize)]
 struct User {
@@ -58,6 +67,20 @@ struct Stored {
     data: Map<String, Value>,
     #[serde(default)]
     updated: f64,
+    /// Day (days since 1970) of the last save, and saves made that day.
+    #[serde(default)]
+    day: u64,
+    #[serde(default)]
+    writes: u32,
+}
+
+/// Saves already made today, given the record's day and count.
+pub fn saves_today(day: u64, writes: u32, today: u64) -> u32 {
+    if day == today {
+        writes
+    } else {
+        0
+    }
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -362,10 +385,14 @@ async fn progress(kv: &KvStore, mut req: Request, name: &str) -> Result<Response
     if data.iter().any(|(k, v)| k.len() > 32 || !v.is_string()) {
         return fail(400, "data");
     }
+    let day = today();
+    let saves = saves_today(stored.day, stored.writes, day);
     let new = Stored {
         rev: stored.rev + 1,
         data: data.clone(),
         updated: worker::Date::now().as_millis() as f64,
+        day,
+        writes: saves + 1,
     };
     let text = serde_json::to_string(&new)?;
     if text.len() > MAX_DATA {
@@ -378,6 +405,9 @@ async fn progress(kv: &KvStore, mut req: Request, name: &str) -> Result<Response
     // Nothing new: no write.
     if *data == stored.data {
         return reply(json!({ "rev": stored.rev }), 200);
+    }
+    if saves >= MAX_SAVES_PER_DAY {
+        return fail(429, "too_many");
     }
     kv.put(&key, text)?.execute().await?;
     reply(json!({ "rev": new.rev }), 200)
@@ -411,6 +441,15 @@ async fn set_picture(kv: &KvStore, mut req: Request, name: &str) -> Result<Respo
     if old.as_deref().unwrap_or("") == pic {
         return reply(json!({}), 200);
     }
+    let limit = format!("pictures:{name}");
+    let changes = count(kv, &limit).await?;
+    if changes >= MAX_PICTURES_PER_DAY {
+        return fail(429, "too_many");
+    }
+    kv.put(&limit, (changes + 1).to_string())?
+        .expiration_ttl(24 * 3600)
+        .execute()
+        .await?;
     if pic.is_empty() {
         kv.delete(&key).await?;
     } else {
@@ -456,6 +495,7 @@ async fn route(req: Request, env: Env) -> Result<Response> {
                 format!("user:{name}"),
                 format!("progress:{name}"),
                 format!("picture:{name}"),
+                format!("pictures:{name}"),
                 session,
             ] {
                 kv.delete(&k).await?;
@@ -616,6 +656,16 @@ mod tests {
         assert!(needs_renewal(Some(19_969), 20_000));
         // A clock behind the issue day doesn't renew.
         assert!(!needs_renewal(Some(20_001), 20_000));
+    }
+
+    #[test]
+    fn daily_saves() {
+        assert_eq!(saves_today(20_000, 7, 20_000), 7);
+        // A new day starts from nothing; so does a record from before the count existed.
+        assert_eq!(saves_today(19_999, 7, 20_000), 0);
+        assert_eq!(saves_today(0, 0, 20_000), 0);
+        let old: Stored = serde_json::from_str(r#"{"rev":3,"data":{},"updated":1}"#).unwrap();
+        assert_eq!((old.day, old.writes), (0, 0));
     }
 
     #[test]
