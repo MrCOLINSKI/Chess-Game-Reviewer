@@ -615,9 +615,20 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 
 /* Phones held sideways: fit the board to the screen height, panel beside it. */
 @media (orientation: landscape) and (max-height: 520px) {
-  .review-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; }
-  .panel { display: flex; }
-  .board-col { width: min(100%, calc(100vh - 90px)); width: min(100%, calc(100svh - 90px)); max-width: none; }
+  /* The board starts at the top (the header goes beside it) and stays in view while the
+     moves and summary scroll. */
+  .review { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 16px; align-items: start; }
+  .review-grid { display: contents; }
+  .board-col { grid-column: 1; grid-row: 1 / -1; position: sticky; top: 64px; width: calc(100vh - 100px); width: calc(100svh - 100px); max-width: none; align-self: start; }
+  .review-head { display: flex; grid-column: 2; grid-row: 1; margin-bottom: 6px; }
+  .rh-title { display: block; flex: 1 1 180px; min-width: 0; }
+  .rh-side { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; margin-left: auto; }
+  .rh-tools { order: 0; margin-top: 0; }
+  .rh-side .progress, .rh-retry { order: 1; margin-top: 0; width: 280px; max-width: 100%; }
+  .rh-retry { width: auto; }
+  .review.has-now .opening { display: none; }
+  .engine-err { grid-column: 2; grid-row: 2; margin: 0 0 8px; }
+  .panel { display: flex; grid-column: 2; grid-row: 3; }
   .pname { display: none; }
 }
 
@@ -1115,6 +1126,17 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 .retry-done { max-width: 420px; margin: 32px auto; text-align: center; padding: 24px; }
 .retry-score { font-family: var(--font-display); font-size: 40px; font-weight: 700; margin: 0 0 4px; }
 .retry-done .row { display: flex; gap: 10px; justify-content: center; margin-top: 16px; }
+/* Phones held sideways: the board from the top of the page, the heading and buttons beside it. */
+@media (orientation: landscape) and (max-height: 520px) {
+  section.retry { display: grid; grid-template-columns: minmax(0, calc(100vh - 84px)) minmax(0, 1fr); grid-template-columns: minmax(0, calc(100svh - 84px)) minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 16px; align-items: start; }
+  section.retry .pz-layout, section.retry .pz-main { display: contents; }
+  section.retry .pz-main > .play-board { grid-area: auto; grid-column: 1; grid-row: 1 / -1; }
+  section.retry .retry-head { grid-column: 2; grid-row: 1; max-width: none; margin: 0 0 8px; }
+  section.retry .retry-head h1 { font-size: 19px; }
+  section.retry .pz-live { grid-column: 2; grid-row: 2; min-width: 0; }
+  section.retry .pz-panel { grid-area: auto; grid-column: 2; grid-row: 3; margin-top: 10px; }
+  section.retry .retry-done { grid-column: 1 / -1; }
+}
 
 /* puzzle themes + daily puzzle */
 .pz-theme { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }

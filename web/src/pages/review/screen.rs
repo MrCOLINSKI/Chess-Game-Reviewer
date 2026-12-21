@@ -229,8 +229,9 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
             .is_some_and(|t| matches!(t.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
-        // Leave typing and browser shortcuts (Ctrl+F, Alt+←, …) alone.
-        if typing || ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
+        // Leave typing and browser shortcuts (Ctrl+F, Alt+←, …) alone, and the hidden
+        // review while its mistakes are being retried.
+        if typing || ev.ctrl_key() || ev.meta_key() || ev.alt_key() || retrying.get_untracked() {
             return;
         }
         match ev.key().as_str() {
@@ -652,7 +653,8 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 <div class="board-col">
                     <div class="pname">{top_name}</div>
                     <div class="board-wrap">
-                        <div class="evalbar" class:white-top=move || flipped.get() class:white-ahead=move || { white_pct.get() >= 50.0 } title="Evaluation">
+                        <div class="evalbar" class:white-top=move || flipped.get() class:white-ahead=move || { white_pct.get() >= 50.0 } title="Evaluation"
+                            role="img" aria-label=move || cur_eval.get().map(|s| format!("Evaluation {}", s.label())).unwrap_or_else(|| "Evaluation not ready".into())>
                             <div class="eb-white" style:height=move || format!("{:.1}%", white_pct.get())></div>
                             <span class="eb-label">{move || cur_eval.get().map(bar_label).unwrap_or_else(|| "…".into())}</span>
                         </div>
