@@ -33,7 +33,10 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
-  if (req.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html") {
+  // The app has one page (routes live in the #hash); a file opened directly (/version.txt,
+  // /stockfish/COPYING.txt) is that file, not the app.
+  const isPage = url.pathname === "/" || url.pathname === "/index.html" || !/\.\w+$/.test(url.pathname);
+  if (isPage && (req.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html")) {
     page(e);
   } else if (FIXED.test(url.pathname)) {
     e.respondWith(fixed(req, url));
