@@ -229,8 +229,9 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
             .is_some_and(|t| matches!(t.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
-        // Leave typing and browser shortcuts (Ctrl+F, Alt+←, …) alone.
-        if typing || ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
+        // Leave typing and browser shortcuts (Ctrl+F, Alt+←, …) alone, and the hidden
+        // review while its mistakes are being retried.
+        if typing || ev.ctrl_key() || ev.meta_key() || ev.alt_key() || retrying.get_untracked() {
             return;
         }
         match ev.key().as_str() {
@@ -338,7 +339,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             .flatten()
     });
     let start_hint = if media("(pointer: coarse)") {
-        "Start of the game. Tap a move or use the buttons below to step through."
+        "Start of the game. Swipe across the board or tap a move to step through."
     } else {
         "Start of the game. Step through with \u{2190} \u{2192}, or click any move."
     };
@@ -569,6 +570,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let game_retry = game.clone();
     let title = format!("{} vs {}", data.white.name, data.black.name);
     let ReviewData { subtitle, link, .. } = data;
+    // "*": unfinished, or a game cut short (like the home page's famous moments).
     let result = data.game.result().to_string();
 
     view! {
@@ -594,7 +596,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             <div class="review-head">
                 <button class="btn ghost" on:click=move |_| crate::app::back_to(back.clone())><Ico name="back"/>"Back"</button>
                 <div class="rh-title">
-                    <h1 class="rv-title"><span class="rv-names">{title}</span><span class="result-tag">{result}</span></h1>
+                    <h1 class="rv-title"><span class="rv-names">{title}</span>{(result != "*").then(|| view! { <span class="result-tag">{result}</span> })}</h1>
                     <div class="muted small rv-sub">{subtitle}</div>
                     {opening_name.map(|o| view! { <div class="opening">{o}</div> })}
                     {left_book.map(|(p, mv, who, book, line)| view! {
@@ -652,14 +654,15 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 <div class="board-col">
                     <div class="pname">{top_name}</div>
                     <div class="board-wrap">
-                        <div class="evalbar" class:white-top=move || flipped.get() class:white-ahead=move || { white_pct.get() >= 50.0 } title="Evaluation">
+                        <div class="evalbar" class:white-top=move || flipped.get() class:white-ahead=move || { white_pct.get() >= 50.0 } title="Evaluation"
+                            role="img" aria-label=move || cur_eval.get().map(|s| format!("Evaluation {}", s.label())).unwrap_or_else(|| "Evaluation not ready".into())>
                             <div class="eb-white" style:height=move || format!("{:.1}%", white_pct.get())></div>
                             <span class="eb-label">{move || cur_eval.get().map(bar_label).unwrap_or_else(|| "…".into())}</span>
                         </div>
                         <div class="board" inner_html=board_html on:pointerdown=swipe_down on:pointerup=swipe_up on:pointercancel=swipe_cancel></div>
                     </div>
                     <div class="pname">{bottom_name}</div>
-                    <div class="controls">
+                    <div class="controls" role="group" aria-label="Move through the game">
                         <button class="btn icon" title="Start (Home)" aria-label="First move" on:click=move |_| goto(0) inner_html=ICON_FIRST></button>
                         <button class="btn icon" title="Previous (←)" aria-label="Previous move" on:click=move |_| step(-1) inner_html=ICON_PREV></button>
                         <button class="btn icon" title="Next (→)" aria-label="Next move" on:click=move |_| step(1) inner_html=ICON_NEXT></button>
@@ -683,7 +686,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                             <div class="g-cur" style:left=graph_cursor></div>
                         </div>
                     </div>
-                    <div class="card movelist" node_ref=list_ref>{moves_view}</div>
+                    <div class="card movelist" node_ref=list_ref role="group" aria-label="Moves">{moves_view}</div>
                     <div class="card summary">{summary}</div>
                 </div>
             </div>

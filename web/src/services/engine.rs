@@ -181,6 +181,19 @@ pub fn sf_warmup() {
     });
 }
 
+/// Starts every engine a review will use, while its game and the opening book load.
+pub fn sf_warmup_review() {
+    bump_activity();
+    for i in 0..sf_slots() {
+        leptos::task::spawn_local(async move {
+            let s = slot(i);
+            let _turn = s.turn.lock().await;
+            let _ = boot(&s).await;
+            arm_idle();
+        });
+    }
+}
+
 fn bump_activity() {
     ACTIVITY.with(|c| c.set(c.get().wrapping_add(1)));
 }
@@ -198,9 +211,7 @@ fn release(from: u32) {
     leptos::task::spawn_local(async move {
         for i in from..sf_slots() {
             let s = slot(i);
-            if s.running.borrow().is_none() {
-                continue;
-            }
+            // (An engine still loading holds its turn: it goes once it has loaded.)
             let _turn = s.turn.lock().await;
             if ACTIVITY.with(|c| c.get()) != at {
                 return;

@@ -37,7 +37,8 @@ async fn main() -> anyhow::Result<()> {
     p.click(".game", "Duke_Karl").await?;
     p.wait(".board svg").await?;
     run.check(
-        p.wait_for(".progress.done", "", 120).await,
+        // Once complete, a review with mistakes shows its Retry button in place of the progress.
+        p.wait_for(".progress.done, .rh-retry", "", 120).await,
         "review finishes",
     );
     p.press("End").await?;

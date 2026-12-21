@@ -212,7 +212,7 @@ async fn main() -> anyhow::Result<()> {
         p.goto(&format!("{base}#/r/testuser/2024/10/live-1001"))
             .await?;
         p.wait(".review .board svg").await?;
-        p.wait_for(".progress.done", "", 120).await;
+        p.wait_for(".progress.done, .rh-retry", "", 120).await;
         let first = p.eval("document.querySelector('.mv .mico')?.title").await?;
         let d = data(&p);
         run.check(

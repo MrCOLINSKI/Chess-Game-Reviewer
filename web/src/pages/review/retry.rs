@@ -427,6 +427,8 @@ pub fn RetryMistakes(
                         <p class="retry-score">{format!("{n} of {total}")}</p>
                         <p class="muted">{if n == total {
                             "Found a better move every time, first try."
+                        } else if n == 0 {
+                            "found on the first try. They\u{2019}re worth another look."
                         } else {
                             "found on the first try. The others are worth another look."
                         }}</p>
