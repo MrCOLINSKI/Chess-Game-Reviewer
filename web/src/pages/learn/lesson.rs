@@ -3,7 +3,7 @@ use super::courses::{plural, side_name};
 use super::drill::{confetti, reply, stage_rank, turn_of, Ctx, Phase, Src};
 use super::play_on::{done_bubble, PlayOn};
 use super::texts::{feed, next_target, step_bubble};
-use super::{chapter_key, due_picked};
+use super::{chapter_key, due_picked, session_left};
 use crate::app::{go, Route};
 use crate::services::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
 use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
@@ -352,8 +352,11 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
             let clean = mistakes.get() == 0;
             let next = next_target();
             let next_label = if reviewing {
-                let left = due_picked().len();
-                if left == 0 { "All reviewed".to_string() } else { format!("Next review ({left})") }
+                match (session_left(), due_picked().len()) {
+                    (_, 0) => "All reviewed".to_string(),
+                    (0, _) => "Finish session".to_string(),
+                    (left, _) => format!("Next review ({left})"),
+                }
             } else if picked {
                 "Back to your lines".to_string()
             } else { "Next line".to_string() };
@@ -381,7 +384,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                         Some(r) => {
                             // Short: it sits beside two other buttons on a phone.
                             let label = if picked { "Your lines".to_string() } else {
-                                match due_picked().len() { 0 => "Finish".to_string(), left => format!("Next ({left})") }
+                                match session_left() { 0 => "Finish".to_string(), left => format!("Next ({left})") }
                             };
                             view! { <button class="pz-tool" on:click=move |_| go(r.clone())><span class="pz-tool-ico"><Ico name="next"/></span>{label}</button> }.into_any()
                         }
@@ -413,7 +416,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
             <div class="crs-lesson-head">
                 <button class="crs-back" aria-label="Back" title=src.label() on:click=move |_| go(src.back())><Ico name="back"/></button>
                 <div class="crs-lesson-title">
-                    <h2>{ch.name.clone()}</h2>
+                    <h1>{ch.name.clone()}</h1>
                     <div class="muted small">{move || match phase.get() {
                         Phase::Learn => format!("{} · step by step · you play {}", src.label(), side_name(side)),
                         Phase::Drill => format!("{} · from memory · you play {}", src.label(), side_name(side)),
@@ -456,7 +459,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
             </ol>
             <div class="pz-layout">
                 <div class="pz-main">
-                    {move || {
+                    <div class="pz-live" aria-live="polite" aria-atomic="true">{move || {
                         let (title, text, tone) = bubble();
                         view! {
                             <div class=format!("pz-bubble {tone}")>
@@ -472,7 +475,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                                 {(!text.is_empty()).then(|| view! { <div class="pz-bubble-text">{text}</div> })}
                             </div>
                         }
-                    }}
+                    }}</div>
                     <div class="crs-board-wrap">
                         <PlayBoard html=Signal::derive(board) flipped=flipped selected=selected lifted=lifted piece_at=piece_at on_square=on_square side=side/>
                         {move || perfect().then(confetti)}

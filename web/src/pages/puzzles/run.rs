@@ -157,7 +157,7 @@ pub(super) fn message(
             let (title, text) = match (fresh, delta) {
                 (Some(d), _) if d > 0 => (
                     "Solved!",
-                    format!("Nice work. Your puzzle rating went up {d}."),
+                    format!("Nice work. Your puzzle rating went up by {d}."),
                 ),
                 (None, Some(d)) if d > 0 => (
                     "Solved",
@@ -166,8 +166,9 @@ pub(super) fn message(
                 (_, Some(d)) if d < 0 => (
                     "Solved",
                     format!(
-                        "You got there. The help or miss on the way cost {} rating points.",
-                        -d
+                        "You got there. The hint or miss cost {} rating point{}.",
+                        -d,
+                        if d == -1 { "" } else { "s" }
                     ),
                 ),
                 _ => ("Solved", "You got there.".to_string()),

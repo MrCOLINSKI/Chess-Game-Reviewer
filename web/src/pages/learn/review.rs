@@ -92,11 +92,11 @@ fn line_row(src: Src, m: Memory, t: u32) -> impl IntoView {
         (when, "due")
     } else if m.level >= MAX_LEVEL {
         (
-            format!("Mastered \u{b7} back {}", in_days(m.due - t)),
+            format!("Mastered \u{b7} back {}", in_days(m.due.saturating_sub(t))),
             "done",
         )
     } else {
-        (format!("Back {}", in_days(m.due - t)), "done")
+        (format!("Back {}", in_days(m.due.saturating_sub(t))), "done")
     };
     let play = move |_| {
         crate::util::session_set("crs_review", "pick");
@@ -200,7 +200,7 @@ pub fn ReviewList() -> impl IntoView {
                     <div class="rv-session-text">
                         <b class="rv-next-name">{if finished { "Session done. All caught up." } else { "All caught up" }}</b>
                         <span class="muted">{match next {
-                            Some(d) => format!("Next: {next_n} line{} {}. Practising early is fine.", if next_n == 1 { "" } else { "s" }, in_days(d - t)),
+                            Some(d) => format!("Next: {next_n} line{} {}. Practising early is fine.", if next_n == 1 { "" } else { "s" }, in_days(d.saturating_sub(t))),
                             None => "Play a line from memory to start its reviews.".to_string(),
                         }}</span>
                     </div>

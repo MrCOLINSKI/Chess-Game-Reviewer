@@ -16,8 +16,22 @@ use review_core::course::{courses, format_memory, parse_memory, Course, Memory};
 
 const KEY: &str = "crs_mem";
 
-pub fn today() -> u32 {
+/// Today as a day number in the player's own time zone, so reviews come due and streaks
+/// roll over at their midnight (course lines, mistakes).
+pub fn local_day() -> u32 {
+    let d = js_sys::Date::new_0();
+    let offset_ms = d.get_timezone_offset() * 60_000.0;
+    ((d.get_time() - offset_ms) / 86_400_000.0).floor() as u32
+}
+
+/// Today as a UTC day number: the daily puzzle, the same for everyone.
+pub fn utc_day() -> u32 {
     (js_sys::Date::now() / 86_400_000.0).floor() as u32
+}
+
+/// The day reviews and streaks count by: [`local_day`].
+pub fn today() -> u32 {
+    local_day()
 }
 
 pub fn chapter_key(c: &Course, i: usize) -> String {
@@ -86,6 +100,15 @@ fn due_picked() -> Vec<Src> {
             (Some(_), Src::Book(_)) => false,
         })
         .collect()
+}
+
+/// Lines still to come in this review session: the due ones, capped by what is left of a
+/// session of a set length.
+fn session_left() -> usize {
+    let due = due_picked().len();
+    crate::util::session_get("crs_left")
+        .and_then(|v| v.parse::<usize>().ok())
+        .map_or(due, |l| l.min(due))
 }
 
 /// Days in a row with at least one line played from memory: (last day, count).
