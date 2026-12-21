@@ -129,12 +129,22 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         }
         all.set(None);
         spawn_local(async move {
-            let band = if daily {
+            let mut bands = vec![if daily {
                 daily_band()
             } else {
                 nearest_band(rating.get_untracked())
-            };
-            let r = load_bands(vec![band]).await;
+            }];
+            // Back on a puzzle (a reload, or from Lichess): its band too, to show it again.
+            if let Some(pr) = (!daily)
+                .then(|| util::history_get("pz_r")?.parse::<i32>().ok())
+                .flatten()
+            {
+                let bs = crate::services::assets::PUZZLE_BANDS;
+                bands.extend((0..bs.len()).filter(|&i| gap(pr, &bs[i]) == 0));
+                bands.sort_unstable();
+                bands.dedup();
+            }
+            let r = load_bands(bands).await;
             let _ = all.try_set(Some(r));
         });
     };
@@ -195,6 +205,17 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         util::store_set("puz_rating", &rating.get_untracked().to_string());
         util::store_set("puz_played", &played.get_untracked().to_string());
         util::store_set("puz_streak", &streak.get_untracked().to_string());
+    };
+
+    // How the puzzle on the board finished ("s" solved, "r" solution shown), kept in this
+    // history entry so a reload or coming Back shows it finished, not as new.
+    let ended = move |how: &str| {
+        if daily {
+            return;
+        }
+        if let Some(id) = run.with_untracked(|r| r.as_ref().map(|r| r.puzzle.id)) {
+            util::history_set("pz_end", &format!("{how}:{id}"));
+        }
     };
 
     // Set up the current puzzle from its start (also used by Retry).
@@ -302,6 +323,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         mark_seen(pick.id);
         // Kept in this history entry, so coming Back (from Lichess, say) reopens it.
         util::history_set("pz", pick.id);
+        util::history_set("pz_r", &pick.rating.to_string());
         run.set(Run::new(pick));
         rated.set(true);
         delta.set(None);
@@ -355,10 +377,26 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         }) else {
             return false;
         };
+        delta.set(None);
+        // Finished before leaving (solved, or the solution shown): shown finished again.
+        let end = util::history_get("pz_end");
+        let end = end.as_deref().and_then(|e| e.split_once(':'));
+        if let (Some((how, _)), Some(mut r)) = (end.filter(|(_, e)| *e == p.id), Run::new(&p)) {
+            token.update(|t| *t += 1);
+            r.step = r.line.len();
+            run.set(Some(r));
+            rated.set(false);
+            fresh.set(None);
+            status.set(if how == "s" {
+                Status::Solved
+            } else {
+                Status::Revealed
+            });
+            return true;
+        }
         run.set(Run::new(&p));
         // Rated once only: a settled puzzle stays settled.
         rated.set(util::history_get("pz_done").as_deref() != Some(p.id));
-        delta.set(None);
         begin();
         true
     };
@@ -415,6 +453,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         if run.with_untracked(|r| r.as_ref().is_some_and(|r| r.extra.is_some() || r.at_end())) {
             status.set(Status::Solved);
             settle(true);
+            ended("s");
             set_timeout(|| sound::play("solved"), Duration::from_millis(180));
             return;
         }
@@ -464,6 +503,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
             return;
         }
         settle(false);
+        ended("r");
         begin_reveal(run, status, verdict, selected, hint, token);
     };
 
