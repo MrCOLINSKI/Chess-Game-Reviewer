@@ -179,7 +179,7 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
                     <button class="chip" class:active=move || !gambits.get() aria-pressed=move || (!gambits.get()).to_string() on:click=move |_| gambits.set(false)>"All openings"</button>
                     <button class="chip" class:active=move || gambits.get() aria-pressed=move || gambits.get().to_string() on:click=move |_| gambits.set(true)>"Gambits"</button>
                 </div>
-                <div class="row">
+                <div class="row op-family-actions">
                     {family.map(|f| view! {
                         <button class="btn ghost" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>{f}</button>
                     })}
