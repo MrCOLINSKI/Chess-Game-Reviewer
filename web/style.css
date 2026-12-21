@@ -599,7 +599,18 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .pz-board { position: relative; }
 .board-face { width: 100%; height: 100%; }
 .board-hit { position: absolute; inset: 0; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
-.drag-ghost { position: absolute; pointer-events: none; z-index: 5; filter: drop-shadow(0 4px 6px rgba(0,0,0,.25)); transform: scale(1.12); }
+.drag-ghost { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 5; filter: drop-shadow(0 4px 6px rgba(0,0,0,.25)); transform: scale(1.12); will-change: transform; }
+.board-hit:focus { outline: none; }
+.board-hit:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.board-cursor { display: none; position: absolute; width: 12.5%; height: 12.5%; pointer-events: none; box-shadow: inset 0 0 0 3px var(--primary), inset 0 0 0 5px rgba(255,255,255,.7); }
+.board-hit:focus-visible ~ .board-cursor { display: block; }
+/* promotion picker: a column of pieces over the board, from the promotion square inward */
+.promo-veil { position: fixed; inset: 0; z-index: 6; background: rgba(0,0,0,.28); }
+.promo { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
+.promo-pick { position: absolute; width: 12.5%; height: 12.5%; padding: 0.4%; border: 0; margin: 0; background: #f6f3ec; box-shadow: 0 0 0 1px rgba(0,0,0,.18), 0 4px 10px rgba(0,0,0,.3); cursor: pointer; pointer-events: auto; display: grid; place-items: center; }
+.promo-pick svg { width: 100%; height: 100%; display: block; }
+.promo-pick:hover { background: var(--sq-l); }
+.promo-pick:focus-visible { outline: 3px solid #2f6b4f; outline-offset: -3px; z-index: 1; }
 
 /* puzzle trainer */
 .pz-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%; max-width: min(640px, calc(100vh - 300px)); max-width: min(640px, calc(100svh - 300px)); }
@@ -1078,6 +1089,14 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 .pl-actions { display: flex; gap: 8px; }
 .pl-actions .btn { flex: 1; }
 @media (max-width: 760px) { .pl-moves { max-height: 160px; } }
+.pl-retry { align-self: flex-start; }
+/* Phones held sideways: the board as tall as the screen allows, the game panel beside it. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .puzzles.play .pz-layout { grid-template-columns: minmax(0, calc(100vh - 76px)) minmax(240px, 1fr); grid-template-columns: minmax(0, calc(100svh - 76px)) minmax(240px, 1fr); gap: 14px; justify-content: center; }
+  .puzzles.play .pz-main { max-width: none; }
+  .puzzles.play .pz-board { min-width: 0; max-width: none; }
+  .puzzles.play .pl-moves { max-height: calc(100svh - 250px); min-height: 40px; }
+}
 .left-book { font-size: 13px; color: var(--muted); margin-top: 2px; }
 .left-book .link-btn { font-size: inherit; padding: 0; font-weight: 600; }
 .left-book a { color: var(--accent, inherit); font-weight: 600; }

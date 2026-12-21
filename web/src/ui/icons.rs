@@ -30,7 +30,9 @@ pub fn class_icon_inner(c: Class) -> String {
 }
 
 fn img(src: &str) -> String {
-    format!(r#"<img src="{src}" alt="" width="100%" height="100%" draggable="false"/>"#)
+    format!(
+        r#"<img src="{src}" alt="" width="100%" height="100%" draggable="false" loading="lazy" decoding="async"/>"#
+    )
 }
 
 /// Standalone icon (use with inner_html).

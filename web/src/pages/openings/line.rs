@@ -6,7 +6,7 @@ use super::trainer::{depth_label, reply, tick, Mode};
 use crate::app::{go, Route};
 use crate::pages::review::{ICON_FIRST, ICON_FLIP, ICON_LAST, ICON_NEXT, ICON_PREV};
 use crate::services::engine::{DEFAULT_LEVEL, LEVELS as ELOS};
-use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::ui::board::{board_svg, choose_move, piece_id_at, targets, BoardState, PlayBoard};
 use crate::ui::icons::Ico;
 use crate::ui::sound;
 use leptos::prelude::*;
@@ -173,18 +173,31 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
         match selected.get_untracked() {
             Some(f) if f == sq => selected.set(None),
             Some(_) if own => selected.set(Some(sq)),
+            Some(from) if playing => {
+                // Out of book against Stockfish: a promotion asks which piece.
+                let played = choose_move(&pos, from, sq, move |mv| {
+                    let still = mode.try_get_untracked() == Some(Mode::Play)
+                        && moves.with_untracked(Vec::len) == p
+                        && ply.get_untracked() == p;
+                    if still {
+                        push(mv);
+                        if !check_over() {
+                            engine_turn();
+                        }
+                    }
+                });
+                if played {
+                    selected.set(None);
+                }
+            }
             Some(from) => {
-                let expected = (!playing).then(|| moves.with_untracked(|ms| ms[p]));
-                let Some(mv) = move_between(&pos, from, sq, expected.as_ref()) else {
+                // Practice: a promotion is the book's piece.
+                let expected = moves.with_untracked(|ms| ms[p]);
+                let Some(mv) = move_between(&pos, from, sq, Some(&expected)) else {
                     return;
                 };
                 selected.set(None);
-                if playing {
-                    push(mv);
-                    if !check_over() {
-                        engine_turn();
-                    }
-                } else if Some(mv) == expected {
+                if mv == expected {
                     note.set(None);
                     ply.set(p + 1);
                     auto();
@@ -365,6 +378,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                             }
                         }}</span>
                     </div>
+                    {g.retry_button()}
                     {move || (mode.get() == Mode::Practice).then(watch_note).flatten().map(|t| view! { <div class="op-note">{t}</div> })}
                     <div class="row pz-actions">
                         {move || match mode.get() {

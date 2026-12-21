@@ -2,7 +2,9 @@
 //! The game in progress is kept in local storage, so a reload carries on where it was.
 use crate::app::{go, Route};
 use crate::services::engine::{level_label, DEFAULT_LEVEL, FULL, LEVELS};
-use crate::ui::board::{board_svg, piece_id_at, premove_targets, targets, BoardState, PlayBoard};
+use crate::ui::board::{
+    board_svg, choose_move, piece_id_at, premove_targets, targets, BoardState, PlayBoard,
+};
 use crate::ui::icons::Ico;
 use crate::ui::sound;
 use crate::util;
@@ -11,7 +13,7 @@ use review_core::pgn::move_squares;
 use review_core::play::{ending, to_pgn, Ending};
 use review_core::puzzle::move_between;
 use review_core::review::uci_to_move;
-use shakmaty::{san::San, uci::UciMove, Chess, Color, Move, Position};
+use shakmaty::{san::SanPlus, uci::UciMove, Chess, Color, Move, Position};
 use std::time::Duration;
 
 /// Saved game: "w|b;elo;uci uci …;result" (result empty while it's on).
@@ -117,7 +119,7 @@ pub fn Play() -> impl IntoView {
         let Some(pos) = positions.with_untracked(|p| p.last().cloned()) else {
             return;
         };
-        let san = San::from_move(&pos, m).to_string();
+        let san = SanPlus::from_move(pos.clone(), m).to_string();
         sound::play_move(&pos, &m);
         let Ok(next) = pos.play(m) else { return };
         positions.update(|v| v.push(next));
@@ -157,13 +159,20 @@ pub fn Play() -> impl IntoView {
             thinking.set(false);
             match res.ok().and_then(|u| uci_to_move(&pos, &u)) {
                 Some(m) => push(m),
-                None => error.set(Some("Stockfish couldn\u{2019}t move. Try again.".into())),
+                None => error.set(Some("Stockfish couldn\u{2019}t move.".into())),
             }
         });
     };
 
     let to_move = move || positions.with(|p| p.last().map(Position::turn)) == Some(side.get());
     let your_turn = move || playing.get() && over.get().is_none() && to_move() && !thinking.get();
+    let your_turn_now = move || {
+        playing.get_untracked()
+            && over.get_untracked().is_none()
+            && !thinking.get_untracked()
+            && positions.with_untracked(|p| p.last().map(Position::turn))
+                == Some(side.get_untracked())
+    };
 
     let start = move |_| {
         token.update(|t| *t += 1);
@@ -207,7 +216,7 @@ pub fn Play() -> impl IntoView {
             } else {
                 Color::White
             });
-            if let Ok(e) = e.parse() {
+            if let Some(e) = e.parse().ok().filter(|e| LEVELS.contains(e)) {
                 elo.set(e);
             }
             for u in ucis.split_whitespace() {
@@ -215,7 +224,7 @@ pub fn Play() -> impl IntoView {
                 let m =
                     pos.and_then(|p| u.parse::<UciMove>().ok()?.to_move(&p).ok().map(|m| (p, m)));
                 let Some((p, m)) = m else { break };
-                let san = San::from_move(&p, m).to_string();
+                let san = SanPlus::from_move(p.clone(), m).to_string();
                 let Ok(next) = p.play(m) else { break };
                 positions.update(|v| v.push(next));
                 moves.update(|v| v.push(m));
@@ -307,16 +316,32 @@ pub fn Play() -> impl IntoView {
         go(Route::Pgn);
     };
 
-    let try_move = move |from: u8, to: u8| {
+    let play_mine = move |m: Move| {
+        push(m);
+        set_timeout(engine_turn, Duration::from_millis(150));
+    };
+    // `ask`: let the player pick the promotion piece (premoves always make a queen).
+    let try_move = move |from: u8, to: u8, ask: bool| {
         let Some(pos) = positions.with_untracked(|p| p.last().cloned()) else {
             return;
         };
-        let Some(m) = move_between(&pos, from, to, None) else {
+        if !ask {
+            if let Some(m) = move_between(&pos, from, to, None) {
+                selected.set(None);
+                play_mine(m);
+            }
             return;
-        };
-        selected.set(None);
-        push(m);
-        set_timeout(engine_turn, Duration::from_millis(150));
+        }
+        let n = moves.with_untracked(Vec::len);
+        let played = choose_move(&pos, from, to, move |m| {
+            // Only if the game hasn't moved on while the piece was being picked.
+            if moves.try_with_untracked(Vec::len) == Some(n) && your_turn_now() {
+                play_mine(m);
+            }
+        });
+        if played {
+            selected.set(None);
+        }
     };
 
     // Play the queued move once it's your turn; drop it if it isn't legal any more.
@@ -331,7 +356,7 @@ pub fn Play() -> impl IntoView {
         set_timeout(
             move || {
                 if your_turn() {
-                    try_move(from, to);
+                    try_move(from, to, false);
                 }
             },
             Duration::from_millis(90),
@@ -377,7 +402,7 @@ pub fn Play() -> impl IntoView {
         match selected.get_untracked() {
             Some(from) if from == sq => selected.set(None),
             Some(_) if own(sq) => selected.set(Some(sq)),
-            Some(from) => try_move(from, sq),
+            Some(from) => try_move(from, sq, true),
             None if own(sq) => selected.set(Some(sq)),
             None => {}
         }
@@ -479,7 +504,10 @@ pub fn Play() -> impl IntoView {
                     <span class="pl-bot">{bot}</span>
                     <span class="muted small">{move || if side.get() == Color::White { "You have White" } else { "You have Black" }}</span>
                 </div>
-                <p class="pl-status" class:over=move || over.get().is_some() data-over=move || over.get().is_some().then_some("1")>{status}</p>
+                <p class="pl-status" role="status" class:over=move || over.get().is_some() data-over=move || over.get().is_some().then_some("1")>{status}</p>
+                {move || (error.get().is_some() && over.get().is_none()).then(|| view! {
+                    <button class="btn pl-retry" on:click=move |_| engine_turn()>"Retry"</button>
+                })}
                 <ol class="pl-moves">{move_list}</ol>
                 {move || if over.get().is_some() {
                     view! {

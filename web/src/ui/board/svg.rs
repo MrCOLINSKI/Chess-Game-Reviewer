@@ -74,7 +74,11 @@ pub fn board_svg(s: &BoardState) -> String {
     for (sq, piece) in s.pos.board().iter() {
         let (x, y) = xy(sq as u8, s.flipped);
         let id = piece_id(piece.color, piece.role);
-        match s.last.filter(|&(_, to)| s.slide && to == sq as u8) {
+        // A piece the player just dropped there is already in place: no slide.
+        match s
+            .last
+            .filter(|&(from, to)| s.slide && to == sq as u8 && s.lifted != Some(from))
+        {
             Some((from, _)) => {
                 let (fx, fy) = xy(from, s.flipped);
                 let _ = write!(
