@@ -6,8 +6,25 @@ use wasm_bindgen::JsCast;
 
 #[component]
 pub fn Home() -> impl IntoView {
-    let name = RwSignal::new(String::new());
-    let site = RwSignal::new(Site::remembered());
+    // Back from a name that wasn't found: it is in the box again, ready to correct.
+    let retype = take_retype();
+    let name = RwSignal::new(retype.clone().map(|(_, u)| u).unwrap_or_default());
+    let site = RwSignal::new(retype.map_or_else(Site::remembered, |(s, _)| s));
+    let input_ref = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if let Some(i) = input_ref.get() {
+            // Once the page is in the document (the element only, no signals, in the timer).
+            set_timeout(
+                move || {
+                    if i.is_connected() && !i.value().is_empty() {
+                        let _ = i.focus();
+                        i.select();
+                    }
+                },
+                std::time::Duration::ZERO,
+            );
+        }
+    });
     let pick = move |s: Site| {
         site.set(s);
         s.remember();
@@ -71,7 +88,7 @@ pub fn Home() -> impl IntoView {
         <div class="home-top">
         <section class="hero">
             <h1>"Review your chess.com and Lichess games"</h1>
-            <p class="sub">"Pick any game you played and Stockfish 19 goes through it move by move: accuracy for both players, every blunder and missed chance, and the better move each time. It runs in your browser."</p>
+            <p class="sub">"Enter your username, pick a game, and Stockfish 19 goes through it move by move: accuracy for both players, every blunder and missed chance, and the better move each time. Free, with no account needed."</p>
             <div class="site-pick" role="group" aria-label="Where you play">
                 {[Site::ChessCom, Site::Lichess].into_iter().map(|s| view! {
                     <button type="button" class="site-opt" class:active=move || site.get() == s
@@ -88,6 +105,7 @@ pub fn Home() -> impl IntoView {
             }>
                 <span class="search-icon" aria-hidden="true">"@"</span>
                 <input
+                    node_ref=input_ref
                     type="text"
                     placeholder=move || format!("{} username", site.get().name())
                     autocomplete="off"
@@ -108,7 +126,11 @@ pub fn Home() -> impl IntoView {
                 <button type="submit" class="btn primary">"Find games"</button>
             </form>
             <p class="form-hint" id="name-hint" class:show=show_hint>
-                "Usernames only contain letters, numbers, _ and -. You can also paste a profile link, or a Lichess game link."
+                {move || if name.with(|n| n.contains("chess.com/game")) {
+                    "chess.com game links can\u{2019}t be opened here. Enter the username instead, then pick the game from the list."
+                } else {
+                    "Usernames only contain letters, numbers, _ and -. You can also paste a profile link, or a Lichess game link."
+                }}
             </p>
             <RecentPlayers/>
             <div class="home-alt">
@@ -441,6 +463,7 @@ thread_local! {
 
 /// A search for `typed` on `site`: it joins Recent once the site confirms the player.
 pub fn searched(site: Site, typed: &str) {
+    util::session_remove(RETYPE);
     let v = format!("{}:{typed}", site_code(site));
     util::session_set(PENDING, &v);
     PENDING_MEM.with(|p| *p.borrow_mut() = Some(v));
@@ -451,6 +474,21 @@ fn pending(site: Site, user: &str) -> Option<String> {
     let p = util::session_get(PENDING).or_else(|| PENDING_MEM.with(|p| p.borrow().clone()))?;
     let (code, typed) = p.split_once(':')?;
     (code == site_code(site) && typed.eq_ignore_ascii_case(user)).then(|| typed.to_string())
+}
+
+/// A name just searched for that doesn't exist, put back in the search box on the way
+/// back so a typo can be fixed. Never saved to Recent.
+const RETYPE: &str = "retype_player";
+
+fn take_retype() -> Option<(Site, String)> {
+    let v = util::session_get(RETYPE)?;
+    util::session_remove(RETYPE);
+    let (code, typed) = v.split_once(':')?;
+    let site = match code {
+        "l" => Site::Lichess,
+        _ => Site::ChessCom,
+    };
+    Some((site, typed.to_string()))
 }
 
 fn clear_pending() {
@@ -491,8 +529,9 @@ pub fn player_named(site: Site, shown: &str) {
 /// No such player, or the account is closed: off the Recent list, and a search for them
 /// that is still waiting never gets there.
 pub fn forget_player(site: Site, user: &str) {
-    if pending(site, user).is_some() {
+    if let Some(typed) = pending(site, user) {
         clear_pending();
+        util::session_set(RETYPE, &format!("{}:{typed}", site_code(site)));
     }
     let mut list = recent();
     let n = list.len();

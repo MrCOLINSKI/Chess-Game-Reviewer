@@ -409,6 +409,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .g-note { font-size: 12px; color: var(--muted); }
 .empty { text-align: center; padding: 48px 20px; color: var(--muted); }
 .empty p { margin: 8px 0 18px; font-size: 16px; }
+.empty p.empty-tip { margin: -10px auto 18px; font-size: 14px; max-width: 34em; }
 .empty-ico { font-size: 48px; color: var(--muted); }
 
 /* loading */

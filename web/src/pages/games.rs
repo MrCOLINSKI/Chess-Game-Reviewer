@@ -3,7 +3,7 @@ use crate::pages::home;
 use crate::services::api;
 use crate::services::engine;
 use crate::ui::icons::Ico;
-use crate::util::{self, format_date, game_id};
+use crate::util::{self, game_id};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use review_core::chesscom::{clean_username, GameSummary, Month, Outcome, Profile};
@@ -39,6 +39,45 @@ fn month_key(m: &Month) -> String {
 
 fn keeps(f: Filter, g: &GameSummary) -> bool {
     f.1.is_none_or(|tc| g.game.time_class == tc)
+}
+
+/// The other site, to look a player up there instead.
+fn other_site(site: Site) -> Site {
+    if site == Site::Lichess {
+        Site::ChessCom
+    } else {
+        Site::Lichess
+    }
+}
+
+/// A button that searches for the same name on the other site.
+fn look_on_other(site: Site, user: String) -> impl IntoView {
+    let other = other_site(site);
+    let look = move |_| {
+        other.remember();
+        home::searched(other, &user);
+        go(Route::Games {
+            site: other,
+            user: user.clone(),
+            month: None,
+        });
+    };
+    view! { <button class="btn" on:click=look>{format!("Look on {}", other.name())}</button> }
+}
+
+/// A game's day in the list: "5 Nov", with the year when it isn't this year.
+fn short_date(unix: i64) -> String {
+    if unix <= 0 {
+        return String::new();
+    }
+    let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(unix as f64 * 1000.0));
+    let month = review_core::chesscom::MONTH_ABBR[d.get_month() as usize % 12];
+    let year = d.get_full_year();
+    if year == js_sys::Date::new_0().get_full_year() {
+        format!("{} {month}", d.get_date())
+    } else {
+        format!("{} {month} {year}", d.get_date())
+    }
 }
 
 #[component]
@@ -189,7 +228,8 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
         <section class="games-page">
             <div class="profile-row">
                 <button class="btn ghost" on:click=move |_| crate::app::back_to(Route::Home)><Ico name="back"/>"Back"</button>
-                <div class="profile">
+                // No such player: no profile to show.
+                <div class="profile" style=move || months.with(|m| matches!(m, Some(Err(e)) if !e.retry)).then_some("display:none")>
                     {move || match profile.get().and_then(|p| p.avatar) {
                         Some(src) => view! { <img class="avatar" src=src alt="" referrerpolicy="no-referrer"/> }.into_any(),
                         None => view! { <div class="avatar ph">{user_hdr.chars().next().unwrap_or('?').to_ascii_uppercase().to_string()}</div> }.into_any(),
@@ -211,29 +251,30 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                 None => view! { <SkeletonList/> }.into_any(),
                 // No such player here: they may play on the other site.
                 Some(Err(e)) if !e.retry && has_user => {
-                    let other = if site == Site::Lichess { Site::ChessCom } else { Site::Lichess };
-                    let u = user_other.clone();
-                    let look = move |_| {
-                        other.remember();
-                        home::searched(other, &u);
-                        go(Route::Games { site: other, user: u.clone(), month: None });
-                    };
                     view! {
                         <div class="empty">
                             <div class="empty-ico" inner_html=crate::ui::icons::piece("bk")></div>
                             <p>{e.msg}</p>
+                            <p class="empty-tip">{format!("Check the spelling, or look on {} if they play there.", other_site(site).name())}</p>
                             <div class="row center">
-                                <button class="btn" on:click=look>{format!("Look on {}", other.name())}</button>
+                                {look_on_other(site, user_other.clone())}
                                 <button class="btn primary" on:click=move |_| crate::app::back_to(Route::Home)>"Search again"</button>
                             </div>
                         </div>
                     }.into_any()
                 }
                 Some(Err(e)) => view! { <ErrorBox err=e retry=retry icon="bk" back=("Search again", Route::Home)/> }.into_any(),
-                Some(Ok(ms)) if ms.is_empty() => view! {
-                    <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("wp")></div><p>"This player hasn’t finished any games yet."</p>
-                    <button class="btn primary" on:click=move |_| go(Route::Home)>"Search another player"</button></div>
-                }.into_any(),
+                Some(Ok(ms)) if ms.is_empty() => {
+                    let shown = profile.get().map(|p| p.username).filter(|u| !u.is_empty()).unwrap_or_else(|| user_other.clone());
+                    view! {
+                        <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("wp")></div>
+                        <p>{format!("{shown} hasn\u{2019}t finished any games on {} yet.", site.name())}</p>
+                        <div class="row center">
+                            {look_on_other(site, user_other.clone())}
+                            <button class="btn primary" on:click=move |_| crate::app::back_to(Route::Home)>"Search again"</button>
+                        </div></div>
+                    }.into_any()
+                }
                 Some(Ok(ms)) => {
                     let sel = selected.get_untracked().map(|m| month_key(&m)).unwrap_or_default();
                     let on_month = on_month.clone();
@@ -248,8 +289,16 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                                 }).collect_view()}
                             </select>
                             <div class="chips">
-                                {filters(site).map(|f| view! {
-                                    <button class="chip" class:active=move || filter.get() == f aria-pressed=move || (filter.get() == f).to_string() on:click=move |_| filter.set(f)>{f.0}</button>
+                                {filters(site).map(|f| {
+                                    // Time controls with no games this month are left out (once the month is in).
+                                    let has_games = move || f.1.is_none() || filter.get() == f || games.with(|g| match g {
+                                        Some(Ok(list)) => list.iter().any(|g| keeps(f, g)),
+                                        _ => true,
+                                    });
+                                    view! {
+                                        <button class="chip" class:active=move || filter.get() == f aria-pressed=move || (filter.get() == f).to_string()
+                                            hidden=move || !has_games() on:click=move |_| filter.set(f)>{f.0}</button>
+                                    }
                                 }).collect_view()}
                             </div>
                         </div>
@@ -303,7 +352,25 @@ fn GameList(
         match count {
             None => view! { <SkeletonList/> }.into_any(),
             Some(Err(e)) => view! { <ErrorBox err=e retry=retry/> }.into_any(),
-            Some(Ok(0)) => view! { <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("wn")></div><p>"No games here. Try another month or filter."</p></div> }.into_any(),
+            Some(Ok(0)) => {
+                let when = match selected.get_untracked() {
+                    Some(m) if m.year != 0 => format!(" in {}", m.label()),
+                    _ => String::new(),
+                };
+                let any = games.with_untracked(|g| matches!(g, Some(Ok(l)) if !l.is_empty()));
+                let msg = match f.1 {
+                    Some(_) if any => format!("No {} games{when}.", f.0.to_lowercase()),
+                    _ if when.is_empty() => format!("No games on {} yet.", site.name()),
+                    _ => format!("No games{when}. Pick another month above."),
+                };
+                view! {
+                    <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("wn")></div><p>{msg}</p>
+                    {(f.1.is_some() && any).then(|| view! {
+                        <button class="btn primary" on:click=move |_| filter.set(FILTERS[0])>"Show all games"</button>
+                    })}
+                    </div>
+                }.into_any()
+            }
             Some(Ok(count)) => {
                 let Some(month) = selected.get_untracked() else {
                     return ().into_any();
@@ -325,7 +392,11 @@ fn GameList(
                 let pages = move || 0..visible.get().min(count).div_ceil(PAGE);
                 let more = move || count.saturating_sub(visible.get());
                 view! {
-                <div class="muted small count">{format!("{count} game{}", if count == 1 { "" } else { "s" })}</div>
+                <div class="muted small count">
+                    {format!("{count} game{}", if count == 1 { "" } else { "s" })}
+                    // Someone who has never opened a review: say what to do here.
+                    {util::store_get("last_review").is_none().then_some(" \u{b7} pick one to review it")}
+                </div>
                 <div class="list">
                     <div class="game-head" aria-hidden="true">
                         <span>"Time"</span><span>"Players"</span><span class="c">"Result"</span><span></span><span class="c">"Moves"</span><span class="r">"Date"</span>
@@ -386,7 +457,7 @@ fn game_row(site: Site, g: &GameSummary, user: &str, month: &Month) -> impl Into
             <span class="g-scores"><span>{w_score}</span><span>{b_score}</span></span>
             <span class=format!("g-res {cls}") title=title>{sign}</span>
             <span class="g-moves">{moves}</span>
-            <span class="g-date">{format_date(g.game.end_time)}</span>
+            <span class="g-date">{short_date(g.game.end_time)}</span>
         </button>
     }
 }
