@@ -526,11 +526,13 @@ pub fn parse(pgn: &str) -> Result<Game, PgnError> {
                         p
                     }
                     // A hand-made FEN with castling rights or an en passant square the
-                    // board doesn't allow: drop them, as other chess software does.
+                    // board doesn't allow: drop them, as other chess software does. Odds
+                    // games (chess.com's extra queens) have more material than a game can.
                     Err(_) => parsed
                         .into_position::<Chess>(mode)
                         .or_else(PositionError::ignore_invalid_castling_rights)
                         .or_else(PositionError::ignore_invalid_ep_square)
+                        .or_else(PositionError::ignore_too_much_material)
                         .map_err(|_| bad())?,
                 },
             }
@@ -810,6 +812,9 @@ mod tests {
         // Castling rights and en passant squares the board can't have are dropped.
         let g = parse("[FEN \"4k3/8/8/8/8/8/4P3/4K3 w KQkq e6 0 1\"]\n1. e4 Kd7").unwrap();
         assert_eq!(g.mode, CastlingMode::Standard);
+        assert_eq!(g.moves.len(), 2);
+        // Odds games with extra queens.
+        let g = parse("[SetUp \"1\"]\n[FEN \"rqbqkqnq/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQq - 0 1\"]\n\n1. e4 Nf6").unwrap();
         assert_eq!(g.moves.len(), 2);
         // Chess960 castling.
         let g = parse("[Variant \"Chess960\"]\n[FEN \"1r3kr1/pppppppp/8/8/8/8/PPPPPPPP/1R3KR1 w GBgb - 0 1\"]\n\n1. O-O O-O").unwrap();
