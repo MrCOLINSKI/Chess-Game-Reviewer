@@ -129,12 +129,22 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         }
         all.set(None);
         spawn_local(async move {
-            let band = if daily {
+            let mut bands = vec![if daily {
                 daily_band()
             } else {
                 nearest_band(rating.get_untracked())
-            };
-            let r = load_bands(vec![band]).await;
+            }];
+            // Back on a puzzle (a reload, or from Lichess): its band too, to show it again.
+            if let Some(pr) = (!daily)
+                .then(|| util::history_get("pz_r")?.parse::<i32>().ok())
+                .flatten()
+            {
+                let bs = crate::services::assets::PUZZLE_BANDS;
+                bands.extend((0..bs.len()).filter(|&i| gap(pr, &bs[i]) == 0));
+                bands.sort_unstable();
+                bands.dedup();
+            }
+            let r = load_bands(bands).await;
             let _ = all.try_set(Some(r));
         });
     };
@@ -197,6 +207,17 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         util::store_set("puz_streak", &streak.get_untracked().to_string());
     };
 
+    // How the puzzle on the board finished ("s" solved, "r" solution shown), kept in this
+    // history entry so a reload or coming Back shows it finished, not as new.
+    let ended = move |how: &str| {
+        if daily {
+            return;
+        }
+        if let Some(id) = run.with_untracked(|r| r.as_ref().map(|r| r.puzzle.id)) {
+            util::history_set("pz_end", &format!("{how}:{id}"));
+        }
+    };
+
     // Set up the current puzzle from its start (also used by Retry).
     let begin = move || {
         token.update(|t| *t += 1);
@@ -226,6 +247,8 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
 
     // `next` itself, for trying again once more puzzles have loaded.
     let next_again = StoredValue::new_local(None::<std::rc::Rc<dyn Fn()>>);
+    // The rest of the bands were asked for once, for a theme short of puzzles.
+    let asked_all = StoredValue::new(false);
     // A puzzle near the player's rating with the chosen theme, not one seen recently.
     let next = move || {
         let Some(Ok(list)) = all.get_untracked() else {
@@ -245,41 +268,54 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         }
         let r = rating.get_untracked();
         let th = theme.get_untracked();
-        let seen = seen();
+        let seen_order = seen();
+        let seen: std::collections::HashSet<&str> = seen_order.iter().map(String::as_str).collect();
+        let themed = |p: &&Puzzle<'static>| th.is_empty() || p.themes.contains(&th.as_str());
         let pick = [75, 150, 300, 600, 5000].iter().find_map(|&w| {
             let pool: Vec<&Puzzle<'static>> = list
                 .iter()
-                .filter(|p| {
-                    (p.rating as i32 - r).abs() <= w
-                        && !seen.contains(p.id)
-                        && (th.is_empty() || p.themes.contains(&th.as_str()))
-                })
+                .filter(|p| (p.rating as i32 - r).abs() <= w && !seen.contains(p.id))
+                .filter(themed)
                 .collect();
             (!pool.is_empty())
                 .then(|| pool[(js_sys::Math::random() * pool.len() as f64) as usize % pool.len()])
         });
-        let Some(pick) = pick else {
-            // None with this theme among the puzzles loaded so far: fetch the rest, then
-            // try again (or drop the theme if there really are none).
-            if !th.is_empty() {
-                // Bands still to come (or on their way) may have some.
-                let pending = LOADED.with(|l| l.borrow().pool.0.iter().any(|b| b.is_none()));
-                if pending {
-                    spawn_local(async move {
-                        let every = (0..crate::services::assets::PUZZLE_BANDS.len()).collect();
-                        if let Ok(more) = load_bands(every).await {
-                            let _ = all.try_set(Some(Ok(more)));
-                            if let Some(f) = next_again.get_value() {
-                                f();
-                            }
-                        }
-                    });
-                } else {
-                    theme.set(String::new());
-                    util::store_set("puz_theme", "");
+        let pick = match pick {
+            Some(p) => Some(p),
+            // None unseen with this theme among the puzzles loaded so far: fetch the rest
+            // once, then try again.
+            None if !th.is_empty()
+                && !asked_all.get_value()
+                && LOADED.with(|l| l.borrow().pool.0.iter().any(|b| b.is_none())) =>
+            {
+                asked_all.set_value(true);
+                spawn_local(async move {
+                    let every = (0..crate::services::assets::PUZZLE_BANDS.len()).collect();
+                    if let Ok(more) = load_bands(every).await {
+                        let _ = all.try_set(Some(Ok(more)));
+                    }
                     if let Some(f) = next_again.get_value() {
                         f();
                     }
+                });
+                return;
+            }
+            // Every one with this theme seen lately (or offline with only some bands): the
+            // one seen longest ago, near the rating.
+            None => {
+                let age = |id: &str| seen_order.iter().position(|s| s == id).unwrap_or(0);
+                list.iter()
+                    .filter(themed)
+                    .min_by_key(|p| (age(p.id), (p.rating as i32 - r).abs()))
+            }
+        };
+        let Some(pick) = pick else {
+            // No puzzle with this theme at all: back to every theme.
+            if !th.is_empty() {
+                theme.set(String::new());
+                util::store_set("puz_theme", "");
+                if let Some(f) = next_again.get_value() {
+                    f();
                 }
             }
             return;
@@ -287,6 +323,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         mark_seen(pick.id);
         // Kept in this history entry, so coming Back (from Lichess, say) reopens it.
         util::history_set("pz", pick.id);
+        util::history_set("pz_r", &pick.rating.to_string());
         run.set(Run::new(pick));
         rated.set(true);
         delta.set(None);
@@ -340,10 +377,26 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         }) else {
             return false;
         };
+        delta.set(None);
+        // Finished before leaving (solved, or the solution shown): shown finished again.
+        let end = util::history_get("pz_end");
+        let end = end.as_deref().and_then(|e| e.split_once(':'));
+        if let (Some((how, _)), Some(mut r)) = (end.filter(|(_, e)| *e == p.id), Run::new(&p)) {
+            token.update(|t| *t += 1);
+            r.step = r.line.len();
+            run.set(Some(r));
+            rated.set(false);
+            fresh.set(None);
+            status.set(if how == "s" {
+                Status::Solved
+            } else {
+                Status::Revealed
+            });
+            return true;
+        }
         run.set(Run::new(&p));
         // Rated once only: a settled puzzle stays settled.
         rated.set(util::history_get("pz_done").as_deref() != Some(p.id));
-        delta.set(None);
         begin();
         true
     };
@@ -400,6 +453,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         if run.with_untracked(|r| r.as_ref().is_some_and(|r| r.extra.is_some() || r.at_end())) {
             status.set(Status::Solved);
             settle(true);
+            ended("s");
             set_timeout(|| sound::play("solved"), Duration::from_millis(180));
             return;
         }
@@ -449,6 +503,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
             return;
         }
         settle(false);
+        ended("r");
         begin_reveal(run, status, verdict, selected, hint, token);
     };
 

@@ -151,8 +151,9 @@ thread_local! {
 /// How many recently seen puzzles are kept back.
 const SEEN: usize = 200;
 
-/// Recently seen puzzle ids, so they don't come back straight away (kept across visits).
-pub(super) fn seen() -> std::collections::HashSet<String> {
+/// Recently seen puzzle ids, oldest first, so they don't come back straight away (kept
+/// across visits).
+pub(super) fn seen() -> Vec<String> {
     crate::util::store_get("puz_seen")
         .map(|s| {
             s.split(',')
