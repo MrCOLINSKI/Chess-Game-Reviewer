@@ -570,6 +570,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let game_retry = game.clone();
     let title = format!("{} vs {}", data.white.name, data.black.name);
     let ReviewData { subtitle, link, .. } = data;
+    // "*": unfinished, or a game cut short (like the home page's famous moments).
     let result = data.game.result().to_string();
 
     view! {
@@ -595,7 +596,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             <div class="review-head">
                 <button class="btn ghost" on:click=move |_| crate::app::back_to(back.clone())><Ico name="back"/>"Back"</button>
                 <div class="rh-title">
-                    <h1 class="rv-title"><span class="rv-names">{title}</span><span class="result-tag">{result}</span></h1>
+                    <h1 class="rv-title"><span class="rv-names">{title}</span>{(result != "*").then(|| view! { <span class="result-tag">{result}</span> })}</h1>
                     <div class="muted small rv-sub">{subtitle}</div>
                     {opening_name.map(|o| view! { <div class="opening">{o}</div> })}
                     {left_book.map(|(p, mv, who, book, line)| view! {
@@ -661,7 +662,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                         <div class="board" inner_html=board_html on:pointerdown=swipe_down on:pointerup=swipe_up on:pointercancel=swipe_cancel></div>
                     </div>
                     <div class="pname">{bottom_name}</div>
-                    <div class="controls">
+                    <div class="controls" role="group" aria-label="Move through the game">
                         <button class="btn icon" title="Start (Home)" aria-label="First move" on:click=move |_| goto(0) inner_html=ICON_FIRST></button>
                         <button class="btn icon" title="Previous (←)" aria-label="Previous move" on:click=move |_| step(-1) inner_html=ICON_PREV></button>
                         <button class="btn icon" title="Next (→)" aria-label="Next move" on:click=move |_| step(1) inner_html=ICON_NEXT></button>
@@ -685,7 +686,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                             <div class="g-cur" style:left=graph_cursor></div>
                         </div>
                     </div>
-                    <div class="card movelist" node_ref=list_ref>{moves_view}</div>
+                    <div class="card movelist" node_ref=list_ref role="group" aria-label="Moves">{moves_view}</div>
                     <div class="card summary">{summary}</div>
                 </div>
             </div>
