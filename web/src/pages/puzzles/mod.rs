@@ -280,7 +280,9 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         let seen_order = seen();
         let seen: std::collections::HashSet<&str> = seen_order.iter().map(String::as_str).collect();
         let themed = |p: &&Puzzle<'static>| th.is_empty() || p.themes.contains(&th.as_str());
-        let pick = [75, 150, 300, 600, 5000].iter().find_map(|&w| {
+        // Never one far off the rating while a nearer one can come round again.
+        const FAR: i32 = 600;
+        let pick = [75, 150, 300, FAR].iter().find_map(|&w| {
             let pool: Vec<&Puzzle<'static>> = list
                 .iter()
                 .filter(|p| (p.rating as i32 - r).abs() <= w && !seen.contains(p.id))
@@ -310,13 +312,19 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                 });
                 return;
             }
-            // Every one with this theme seen lately (or offline with only some bands): the
-            // one seen longest ago, near the rating.
+            // Every one with this theme near the rating seen lately (or offline with only
+            // some bands): the one seen longest ago, near the rating; else the nearest.
             None => {
-                let age = |id: &str| seen_order.iter().position(|s| s == id).unwrap_or(0);
-                list.iter()
-                    .filter(themed)
-                    .min_by_key(|p| (age(p.id), (p.rating as i32 - r).abs()))
+                let at: std::collections::HashMap<&str, usize> = seen_order
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (s.as_str(), i))
+                    .collect();
+                let age = |id: &str| at.get(id).copied().unwrap_or(0);
+                list.iter().filter(themed).min_by_key(|p| {
+                    let d = (p.rating as i32 - r).abs();
+                    (d > FAR, age(p.id), d)
+                })
             }
         };
         let Some(pick) = pick else {
