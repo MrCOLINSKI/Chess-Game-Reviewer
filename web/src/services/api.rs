@@ -379,29 +379,48 @@ pub fn cached_games(site: Site, month: &Month, user: &str) -> Option<Arc<Vec<Gam
     parse_games(site, &month.url, user, t)
 }
 
+/// The player's profile (closed accounts too), or `None` when there is none or the site
+/// couldn't be reached.
 pub async fn profile(site: Site, user: &str) -> Option<Profile> {
-    if chesscom::clean_username(user).is_empty() {
-        return None;
+    fetch_profile(site, user, Ttl::Forever).await.ok().flatten()
+}
+
+/// Whether a player exists: their profile (the name spelt their way) when they do,
+/// `Ok(None)` when the site says there is no such player or the account is closed, and
+/// an error when it couldn't say (offline, rate limit, server trouble).
+pub async fn lookup(site: Site, user: &str) -> Result<Option<Profile>, ApiError> {
+    match fetch_profile(site, user, Ttl::Minutes(30.0)).await {
+        Ok(Some(p)) if p.closed() => Ok(None),
+        Ok(p) => Ok(p),
+        Err(FetchError::NotFound) => Ok(None),
+        Err(FetchError::Other(e)) => Err(ApiError::retryable(e)),
     }
+}
+
+/// `Ok(None)`: not a username at all.
+async fn fetch_profile(site: Site, user: &str, ttl: Ttl) -> Result<Option<Profile>, FetchError> {
+    let name = chesscom::clean_username(user);
+    if name.is_empty() {
+        return Ok(None);
+    }
+    let unexpected = || FetchError::Other(format!("Unexpected response from {}.", site.name()));
     match site {
         Site::ChessCom => {
-            let t = get_text(site, &chesscom::profile_url(user), Ttl::Forever)
-                .await
-                .ok()?;
-            chesscom::parse_profile(&t)
+            let t = get_text(site, &chesscom::profile_url(&name), ttl).await?;
+            chesscom::parse_profile(&t).map(Some).ok_or_else(unexpected)
         }
-        // Same request as the month list, so this comes from the cache.
+        // Same request as the month list (and the same freshness), so this usually comes
+        // from the cache.
         Site::Lichess => {
-            let t = get_text(site, &lichess::user_url(user), Ttl::Minutes(30.0))
-                .await
-                .ok()?;
-            let u = lichess::parse_user(&t)?;
-            Some(Profile {
+            let t = get_text(site, &lichess::user_url(&name), Ttl::Minutes(30.0)).await?;
+            let u = lichess::parse_user(&t).ok_or_else(unexpected)?;
+            Ok(Some(Profile {
                 url: None,
                 avatar: None,
                 username: u.username,
                 title: u.title,
-            })
+                status: u.disabled.then(|| "closed".to_string()),
+            }))
         }
     }
 }

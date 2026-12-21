@@ -700,6 +700,112 @@ async fn main() -> anyhow::Result<()> {
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }
 
+    // Recent searches only list players that exist: a name chess.com doesn't know never gets
+    // there, a real one does (spelt as on the profile), and a saved name that's gone (or
+    // closed) drops off the home page; one the site can't answer for right now stays.
+    {
+        let p = run.tab(390, 844).await?;
+        p.mock_chesscom();
+        p.mock_lichess();
+        p.route(|u| match u {
+            // The profile link has the player's own capitals.
+            "https://api.chess.com/pub/player/testuser" => Some(Reply::json(&serde_json::json!({
+                "username": "testuser", "url": "https://www.chess.com/member/TestUser", "status": "premium",
+            }))),
+            "https://api.chess.com/pub/player/shutdown" => Some(Reply::json(&serde_json::json!({
+                "username": "shutdown", "status": "closed:fair_play_violations",
+            }))),
+            "https://api.chess.com/pub/player/flaky" => {
+                Some(Reply::Fake(503, "text/plain", "busy".into()))
+            }
+            _ => None,
+        });
+        let recent = || async { p.local("recent_players").await.unwrap_or_default() };
+        let home = || async {
+            p.hash("#/").await?;
+            p.wait(".hero h1").await
+        };
+        let search = |name: &'static str| {
+            let p = &p;
+            async move {
+                p.fill(".search input", name).await?;
+                p.click(".search button", "Find games").await
+            }
+        };
+        p.goto(&base).await?;
+        p.wait(".hero h1").await?;
+        search("Nobody").await?;
+        p.wait_text(".empty", "No chess.com player").await?;
+        home().await?;
+        p.sleep(500).await;
+        run.check(
+            !p.exists(".rp", "").await && !recent().await.to_lowercase().contains("nobody"),
+            format!(
+                "recent: a player that doesn't exist isn't listed ({:?})",
+                recent().await
+            ),
+        );
+        search("https://www.chess.com/member/testuser").await?;
+        p.wait(".game:not(.skeleton)").await?;
+        home().await?;
+        run.check(
+            p.wait_for(".rp", "TestUser", 10).await
+                && p.count(".rp").await == 1
+                && recent().await == "c:TestUser",
+            format!(
+                "recent: a real player is listed, spelt as on their profile ({:?})",
+                recent().await
+            ),
+        );
+        // Saved by an earlier visit (or an older version): gone, junk, closed, unreachable,
+        // a second spelling, and a Lichess player spelt in lower case.
+        p.eval("localStorage.setItem('recent_players', 'c:nobody,c:Bad Name,c:Shutdown,x:what,c:flaky,c:NOBODY,l:lichessuser')").await?;
+        p.reload().await?;
+        p.wait(".hero h1").await?;
+        let settled = p
+            .until_js(
+                15,
+                "localStorage.getItem('recent_players') === 'c:flaky,l:LichessUser'",
+            )
+            .await;
+        run.check(
+            settled,
+            format!(
+                "recent: saved names are checked again, gone and closed ones drop off ({:?})",
+                recent().await
+            ),
+        );
+        let shown = p
+            .eval("[...document.querySelectorAll('.rp')].map(e => e.firstChild.textContent).join(',')")
+            .await?;
+        run.check(
+            shown.as_str() == Some("flaky,LichessUser"),
+            format!("recent: the home page shows the checked list ({shown})"),
+        );
+        // Searching a closed account: its games still show, but it isn't kept.
+        search("shutdown").await?;
+        p.wait(".game:not(.skeleton)").await?;
+        run.check(
+            p.wait_for(".profile", "account closed", 10).await,
+            "a closed account says so",
+        );
+        home().await?;
+        p.sleep(500).await;
+        run.check(
+            !recent().await.contains("hutdown"),
+            format!(
+                "recent: a closed account isn't listed ({:?})",
+                recent().await
+            ),
+        );
+        let errors: Vec<String> = p
+            .errors()
+            .into_iter()
+            .filter(|e| !e.contains("503") && !e.contains("404"))
+            .collect();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
     run.finish().await;
     Ok(())
 }

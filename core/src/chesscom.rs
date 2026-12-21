@@ -302,6 +302,18 @@ pub struct Profile {
     /// Profile page, ".../member/MrColinski": the name as the player writes it.
     #[serde(default)]
     pub url: Option<String>,
+    /// "basic", "premium", … or "closed", "closed:fair_play_violations".
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
+impl Profile {
+    /// The account is closed: the player can't be looked up any more.
+    pub fn closed(&self) -> bool {
+        self.status
+            .as_deref()
+            .is_some_and(|s| s.starts_with("closed"))
+    }
 }
 
 /// chess.com's API gives the username in lower case; the profile link keeps its capitals.
@@ -338,6 +350,7 @@ mod tests {
         assert_eq!(clean_username("https://www.chess.com/game/live/1001"), "");
         assert_eq!(clean_username("Hikaru Nakamura"), "");
         assert_eq!(clean_username("test%20user"), "");
+        assert_eq!(clean_username("name:x"), "");
         assert_eq!(clean_username(""), "");
         assert_eq!(
             archives_url("Bob"),
@@ -356,6 +369,20 @@ mod tests {
         let p = parse_profile(r#"{"username":"abc","url":"https://www.chess.com/member/Other"}"#)
             .unwrap();
         assert_eq!(p.username, "abc");
+        assert!(!p.closed());
+    }
+
+    #[test]
+    fn closed_accounts() {
+        for (status, closed) in [
+            ("closed", true),
+            ("closed:fair_play_violations", true),
+            ("premium", false),
+            ("basic", false),
+        ] {
+            let p = parse_profile(&format!(r#"{{"username":"x","status":"{status}"}}"#)).unwrap();
+            assert_eq!(p.closed(), closed, "{status}");
+        }
     }
 
     #[test]
