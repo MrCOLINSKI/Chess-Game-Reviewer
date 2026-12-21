@@ -42,8 +42,7 @@ pub fn Home() -> impl IntoView {
         let u = clean_username(&input);
         if !u.is_empty() {
             // Saved to Recent once the site confirms the player exists (see `player_found`).
-            let code = site_code(site.get_untracked());
-            util::session_set(PENDING, &format!("{code}:{}", as_typed(&input, &u)));
+            searched(site.get_untracked(), &as_typed(&input, &u));
             go(Route::Games {
                 site: site.get_untracked(),
                 user: u,
@@ -381,22 +380,35 @@ fn SampleReview() -> impl IntoView {
 }
 
 const RECENT: &str = "recent_players";
+/// Names kept in Recent.
+const RECENT_KEEP: usize = 4;
 
-/// Players searched before, newest first: (site, username).
+/// Players searched before, newest first: (site, username). Anything that can't be a
+/// username (saved by an older version, or edited by hand) is left out, and so is a second
+/// spelling of the same player.
 fn recent() -> Vec<(Site, String)> {
-    util::store_get(RECENT)
-        .unwrap_or_default()
-        .split(',')
-        .filter_map(|e| {
-            let (s, u) = e.split_once(':')?;
-            let site = if s == "l" {
-                Site::Lichess
-            } else {
-                Site::ChessCom
-            };
-            (!u.is_empty()).then(|| (site, u.to_string()))
-        })
-        .collect()
+    let mut list: Vec<(Site, String)> = Vec::new();
+    for e in util::store_get(RECENT).unwrap_or_default().split(',') {
+        let Some((s, u)) = e.split_once(':') else {
+            continue;
+        };
+        let site = match s {
+            "c" => Site::ChessCom,
+            "l" => Site::Lichess,
+            _ => continue,
+        };
+        let u = u.trim();
+        if !clean_username(u).eq_ignore_ascii_case(u)
+            || list
+                .iter()
+                .any(|(s, x)| *s == site && x.eq_ignore_ascii_case(u))
+        {
+            continue;
+        }
+        list.push((site, u.to_string()));
+    }
+    list.truncate(RECENT_KEEP);
+    list
 }
 
 fn site_code(site: Site) -> &'static str {
@@ -407,34 +419,57 @@ fn site_code(site: Site) -> &'static str {
     }
 }
 
-fn save_recent(list: &[(Site, String)]) {
+fn recent_text(list: &[(Site, String)]) -> String {
     let text: Vec<String> = list
         .iter()
         .map(|(s, u)| format!("{}:{u}", site_code(*s)))
         .collect();
-    util::store_set(RECENT, &text.join(","));
+    text.join(",")
+}
+
+fn save_recent(list: &[(Site, String)]) {
+    util::store_set(RECENT, &recent_text(list));
 }
 
 /// The name typed on the home page, waiting for the site to confirm the player exists.
+/// Kept for the tab (a reload of the games page still counts), and in memory for when
+/// the browser won't store anything.
 const PENDING: &str = "pending_player";
+thread_local! {
+    static PENDING_MEM: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A search for `typed` on `site`: it joins Recent once the site confirms the player.
+pub fn searched(site: Site, typed: &str) {
+    let v = format!("{}:{typed}", site_code(site));
+    util::session_set(PENDING, &v);
+    PENDING_MEM.with(|p| *p.borrow_mut() = Some(v));
+}
+
+/// The pending name if it is `user` on `site`, as it was typed.
+fn pending(site: Site, user: &str) -> Option<String> {
+    let p = util::session_get(PENDING).or_else(|| PENDING_MEM.with(|p| p.borrow().clone()))?;
+    let (code, typed) = p.split_once(':')?;
+    (code == site_code(site) && typed.eq_ignore_ascii_case(user)).then(|| typed.to_string())
+}
+
+fn clear_pending() {
+    util::session_remove(PENDING);
+    PENDING_MEM.with(|p| *p.borrow_mut() = None);
+}
 
 /// The games page found this player: a name searched from the home page joins Recent,
-/// spelt as it was typed. Names that don't exist never get there.
+/// spelt as it was typed until the profile gives the player's own spelling. Names that
+/// don't exist never get there.
 pub fn player_found(site: Site, user: &str) {
-    let Some(p) = util::session_get(PENDING) else {
+    let Some(typed) = pending(site, user) else {
         return;
     };
-    let Some((code, typed)) = p.split_once(':') else {
-        return;
-    };
-    if code != site_code(site) || !typed.eq_ignore_ascii_case(user) {
-        return;
-    }
-    util::session_remove(PENDING);
+    clear_pending();
     let mut list = recent();
     list.retain(|(s, u)| !(*s == site && u.eq_ignore_ascii_case(user)));
-    list.insert(0, (site, typed.to_string()));
-    list.truncate(4);
+    list.insert(0, (site, typed));
+    list.truncate(RECENT_KEEP);
     save_recent(&list);
 }
 
@@ -453,8 +488,12 @@ pub fn player_named(site: Site, shown: &str) {
     }
 }
 
-/// No such player (or the account is closed): off the Recent list.
+/// No such player, or the account is closed: off the Recent list, and a search for them
+/// that is still waiting never gets there.
 pub fn forget_player(site: Site, user: &str) {
+    if pending(site, user).is_some() {
+        clear_pending();
+    }
     let mut list = recent();
     let n = list.len();
     list.retain(|(s, u)| !(*s == site && u.eq_ignore_ascii_case(user)));
@@ -474,19 +513,28 @@ fn as_typed(input: &str, clean: &str) -> String {
         .to_string()
 }
 
-/// One-tap links back to players searched before. Each is checked again (cached
-/// answers, so usually no request): a player who no longer exists drops off the list.
+/// One-tap links back to players searched before. Each is looked up again, one after
+/// another (usually from the cache): a player who no longer exists, or whose account is
+/// closed, drops off; one the site can't answer for right now (offline) stays.
 #[component]
 fn RecentPlayers() -> impl IntoView {
     let list = RwSignal::new(recent());
-    for (site, user) in list.get_untracked() {
+    // Clear out what `recent` leaves out, so it isn't read again.
+    if util::store_get(RECENT).is_some_and(|s| s != recent_text(&list.get_untracked())) {
+        save_recent(&list.get_untracked());
+    }
+    let names = list.get_untracked();
+    if !names.is_empty() {
         leptos::task::spawn_local(async move {
-            if let Err(e) = crate::services::api::archives(site, &user).await {
-                if !e.retry {
-                    forget_player(site, &user);
-                    let _ = list.try_update(|l| {
-                        l.retain(|(s, u)| !(*s == site && u.eq_ignore_ascii_case(&user)))
-                    });
+            for (site, user) in names {
+                match crate::services::api::lookup(site, &user).await {
+                    Ok(Some(p)) => player_named(site, &p.username),
+                    Ok(None) => forget_player(site, &user),
+                    Err(_) => continue,
+                }
+                if list.try_set(recent()).is_some() {
+                    // The page has gone: stop checking.
+                    return;
                 }
             }
         });

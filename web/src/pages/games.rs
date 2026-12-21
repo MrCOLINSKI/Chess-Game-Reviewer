@@ -1,4 +1,5 @@
 use crate::app::{go, ErrorBox, Route, Site};
+use crate::pages::home;
 use crate::services::api;
 use crate::services::engine;
 use crate::ui::icons::Ico;
@@ -79,16 +80,18 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
             }
             spawn_local(async move {
                 let ms = api::archives(site, &user).await;
-                match &ms {
-                    Ok(_) => {
-                        crate::pages::home::player_found(site, &user);
+                // Recent: only players the site knows, spelt their way.
+                match (&ms, profile.try_get_untracked().flatten()) {
+                    (Ok(_), Some(p)) if p.closed() => home::forget_player(site, &user),
+                    (Ok(_), p) => {
+                        home::player_found(site, &user);
                         // The profile may have come first: its spelling wins either way.
-                        if let Some(p) = profile.try_get_untracked().flatten() {
-                            crate::pages::home::player_named(site, &p.username);
+                        if let Some(p) = p {
+                            home::player_named(site, &p.username);
                         }
                     }
-                    Err(e) if !e.retry => crate::pages::home::forget_player(site, &user),
-                    Err(_) => {}
+                    (Err(e), _) if !e.retry => home::forget_player(site, &user),
+                    (Err(_), _) => {}
                 }
                 if let Ok(list) = &ms {
                     let requested = month.and_then(|(y, m)| {
@@ -146,8 +149,10 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
         let user = user.clone();
         spawn_local(async move {
             let p = api::profile(site, &user).await;
-            if let Some(p) = &p {
-                crate::pages::home::player_named(site, &p.username);
+            match &p {
+                Some(p) if p.closed() => home::forget_player(site, &user),
+                Some(p) => home::player_named(site, &p.username),
+                None => {}
             }
             let _ = profile.try_set(p);
         });
@@ -164,6 +169,7 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
     let user_hdr = user.clone();
     let user_sel = user.clone();
     let user_list = user.clone();
+    let user_other = user.clone();
 
     let on_month = move |ev: leptos::ev::Event| {
         let v = event_target_value(&ev);
@@ -193,13 +199,36 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                             {move || profile.get().and_then(|p| p.title).map(|t| view! { <span class="title-tag">{t}</span> })}
                             {move || profile.get().map(|p| p.username).filter(|u| !u.is_empty()).unwrap_or_else(|| user.clone())}
                         </h1>
-                        <div class="muted small">{format!("{} games", site.name())}</div>
+                        <div class="muted small">{move || {
+                            let closed = profile.with(|p| p.as_ref().is_some_and(|p| p.closed()));
+                            format!("{} games{}", site.name(), if closed { " \u{b7} account closed" } else { "" })
+                        }}</div>
                     </div>
                 </div>
             </div>
 
             {move || match months.get() {
                 None => view! { <SkeletonList/> }.into_any(),
+                // No such player here: they may play on the other site.
+                Some(Err(e)) if !e.retry && has_user => {
+                    let other = if site == Site::Lichess { Site::ChessCom } else { Site::Lichess };
+                    let u = user_other.clone();
+                    let look = move |_| {
+                        other.remember();
+                        home::searched(other, &u);
+                        go(Route::Games { site: other, user: u.clone(), month: None });
+                    };
+                    view! {
+                        <div class="empty">
+                            <div class="empty-ico" inner_html=crate::ui::icons::piece("bk")></div>
+                            <p>{e.msg}</p>
+                            <div class="row center">
+                                <button class="btn" on:click=look>{format!("Look on {}", other.name())}</button>
+                                <button class="btn primary" on:click=move |_| crate::app::back_to(Route::Home)>"Search again"</button>
+                            </div>
+                        </div>
+                    }.into_any()
+                }
                 Some(Err(e)) => view! { <ErrorBox err=e retry=retry icon="bk" back=("Search again", Route::Home)/> }.into_any(),
                 Some(Ok(ms)) if ms.is_empty() => view! {
                     <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("wp")></div><p>"This player hasn’t finished any games yet."</p>
