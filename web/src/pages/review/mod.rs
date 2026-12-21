@@ -51,6 +51,8 @@ fn is_current(gen: u32) -> bool {
 #[component]
 pub fn SiteReview(site: Site, user: String, year: u32, month: u32, id: String) -> impl IntoView {
     let user = clean_username(&user);
+    // The engines load while the game does.
+    engine::sf_warmup_review();
     let state = RwSignal::new(None::<Result<ReviewData, api::ApiError>>);
     let retry = RwSignal::new(0u32);
     {
@@ -70,6 +72,10 @@ pub fn SiteReview(site: Site, user: String, year: u32, month: u32, id: String) -
                     (Ok(_), Err(e)) => Err(api::ApiError::retryable(e)),
                     (Ok(data), Ok(())) => Ok(data),
                 };
+                if res.is_err() {
+                    // No review to run: only the first engine stays (for Play and retries).
+                    engine::sf_release_idle();
+                }
                 let _ = state.try_set(Some(res));
             });
         });
@@ -97,6 +103,8 @@ pub fn SiteReview(site: Site, user: String, year: u32, month: u32, id: String) -
 pub fn PgnReview() -> impl IntoView {
     match util::session_get("pgn").as_deref().map(pgn::parse) {
         Some(Ok(game)) => {
+            // The engines load while the opening book does.
+            engine::sf_warmup_review();
             let player = |name: &str, elo: &str, fallback: &str| Player {
                 name: game.known_header(name).unwrap_or(fallback).to_string(),
                 rating: game.header(elo).and_then(|v| v.parse().ok()),
