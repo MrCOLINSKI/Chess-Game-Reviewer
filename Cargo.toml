@@ -8,6 +8,12 @@ lto = true
 codegen-units = 1
 panic = "abort"
 
+# Tests in CI: release optimisations without the slow whole-program link step.
+[profile.ci]
+inherits = "release"
+lto = false
+codegen-units = 16
+
 # UI crate is optimised for download size; the analysis core for speed.
 [profile.release.package.review-core]
 opt-level = 3

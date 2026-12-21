@@ -1,12 +1,15 @@
 # Format, lint and unit tests on every push and pull request.
 name: CI
 on:
+  # Also run by deploy.yml before it deploys.
+  workflow_call:
   push:
   pull_request:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  # The workflow name keeps deploy.yml's call apart from the push run on the same branch.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   check:
@@ -18,4 +21,5 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --release -- -D warnings
       - run: cargo clippy -p web --target wasm32-unknown-unknown --release -- -D warnings
-      - run: cargo test --workspace --release
+      # Release optimisations without LTO: same code paths, much faster to link.
+      - run: cargo test --workspace --profile ci
