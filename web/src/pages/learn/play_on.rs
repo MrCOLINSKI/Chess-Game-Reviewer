@@ -43,7 +43,7 @@ impl PlayOn {
         } else if pos.is_stalemate() {
             ("Stalemate. It\u{2019}s a draw.", false)
         } else if pos.is_insufficient_material() {
-            ("Draw: not enough material.", false)
+            ("Draw by insufficient material.", false)
         } else {
             return false;
         };
