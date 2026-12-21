@@ -47,15 +47,16 @@ fn daily_band() -> usize {
     nearest_band(DAILY_RATING)
 }
 
-/// Today's puzzle: a fixed band (only that band, so other bands arriving later can't
-/// change it), sorted by id, then an index from the UTC day.
-fn daily_pick(loaded: &Pool) -> Option<Puzzle<'static>> {
+/// Today's puzzle for `day` (a [`local_day`](crate::pages::learn::local_day)): a fixed
+/// band (only that band, so other bands arriving later can't change it), sorted by id, then
+/// an index from the day. Everyone gets the same puzzle on the same date, and it changes at
+/// their own midnight.
+fn daily_pick(loaded: &Pool, day: u32) -> Option<Puzzle<'static>> {
     let mut pool: Vec<&Puzzle<'static>> = loaded.band(daily_band())?.iter().collect();
     pool.sort_by_key(|p| p.id);
     pool.dedup_by_key(|p| p.id);
-    let day = crate::pages::learn::utc_day() as u64;
     // Spread neighbouring days across the band.
-    let i = (day.wrapping_mul(2_654_435_761) >> 7) as usize % pool.len().max(1);
+    let i = ((day as u64).wrapping_mul(2_654_435_761) >> 7) as usize % pool.len().max(1);
     pool.get(i).map(|p| (*p).clone())
 }
 
@@ -63,7 +64,7 @@ fn daily_pick(loaded: &Pool) -> Option<Puzzle<'static>> {
 pub fn daily_done() -> Option<bool> {
     let v = util::store_get("puz_daily")?;
     let (day, ok) = v.split_once(':')?;
-    (day.parse::<u32>().ok()? == crate::pages::learn::utc_day()).then_some(ok == "1")
+    (day.parse::<u32>().ok()? == crate::pages::learn::local_day()).then_some(ok == "1")
 }
 
 #[component]
@@ -71,6 +72,9 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
     // Theme filter ("" for all), kept between visits.
     let theme = RwSignal::new(util::store_get("puz_theme").unwrap_or_default());
     let done_today = RwSignal::new(daily_done());
+    // The day of the daily puzzle on the board: solving it after midnight counts for its
+    // own day, not the new one.
+    let daily_day = RwSignal::new(crate::pages::learn::local_day());
     let all = RwSignal::new(None::<Result<Pool, String>>);
     let run = RwSignal::new(None::<Run>);
     let status = RwSignal::new(Status::Waiting);
@@ -100,10 +104,10 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
     let clock = set_interval_with_handle(
         move || {
             if matches!(
-                status.get_untracked(),
-                Status::YourMove | Status::Waiting | Status::Wrong
+                status.try_get_untracked(),
+                Some(Status::YourMove | Status::Waiting | Status::Wrong)
             ) {
-                now.set(js_sys::Date::now());
+                now.try_set(js_sys::Date::now());
             }
         },
         Duration::from_millis(500),
@@ -178,11 +182,14 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         rated.set(false);
         // The daily puzzle is unrated: it only records how today's went.
         if daily {
-            if daily_done().is_none() {
-                let day = crate::pages::learn::utc_day();
+            // Only the first try at a day's puzzle counts.
+            let day = daily_day.get_untracked();
+            let old =
+                util::store_get("puz_daily").and_then(|v| v.split_once(':')?.0.parse::<u32>().ok());
+            if old != Some(day) {
                 util::store_set("puz_daily", &format!("{day}:{}", u8::from(won)));
-                done_today.set(Some(won));
             }
+            done_today.set(daily_done());
             return;
         }
         let Some((pr, id)) =
@@ -258,7 +265,9 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
             return;
         }
         if daily {
-            if let Some(p) = daily_pick(&list) {
+            let day = crate::pages::learn::local_day();
+            daily_day.set(day);
+            if let Some(p) = daily_pick(&list, day) {
                 run.set(Run::new(&p));
                 rated.set(true);
                 delta.set(None);
@@ -271,7 +280,9 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         let seen_order = seen();
         let seen: std::collections::HashSet<&str> = seen_order.iter().map(String::as_str).collect();
         let themed = |p: &&Puzzle<'static>| th.is_empty() || p.themes.contains(&th.as_str());
-        let pick = [75, 150, 300, 600, 5000].iter().find_map(|&w| {
+        // Never one far off the rating while a nearer one can come round again.
+        const FAR: i32 = 600;
+        let pick = [75, 150, 300, FAR].iter().find_map(|&w| {
             let pool: Vec<&Puzzle<'static>> = list
                 .iter()
                 .filter(|p| (p.rating as i32 - r).abs() <= w && !seen.contains(p.id))
@@ -301,13 +312,19 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                 });
                 return;
             }
-            // Every one with this theme seen lately (or offline with only some bands): the
-            // one seen longest ago, near the rating.
+            // Every one with this theme near the rating seen lately (or offline with only
+            // some bands): the one seen longest ago, near the rating; else the nearest.
             None => {
-                let age = |id: &str| seen_order.iter().position(|s| s == id).unwrap_or(0);
-                list.iter()
-                    .filter(themed)
-                    .min_by_key(|p| (age(p.id), (p.rating as i32 - r).abs()))
+                let at: std::collections::HashMap<&str, usize> = seen_order
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (s.as_str(), i))
+                    .collect();
+                let age = |id: &str| at.get(id).copied().unwrap_or(0);
+                list.iter().filter(themed).min_by_key(|p| {
+                    let d = (p.rating as i32 - r).abs();
+                    (d > FAR, age(p.id), d)
+                })
             }
         };
         let Some(pick) = pick else {
@@ -346,8 +363,10 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         let Some(won) = daily_done() else {
             return false;
         };
+        let day = crate::pages::learn::local_day();
+        daily_day.set(day);
         let Some(p) = all.with_untracked(|a| match a {
-            Some(Ok(pool)) => daily_pick(pool),
+            Some(Ok(pool)) => daily_pick(pool, day),
             _ => None,
         }) else {
             return false;
@@ -684,7 +703,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                             {daily.then(|| view! {
                                 <div class="pz-status pz-daily-head">
                                     <div class="pz-rating">
-                                        <span><span class="pz-daily-title">"Daily puzzle"</span><span class="pz-rating-lbl">{daily_date()}" \u{b7} the same for everyone, unrated"</span></span>
+                                        <span><span class="pz-daily-title">"Daily puzzle"</span><span class="pz-rating-lbl">{move || daily_date(daily_day.get())}" \u{b7} the same for everyone, unrated"</span></span>
                                         {move || (!revisit.get()).then(|| view! { <span class="pz-timer">{timer}</span> })}
                                     </div>
                                 </div>
@@ -751,10 +770,12 @@ fn mistakes_link() -> Option<impl IntoView> {
     })
 }
 
-/// Today's date for the daily puzzle's heading, e.g. "17 December" (the puzzle changes at
-/// midnight UTC, so this is the UTC date).
-fn daily_date() -> String {
-    let d = js_sys::Date::new_0();
+/// The daily puzzle's date for its heading, e.g. "17 December" (the puzzle changes at the
+/// player's own midnight, so this is their local date).
+fn daily_date(day: u32) -> String {
+    // Local day numbers count local midnights as if they were UTC ones, so the date is
+    // read back in UTC.
+    let d = js_sys::Date::new(&((day as f64 + 0.5) * 86_400_000.0).into());
     let opts = js_sys::Object::new();
     let _ = js_sys::Reflect::set(&opts, &"day".into(), &"numeric".into());
     let _ = js_sys::Reflect::set(&opts, &"month".into(), &"long".into());
