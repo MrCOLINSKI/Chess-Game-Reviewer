@@ -97,6 +97,8 @@ fn parse_headers(pgn: &str) -> (Vec<(String, String)>, String) {
                 match c {
                     '{' => in_comment = true,
                     '}' => in_comment = false,
+                    // The rest of the line is a comment: its braces don't count.
+                    ';' if !in_comment => break,
                     _ => {}
                 }
             }
@@ -122,71 +124,131 @@ fn parse_headers(pgn: &str) -> (Vec<(String, String)>, String) {
 }
 
 /// Tokenise movetext into SAN tokens, dropping comments, variations, NAGs,
-/// move numbers and results.
+/// move numbers and results. Stops at the first result marker outside a variation,
+/// so a second game pasted without headers is left out.
 pub fn san_tokens(movetext: &str) -> Vec<String> {
+    scan(movetext).0
+}
+
+/// The SAN tokens and the result marker they end with, if any.
+fn scan(movetext: &str) -> (Vec<String>, Option<String>) {
     let mut out = Vec::new();
     let mut depth = 0usize; // variation depth
     let mut chars = movetext.chars().peekable();
     let mut cur = String::new();
-    let flush = |cur: &mut String, out: &mut Vec<String>| {
-        if !cur.is_empty() {
-            let tok = std::mem::take(cur);
-            if let Some(t) = clean_token(&tok) {
-                out.push(t);
-            }
+    // Adds the current token; returns the result marker if it ends the game.
+    let flush = |cur: &mut String, out: &mut Vec<String>| -> Option<&'static str> {
+        if cur.is_empty() {
+            return None;
         }
+        let tok = std::mem::take(cur);
+        let (mv, result) = clean_token(&tok);
+        out.extend(mv);
+        result
     };
     while let Some(c) = chars.next() {
-        match c {
+        let result = match c {
             '{' => {
-                flush(&mut cur, &mut out);
+                let r = flush(&mut cur, &mut out);
                 for d in chars.by_ref() {
                     if d == '}' {
                         break;
                     }
                 }
+                r
             }
             ';' => {
-                flush(&mut cur, &mut out);
+                let r = flush(&mut cur, &mut out);
                 for d in chars.by_ref() {
                     if d == '\n' {
                         break;
                     }
                 }
+                r
             }
             '(' => {
-                flush(&mut cur, &mut out);
+                let r = flush(&mut cur, &mut out);
                 depth += 1;
+                r
             }
             ')' => {
-                cur.clear();
+                // A stray ")" outside any variation just ends the token before it.
+                let r = if depth == 0 {
+                    flush(&mut cur, &mut out)
+                } else {
+                    cur.clear();
+                    None
+                };
                 depth = depth.saturating_sub(1);
+                r
             }
             c if c.is_whitespace() => {
                 if depth == 0 {
-                    flush(&mut cur, &mut out);
+                    flush(&mut cur, &mut out)
                 } else {
                     cur.clear();
+                    None
                 }
             }
             _ => {
                 if depth == 0 {
                     cur.push(c);
                 }
+                None
             }
+        };
+        if let Some(r) = result {
+            return (out, Some(r.replace('\u{bd}', "1/2")));
         }
     }
-    flush(&mut cur, &mut out);
-    out
+    let r = flush(&mut cur, &mut out);
+    (out, r.map(|r| r.replace('\u{bd}', "1/2")))
 }
 
-const RESULTS: [&str; 5] = ["1-0", "0-1", "1/2-1/2", "*", "½-½"];
+const RESULTS: [&str; 5] = ["1-0", "0-1", "1/2-1/2", "*", "\u{bd}-\u{bd}"];
 
-fn clean_token(tok: &str) -> Option<String> {
+/// Annotation symbols written as their own token ("\u{b1}", "+-", "=", "N" for a novelty).
+fn is_glyph(t: &str) -> bool {
+    t == "N"
+        || t == "TN"
+        || t.chars().all(|c| {
+            matches!(
+                c,
+                '\u{b1}'
+                    | '\u{2213}'
+                    | '\u{2a72}'
+                    | '\u{2a71}'
+                    | '\u{221e}'
+                    | '\u{25a1}'
+                    | '\u{2a00}'
+                    | '\u{2192}'
+                    | '\u{2191}'
+                    | '\u{21c6}'
+                    | '\u{27f3}'
+                    | '\u{2206}'
+                    | '\u{25b3}'
+                    | '\u{2295}'
+                    | '\u{22a5}'
+                    | '\u{2264}'
+                    | '\u{2265}'
+                    | '='
+                    | '+'
+                    | '-'
+                    | '/'
+            )
+        })
+}
+
+/// A movetext token as a move (if it holds one) and the result marker it ends the game
+/// with (if any).
+fn clean_token(tok: &str) -> (Option<String>, Option<&'static str>) {
     // A NAG may be glued to its move: "e4$1".
     let tok = tok.split('$').next().unwrap_or("");
-    if tok.is_empty() || RESULTS.contains(&tok) || tok.eq_ignore_ascii_case("e.p.") {
-        return None;
+    if let Some(r) = RESULTS.iter().find(|r| **r == tok) {
+        return (None, Some(r));
+    }
+    if tok.is_empty() || tok.eq_ignore_ascii_case("e.p.") {
+        return (None, None);
     }
     // Leading move number: "12." "12..." "12...e5" "1.e4" "12…e5". Only digits
     // followed by a dot count, so "0-0" castling is left alone.
@@ -198,19 +260,82 @@ fn clean_token(tok: &str) -> Option<String> {
         &t
     };
     // A result glued to the last move: "Qxf7#1-0".
-    let t = RESULTS
+    let (t, result) = RESULTS
         .iter()
-        .find_map(|r| t.strip_suffix(r).filter(|m| !m.is_empty()))
-        .unwrap_or(t);
-    let t = t.trim_end_matches(['!', '?']);
-    if t.is_empty() {
-        return None;
+        .find_map(|r| {
+            t.strip_suffix(r)
+                .filter(|m| !m.is_empty())
+                .map(|m| (m, Some(*r)))
+        })
+        .unwrap_or((t, None));
+    if RESULTS.contains(&t) {
+        return (None, result.or(RESULTS.iter().find(|r| **r == t).copied()));
+    }
+    let t = t.trim_end_matches([
+        '!', '?', '\u{b1}', '\u{2213}', '\u{2a72}', '\u{2a71}', '\u{221e}', '\u{25a1}',
+    ]);
+    if t.is_empty() || is_glyph(t) {
+        return (None, result);
     }
     // "0-0" style castling
     if t.starts_with("0-0") {
-        return Some(t.replace('0', "O"));
+        return (Some(t.replace('0', "O")), result);
     }
-    Some(t.to_string())
+    (Some(t.to_string()), result)
+}
+
+/// A move written loosely, for when strict SAN fails: UCI or long algebraic
+/// ("g1f3", "e2-e4", "Ng1-f3", "e7e8q"), lowercase castling, a missing "x" or "="
+/// ("ed5", "e8Q") or figurine pieces. Only a single matching legal move counts.
+fn lenient_move(pos: &Chess, mode: CastlingMode, tok: &str) -> Option<Move> {
+    let norm = |s: &str| -> String {
+        let s: String = s
+            .chars()
+            .filter_map(|c| match c {
+                '\u{2654}' | '\u{265a}' => Some('K'),
+                '\u{2655}' | '\u{265b}' => Some('Q'),
+                '\u{2656}' | '\u{265c}' => Some('R'),
+                '\u{2657}' | '\u{265d}' => Some('B'),
+                '\u{2658}' | '\u{265e}' => Some('N'),
+                '\u{2659}' | '\u{265f}' | 'x' | ':' | '=' | '-' | '+' | '#' | '!' | '?' => None,
+                c => Some(c),
+            })
+            .collect();
+        match s.as_str() {
+            "oo" | "OO" | "00" => "OO".into(),
+            "ooo" | "OOO" | "000" => "OOO".into(),
+            _ => s,
+        }
+    };
+    let want = norm(tok);
+    if want.is_empty() {
+        return None;
+    }
+    let mut found: Option<Move> = None;
+    for m in pos.legal_moves() {
+        let uci = UciMove::from_move(m, mode).to_string();
+        let mut forms = vec![norm(&San::from_move(pos, m).to_string()), uci.clone()];
+        if let Some(from) = m.from() {
+            let to = &uci[2..4];
+            let promo = m.promotion().map(|r| r.upper_char().to_string());
+            let promo = promo.unwrap_or_default();
+            let piece = m.role().upper_char();
+            let piece = if piece == 'P' {
+                String::new()
+            } else {
+                piece.to_string()
+            };
+            forms.push(format!("{from}{to}{promo}"));
+            forms.push(format!("{piece}{from}{to}{promo}"));
+        }
+        if forms.iter().any(|f| *f == want) {
+            if found.is_some_and(|f| f != m) {
+                return None;
+            }
+            found = Some(m);
+        }
+    }
+    found
 }
 
 /// Play a list of SAN tokens from `start`, recording every position.
@@ -238,8 +363,11 @@ pub fn replay<S: AsRef<str>>(
                 }
             ),
         };
-        let san: San = San::from_ascii(tok.as_bytes()).map_err(|_| illegal())?;
-        let mv = san.to_move(pos).map_err(|_| illegal())?;
+        let mv = San::from_ascii(tok.as_bytes())
+            .ok()
+            .and_then(|san| san.to_move(pos).ok())
+            .or_else(|| lenient_move(pos, mode, tok))
+            .ok_or_else(illegal)?;
         let mut next = pos.clone();
         let sanplus = SanPlus::from_move_and_play_unchecked(&mut next, mv);
         let uci = UciMove::from_move(mv, mode);
@@ -325,17 +453,11 @@ pub fn parse(pgn: &str) -> Result<Game, PgnError> {
         }
         _ => Chess::default(),
     };
-    let tokens = san_tokens(&body);
+    let (tokens, termination) = scan(&body);
     if tokens.is_empty() {
         return Err(PgnError::Empty);
     }
     let (positions, moves) = replay(start, mode, &tokens)?;
-    // The last result marker in the movetext ("... Qxf7# 1-0" or glued "Qxf7#1-0").
-    let termination = body
-        .split_whitespace()
-        .rev()
-        .find_map(|t| RESULTS.iter().find(|r| t.ends_with(*r)))
-        .map(|r| r.replace('½', "1/2"));
     Ok(Game {
         headers,
         mode,
@@ -421,6 +543,83 @@ mod tests {
         assert_eq!(san_tokens("1. e4$1 e5$2"), vec!["e4", "e5"]);
         let wrapped = parse("[White \"a\"]\n\n1. e4 {\n[%clk 0:03:00]\n} e5 2. Nf3 Nc6 *").unwrap();
         assert_eq!(wrapped.moves.len(), 4);
+    }
+
+    #[test]
+    fn stops_at_the_result() {
+        // Two games pasted without headers: only the first is kept, and its result.
+        let g = parse("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0\n1. d4 d5 0-1").unwrap();
+        assert_eq!(g.moves.len(), 7);
+        assert_eq!(g.result(), "1-0");
+        let g = parse("1. f3 e5 2. g4 Qh4#0-1 1. e4 e5 1-0").unwrap();
+        assert_eq!(g.moves.len(), 4);
+        assert_eq!(g.termination.as_deref(), Some("0-1"));
+        // A result inside a comment or variation isn't the game's.
+        let g = parse("1. e4 {White wins 1-0 here} e5 (1... c5 2. Nf3 0-1) 2. Nf3").unwrap();
+        assert_eq!(g.moves.len(), 3);
+        assert_eq!(g.termination, None);
+        assert_eq!(g.result(), "*");
+        assert_eq!(
+            san_tokens("1. e4 e5 \u{bd}-\u{bd} 2. Nf3"),
+            vec!["e4", "e5"]
+        );
+    }
+
+    #[test]
+    fn stray_brackets_and_semicolons() {
+        // An unbalanced ")" keeps the move before it.
+        assert_eq!(san_tokens("1. e4 e5) 2. Nf3"), vec!["e4", "e5", "Nf3"]);
+        // A brace in a ";" comment doesn't swallow the next game's headers or this one's.
+        let g =
+            parse("[White \"a\"]\n\n1. e4 ; best by test {\n1... e5 *\n\n[White \"b\"]\n\n1. d4 *")
+                .unwrap();
+        assert_eq!(g.header("White"), Some("a"));
+        assert_eq!(g.moves.len(), 2);
+        let (h, body) = parse_headers("1. e4 ; {\n[White \"b\"]\n1. d4");
+        assert!(h.is_empty());
+        assert!(!body.contains("d4"));
+    }
+
+    #[test]
+    fn loose_notation() {
+        let uci = |pgn: &str| -> Vec<String> {
+            parse(pgn)
+                .unwrap()
+                .moves
+                .iter()
+                .map(|m| m.uci.clone())
+                .collect()
+        };
+        assert_eq!(uci("1. e2e4 e7e5 2. g1f3"), ["e2e4", "e7e5", "g1f3"]);
+        assert_eq!(
+            uci("1. e2-e4 e7-e5 2. Ng1-f3 Nb8-c6"),
+            ["e2e4", "e7e5", "g1f3", "b8c6"]
+        );
+        assert_eq!(uci("1. e4 d5 2. ed5"), ["e2e4", "d7d5", "e4d5"]);
+        assert_eq!(uci("1. e4 d5 2. e4xd5"), ["e2e4", "d7d5", "e4d5"]);
+        let g = parse("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. o-o").unwrap();
+        assert_eq!(g.moves[6].san, "O-O");
+        let g = parse("1. \u{2658}f3 \u{265e}f6 2. \u{2659}e4").unwrap();
+        assert_eq!(g.moves[0].san, "Nf3");
+        assert_eq!(g.moves[2].san, "e4");
+        let promo = "[FEN \"8/4P3/8/8/8/8/k7/4K3 w - - 0 1\"]\n\n";
+        assert_eq!(
+            parse(&format!("{promo}1. e8Q")).unwrap().moves[0].san,
+            "e8=Q"
+        );
+        assert_eq!(
+            parse(&format!("{promo}1. e7e8q")).unwrap().moves[0].san,
+            "e8=Q"
+        );
+        assert_eq!(
+            parse(&format!("{promo}1. e7-e8=N")).unwrap().moves[0].san,
+            "e8=N"
+        );
+        // Annotation symbols on their own or glued on are dropped.
+        let t = san_tokens("1. e4 \u{b1} e5 = 2. Nf3\u{221e} +- 2... Nc6 N \u{2a72}");
+        assert_eq!(t, vec!["e4", "e5", "Nf3", "Nc6"]);
+        // Still strict where it matters: an illegal move is an error.
+        assert!(parse("1. e2e5").is_err());
     }
 
     #[test]
