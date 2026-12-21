@@ -476,7 +476,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         </Show>
         <section class="review" class:hidden=move || retrying.get()>
             <div class="review-head">
-                <button class="btn ghost" on:click=move |_| go(back.clone())><Ico name="back"/>"Back"</button>
+                <button class="btn ghost" on:click=move |_| crate::app::back_to(back.clone())><Ico name="back"/>"Back"</button>
                 <div class="rh-title">
                     <h2>{title}<span class="result-tag">{result}</span></h2>
                     <div class="muted small">{subtitle}</div>

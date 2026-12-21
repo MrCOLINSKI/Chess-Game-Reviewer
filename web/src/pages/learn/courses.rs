@@ -185,7 +185,7 @@ pub fn CoursePage(index: usize) -> impl IntoView {
         .collect_view();
     view! {
         <section class="openings course-page">
-            <button class="btn ghost back" on:click=move |_| go(Route::Openings)><Ico name="back"/>"Openings"</button>
+            <button class="btn ghost back" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>"Openings"</button>
             <div class="crs-head">
                 <h1>{c.name.clone()}</h1>
                 <p class="op-desc">{c.blurb.clone()}</p>

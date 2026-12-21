@@ -18,7 +18,17 @@ pub fn Privacy() -> impl IntoView {
 
             <section>
                 <h2>"In your browser"</h2>
-                <p>"Your settings and progress are saved in your browser\u{2019}s local storage: theme, pieces, sound, puzzle rating, opening lines, mistakes saved from your reviewed games and the game you\u{2019}re playing. It stays on your device and is only used to make the site work. Clearing your browser\u{2019}s site data removes it."</p>
+                <p>"Your browser keeps these on your device, only to make the site work:"</p>
+                <ul class="pv-list">
+                    <li>"Your settings (theme, pieces, sound, engine depth)"</li>
+                    <li>"Your puzzle rating and the opening lines you\u{2019}ve learned"</li>
+                    <li>"Reviews you\u{2019}ve run and players you\u{2019}ve looked up"</li>
+                    <li>"Openings from your linked accounts\u{2019} games"</li>
+                    <li>"Mistakes saved from your reviewed games"</li>
+                    <li>"The game you\u{2019}re playing against Stockfish"</li>
+                    <li>"An offline copy of the app and its data, so it loads fast and works without a connection"</li>
+                </ul>
+                <p>"Clearing your browser\u{2019}s site data removes all of it."</p>
             </section>
 
             <section>
@@ -50,7 +60,7 @@ pub fn Privacy() -> impl IntoView {
                 <p>"We don\u{2019}t sell or share your data, and nothing is used for ads. Hindsight isn\u{2019}t affiliated with chess.com or Lichess. Under 13? Ask a parent before making a profile."</p>
             </section>
 
-            <p class="pv-updated">"Last updated 20 December 2026"</p>
+            <p class="pv-updated">"Last updated 21 December 2026"</p>
         </article>
     }
 }

@@ -313,6 +313,9 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .sample-moves .mv { cursor: default; }
 .sample-note { margin: 0; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .3s; }
 .sample-note.shown { opacity: 1; }
+.sample-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.sample-foot .sample-note { min-width: 0; }
+.sample-link { flex: none; font-size: 13px; font-weight: 600; }
 .sample-dots { display: flex; justify-content: center; gap: 2px; flex-wrap: wrap; }
 .dot-btn { width: 22px; height: 22px; border: none; background: none; padding: 0; cursor: pointer; display: grid; place-items: center; }
 .dot-btn::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--line); transition: background .2s, transform .2s; }
@@ -664,6 +667,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .op-related .op-moves { display: none; }
 .btn.icon:disabled { opacity: .35; }
 .op-section { margin: 14px 0 2px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+h2.op-section { font-family: inherit; }
 .op-feats { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
 .op-feat { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; font: inherit; color: var(--text); min-width: 0; }
 .op-feat:hover { border-color: var(--accent); }

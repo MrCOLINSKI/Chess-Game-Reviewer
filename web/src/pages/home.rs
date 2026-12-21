@@ -41,7 +41,7 @@ pub fn Home() -> impl IntoView {
         }
         let u = clean_username(&input);
         if !u.is_empty() {
-            remember_player(site.get_untracked(), &u);
+            remember_player(site.get_untracked(), &as_typed(&input, &u));
             go(Route::Games {
                 site: site.get_untracked(),
                 user: u,
@@ -53,6 +53,7 @@ pub fn Home() -> impl IntoView {
         let n = name.get();
         !clean_username(&n).is_empty() || review_core::lichess::game_id_in(&n).is_some()
     };
+    let show_hint = move || name.with(|n| !n.trim().is_empty()) && !valid();
 
     let review_pgn = move |_| {
         let text = pgn.get_untracked();
@@ -84,7 +85,7 @@ pub fn Home() -> impl IntoView {
                     let _ = i.unchecked_into::<web_sys::HtmlElement>().focus();
                 }
             }>
-                <span class="search-icon">"@"</span>
+                <span class="search-icon" aria-hidden="true">"@"</span>
                 <input
                     type="text"
                     placeholder=move || format!("{} username", site.get().name())
@@ -92,6 +93,7 @@ pub fn Home() -> impl IntoView {
                     autocapitalize="off"
                     spellcheck="false"
                     aria-label=move || format!("{} username", site.get().name())
+                    aria-describedby=move || show_hint().then_some("name-hint")
                     on:focus=move |_| {
                         // A review is likely next: start the engine and the opening book,
                         // and open the connection to the site's API.
@@ -104,7 +106,7 @@ pub fn Home() -> impl IntoView {
                 />
                 <button type="submit" class="btn primary">"Find games"</button>
             </form>
-            <p class="form-hint" class:show=move || { let n = name.get(); !n.trim().is_empty() && !valid() }>
+            <p class="form-hint" id="name-hint" class:show=show_hint>
                 "Usernames only contain letters, numbers, _ and -. You can also paste a profile link, or a Lichess game link."
             </p>
             {recent_players()}
@@ -125,7 +127,7 @@ pub fn Home() -> impl IntoView {
                         on:input=move |ev| { pgn.set(event_target_value(&ev)); pgn_err.set(None); }
                     ></textarea>
                     <div class="row">
-                        <span class="err">{move || pgn_err.get()}</span>
+                        <span class="err" role="alert">{move || pgn_err.get()}</span>
                         <button class="btn primary" on:click=review_pgn disabled=move || pgn.get().trim().is_empty()>"Review PGN"</button>
                     </div>
                 </div>
@@ -164,8 +166,22 @@ fn SampleReview() -> impl IntoView {
 
     let n = SAMPLES.len();
     let idx = RwSignal::new(0usize);
+    // Reduced motion: no rotation; each game shows its key move and changes only when asked.
+    let still = {
+        let w: wasm_bindgen::JsValue = util::window().into();
+        js_sys::Reflect::get(&w, &"matchMedia".into())
+            .ok()
+            .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+            .and_then(|f| f.call1(&w, &"(prefers-reduced-motion: reduce)".into()).ok())
+            .and_then(|m| js_sys::Reflect::get(&m, &"matches".into()).ok())
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    };
+    // Paused while the mouse is over the card or focus is inside it.
+    let hovered = RwSignal::new(false);
+    let focused = RwSignal::new(false);
     // Ply currently shown, counted back from the key move (0 = key move).
-    let back = RwSignal::new(LEAD_IN);
+    let back = RwSignal::new(if still { 0 } else { LEAD_IN });
     let held = RwSignal::new(0u32);
     // Direction of the last switch, so the next game slides in from that side.
     let dir = RwSignal::new(1i8);
@@ -192,6 +208,9 @@ fn SampleReview() -> impl IntoView {
 
     if let Ok(h) = set_interval_with_handle(
         move || {
+            if still || hovered.get_untracked() || focused.get_untracked() {
+                return;
+            }
             if back.get_untracked() > 0 {
                 back.update(|b| *b -= 1);
             } else if held.get_untracked() < HOLD {
@@ -254,7 +273,7 @@ fn SampleReview() -> impl IntoView {
     };
 
     let card = move || {
-        let s = &SAMPLES[idx.get()];
+        let s: &'static crate::pages::samples::Sample = &SAMPLES[idx.get()];
         let Ok(g) = review_core::pgn::parse(s.moves) else {
             return ().into_any();
         };
@@ -328,18 +347,29 @@ fn SampleReview() -> impl IntoView {
                 <div class="board" inner_html=board></div>
                 <div class="sample-player"><span class=format!("sq {bottom_sq}")></span>{bottom}</div>
                 <div class="sample-moves">{row}</div>
-                <p class="sample-note" class:shown=move || back.get() == 0>{s.note}</p>
+                <div class="sample-foot">
+                    <p class="sample-note" class:shown=move || back.get() == 0>{s.note}</p>
+                    // The same path as a pasted PGN: the game up to its key move.
+                    <a class="sample-link" href=Route::Pgn.to_hash() on:click=move |_| {
+                        let pgn = format!("[Event \"{}\"]\n[White \"{}\"]\n[Black \"{}\"]\n\n{}", s.place, s.white, s.black, s.moves);
+                        util::session_set("pgn", &pgn);
+                    }>"See the review"</a>
+                </div>
             </div>
         }
         .into_any()
     };
 
     view! {
-        <aside class="sample" class:instant=move || instant.get() aria-label="Famous moves" on:wheel=on_wheel on:touchstart=on_touch_start on:touchend=on_touch_end>
+        <aside class="sample" class:instant=move || instant.get() aria-label="Famous games" on:wheel=on_wheel on:touchstart=on_touch_start on:touchend=on_touch_end
+            on:pointerenter=move |ev: leptos::ev::PointerEvent| if ev.pointer_type() == "mouse" { hovered.set(true) }
+            on:pointerleave=move |_| hovered.set(false)
+            on:focusin=move |_| focused.set(true)
+            on:focusout=move |_| focused.set(false)>
             {card}
-            <div class="sample-dots" role="tablist">
+            <div class="sample-dots" role="group" aria-label="Famous moves">
                 {(0..n).map(|i| view! {
-                    <button class="dot-btn" class:active=move || idx.get() == i role="tab"
+                    <button class="dot-btn" class:active=move || idx.get() == i aria-pressed=move || (idx.get() == i).to_string()
                         aria-label=format!("{} vs {}", SAMPLES[i].white, SAMPLES[i].black)
                         on:click=move |_| show(i, true)></button>
                 }).collect_view()}
@@ -379,6 +409,17 @@ fn remember_player(site: Site, user: &str) {
     util::store_set(RECENT, &text.join(","));
 }
 
+/// The username as it was typed ("MagnusCarlsen"), found in the input (a name or a
+/// profile link); `clean` is its lower-case form.
+fn as_typed(input: &str, clean: &str) -> String {
+    input
+        .split(['/', '?', '#', '@', ' '])
+        .map(str::trim)
+        .find(|p| p.eq_ignore_ascii_case(clean))
+        .unwrap_or(clean)
+        .to_string()
+}
+
 /// One-tap links back to players searched before.
 fn recent_players() -> impl IntoView {
     let list = recent();
@@ -387,7 +428,7 @@ fn recent_players() -> impl IntoView {
             <div class="recent-players">
                 <span class="muted small">"Recent"</span>
                 {list.into_iter().map(|(site, user)| {
-                    let href = Route::Games { site, user: user.clone(), month: None }.to_hash();
+                    let href = Route::Games { site, user: user.to_ascii_lowercase(), month: None }.to_hash();
                     let tag = if site == Site::Lichess { "Lichess" } else { "chess.com" };
                     let title = format!("{user} on {tag}");
                     view! { <a class="rp" href=href title=title>{user}<span class="rp-site">{tag}</span></a> }
@@ -407,15 +448,15 @@ fn KeepGoing() -> impl IntoView {
 
     let (daily_title, daily_sub) = match crate::pages::puzzles::daily_done() {
         Some(true) => (
-            "Today\u{2019}s puzzle",
+            "Daily puzzle",
             "Solved first try. A new one tomorrow.".to_string(),
         ),
         Some(false) => (
-            "Today\u{2019}s puzzle",
+            "Daily puzzle",
             "Solved with help. A new one tomorrow.".to_string(),
         ),
         None => (
-            "Today\u{2019}s puzzle",
+            "Daily puzzle",
             "The same position for everyone today. Can you find it?".to_string(),
         ),
     };
@@ -493,7 +534,29 @@ fn KeepGoing() -> impl IntoView {
             )
         })
     };
+    // The review opened last (stored by the review page), to pick up where it was left.
+    let last_review = util::store_get("last_review").and_then(|h| match Route::parse(&h) {
+        Route::Review { user, .. } => Some((
+            piece("wq").to_string(),
+            "Continue your last review".to_string(),
+            if user.is_empty() {
+                "The game you were looking at, where you left it.".to_string()
+            } else {
+                format!("{user}\u{2019}s game, where you left it.")
+            },
+            h,
+        )),
+        // A pasted game lives in this tab only.
+        Route::Pgn if util::session_get("pgn").is_some_and(|p| !p.trim().is_empty()) => Some((
+            piece("wq").to_string(),
+            "Continue your last review".to_string(),
+            "The game you pasted, where you left it.".to_string(),
+            h,
+        )),
+        _ => None,
+    });
     let rows = [
+        last_review,
         Some((
             piece("wn"),
             daily_title.to_string(),

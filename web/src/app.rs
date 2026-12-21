@@ -252,6 +252,44 @@ pub fn go(r: Route) {
     util::set_hash(&r.to_hash());
 }
 
+/// The page the current history entry was opened from, if it was opened inside the app.
+pub fn came_from() -> Option<Route> {
+    util::history_get("from")
+        .filter(|h| !h.is_empty())
+        .map(|h| Route::parse(&h))
+}
+
+/// Whether two routes show the same page (a player's games in any month, a line watched
+/// or practised).
+fn same_page(a: &Route, b: &Route) -> bool {
+    match (a, b) {
+        (
+            Route::Games {
+                site: s1, user: u1, ..
+            },
+            Route::Games {
+                site: s2, user: u2, ..
+            },
+        ) => s1 == s2 && u1.eq_ignore_ascii_case(u2),
+        (Route::Opening(i, _), Route::Opening(j, _)) => i == j,
+        _ => a == b,
+    }
+}
+
+/// An in-app Back button: steps back through history when that is where the page was
+/// opened from (so the list keeps its filters and scroll, and history doesn't grow),
+/// otherwise opens `r`.
+pub fn back_to(r: Route) {
+    if came_from().is_some_and(|f| same_page(&f, &r)) {
+        if let Ok(h) = util::window().history() {
+            if h.back().is_ok() {
+                return;
+            }
+        }
+    }
+    go(r);
+}
+
 /// The tab title for a page: what it is first, so tabs and the Back menu tell pages apart.
 fn page_title(r: &Route) -> String {
     let course = |c: usize| {
@@ -269,13 +307,23 @@ fn page_title(r: &Route) -> String {
         Route::DailyPuzzle => "Daily puzzle".into(),
         Route::Mistakes => "Your mistakes".into(),
         Route::OpeningFamily(f) => f.clone(),
-        Route::Openings | Route::Opening(..) | Route::BookLesson(..) => "Openings".into(),
+        Route::Opening(i, _) | Route::BookLesson(i, _) => review_core::book::lines()
+            .get(*i)
+            .map(|l| l.name.to_string())
+            .unwrap_or_else(|| "Openings".into()),
+        Route::Openings => "Openings".into(),
         Route::Course(c) | Route::Lesson(c, ..) => course(*c),
         Route::ReviewDue | Route::ReviewNext => "Your lines".into(),
         Route::Account => "Profile".into(),
         Route::Privacy => "Privacy".into(),
     };
     format!("{what} \u{b7} Hindsight")
+}
+
+fn set_title(r: &Route) {
+    if let Some(d) = util::window().document() {
+        d.set_title(&page_title(r));
+    }
 }
 
 /// A hash that fell back to Home or Openings (unknown page, bad course or index) is
@@ -326,10 +374,30 @@ pub fn ctx() -> Ctx {
 #[component]
 pub fn App() -> impl IntoView {
     let route = RwSignal::new(Route::parse(&util::current_hash()));
+    // Opened from outside the app (or reloaded, which keeps the entry's own "from").
+    if util::history_get("from").is_none() {
+        util::history_set("from", "");
+    }
     fix_fallback_hash(&route.get_untracked());
+    // The hash of the page shown, recorded as "from" on the next new history entry.
+    let shown = StoredValue::new(util::current_hash());
     Effect::new(move |_| {
-        if let Some(d) = util::window().document() {
-            d.set_title(&page_title(&route.get()));
+        let r = route.get();
+        set_title(&r);
+        // A line's page is named after the line once the opening book is in; an index
+        // the book doesn't have goes to the Openings page.
+        if let Route::Opening(i, _) | Route::BookLesson(i, _) = r {
+            leptos::task::spawn_local(async move {
+                if crate::services::assets::opening_book().await.is_ok()
+                    && route.get_untracked() == r
+                {
+                    if i >= review_core::book::lines().len() {
+                        util::replace_hash(&Route::Openings.to_hash());
+                    } else {
+                        set_title(&r);
+                    }
+                }
+            });
         }
     });
     let depth = util::store_get("depth")
@@ -369,7 +437,16 @@ pub fn App() -> impl IntoView {
     );
     click.forget();
     let handle = window_event_listener(leptos::ev::hashchange, move |_| {
-        let r = Route::parse(&util::current_hash());
+        let hash = util::current_hash();
+        // A new entry remembers the page it was opened from (a replaced one keeps the
+        // replaced entry's); entries met again through Back or Forward already know.
+        let carried = util::take_carried_from();
+        if util::history_get("from").is_none() {
+            let from = carried.unwrap_or_else(|| shown.get_value());
+            util::history_set("from", &from);
+        }
+        shown.set_value(hash.clone());
+        let r = Route::parse(&hash);
         fix_fallback_hash(&r);
         if route.get_untracked() != r {
             if let Some(t) = save_timer.get_value() {
@@ -495,7 +572,7 @@ pub fn App() -> impl IntoView {
         </header>
         {old_address().then(|| view! {
             <div class="moved" role="status">
-                "Hindsight has moved to "<a href="https://hindsight-chess.pages.dev">"hindsight-chess.pages.dev"</a>". "
+                "Hindsight has moved to "<a href=move || { route.track(); format!("https://hindsight-chess.pages.dev/{}", util::current_hash()) }>"hindsight-chess.pages.dev"</a>". "
                 "Progress saved here stays here: "<a href="#/account">"sign in"</a>" first to take it with you."
             </div>
         })}
@@ -505,7 +582,7 @@ pub fn App() -> impl IntoView {
             <a class="footer-link" href="#/privacy">"Privacy"</a>
             <details>
                 <summary>"Credits"</summary>
-                <p>"Engine: "<a href="https://stockfishchess.org" target="_blank" rel="noopener">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com and Lichess public APIs. Puzzles and openings from Lichess open data (CC0). Pieces: Merida (Armando Hernandez Marroquin, GPLv2+), Celtic (Maurizio Monge, MIT), Kosal (Kosal Sen, CC BY 4.0), Classic (Cburnett, CC BY-SA 3.0)."</p>
+                <p>"Engine: "<a href="https://stockfishchess.org">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com and Lichess public APIs. Puzzles and openings from Lichess open data (CC0). Pieces: Merida (Armando Hernandez Marroquin, GPLv2+), Celtic (Maurizio Monge, MIT), Kosal (Kosal Sen, CC BY 4.0), Classic (Cburnett, CC BY-SA 3.0)."</p>
             </details>
         </footer>
     }
@@ -532,7 +609,7 @@ pub fn ErrorBox(
             <p>{err.msg}</p>
             <div class="row center">
                 {err.retry.then(|| view! { <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button> })}
-                {back.map(|(label, r)| view! { <button class="btn primary" on:click=move |_| go(r.clone())>{label}</button> })}
+                {back.map(|(label, r)| view! { <button class="btn primary" on:click=move |_| back_to(r.clone())>{label}</button> })}
             </div>
         </div>
     }

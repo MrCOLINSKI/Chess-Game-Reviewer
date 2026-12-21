@@ -154,7 +154,7 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
     view! {
         <section class="games-page">
             <div class="profile-row">
-                <button class="btn ghost" on:click=move |_| go(Route::Home)><Ico name="back"/>"Back"</button>
+                <button class="btn ghost" on:click=move |_| crate::app::back_to(Route::Home)><Ico name="back"/>"Back"</button>
                 <div class="profile">
                     {move || match profile.get().and_then(|p| p.avatar) {
                         Some(src) => view! { <img class="avatar" src=src alt="" referrerpolicy="no-referrer"/> }.into_any(),

@@ -126,13 +126,13 @@ pub fn Account() -> impl IntoView {
                     })}
                 </div>
             </div>
-            <p class="err">{move || err.get()}</p>
+            <p class="err" role="alert">{move || err.get()}</p>
             {tiles(&st)}
-            <h3 class="op-section">"Your openings"</h3>
+            <h2 class="op-section">"Your openings"</h2>
             {favourites()}
-            <h3 class="op-section">"Linked accounts"</h3>
+            <h2 class="op-section">"Linked accounts"</h2>
             {linked_accounts()}
-            <h3 class="op-section">"Courses"</h3>
+            <h2 class="op-section">"Courses"</h2>
             <div class="acct-courses">{course_rows()}</div>
             {appearance()}
             <div class="acct-foot">
@@ -168,17 +168,17 @@ pub fn Account() -> impl IntoView {
                             (false, false) => "Sign in",
                         }}
                     </button>
-                    <p class="err">{move || err.get()}</p>
+                    <p class="err" role="alert">{move || err.get()}</p>
                     <button type="button" class="link-btn" on:click=move |_| { create.update(|c| *c = !*c); err.set(None); }>
                         {move || if create.get() { "I already have a profile" } else { "New here? Create a profile" }}
                     </button>
                 </form>
                 <div class="acct-preview">
-                    <h3 class="op-section">"On this device"</h3>
+                    <h2 class="op-section">"On this device"</h2>
                     <p class="muted small">"Signing in keeps all of this and adds it to your profile."</p>
                     {tiles(&st)}
                     {favourites()}
-                    <h3 class="op-section">"Linked accounts"</h3>
+                    <h2 class="op-section">"Linked accounts"</h2>
                     {linked_accounts()}
                     {appearance()}
                 </div>

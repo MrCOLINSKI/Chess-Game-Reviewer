@@ -1,7 +1,7 @@
 //! "Your mistakes": positions from the player's own reviewed games where a move went wrong,
 //! practised as puzzles and brought back on a widening schedule (see
 //! `review_core::mistakes`).
-use crate::app::{go, Route};
+use crate::app::Route;
 use crate::pages::learn::today;
 use crate::pages::review::retry::{RetryMistakes, Spot};
 use crate::ui::board::{board_svg, BoardState};
@@ -179,7 +179,7 @@ pub fn MyMistakes() -> impl IntoView {
         }
 
         let back = view! {
-            <button class="btn ghost back" on:click=move |_| go(Route::Puzzles)><Ico name="back"/>"Puzzles"</button>
+            <button class="btn ghost back" on:click=move |_| crate::app::back_to(Route::Puzzles)><Ico name="back"/>"Puzzles"</button>
         };
         if all.is_empty() {
             return view! {

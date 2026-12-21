@@ -411,7 +411,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
     view! {
         <section class="lesson">
             <div class="crs-lesson-head">
-                <button class="crs-back" aria-label="Back" title=src.label() on:click=move |_| go(src.back())><Ico name="back"/></button>
+                <button class="crs-back" aria-label="Back" title=src.label() on:click=move |_| crate::app::back_to(src.back())><Ico name="back"/></button>
                 <div class="crs-lesson-title">
                     <h2>{ch.name.clone()}</h2>
                     <div class="muted small">{move || match phase.get() {
