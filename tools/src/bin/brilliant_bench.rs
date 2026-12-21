@@ -13,6 +13,7 @@
 //!   classes  moves.csv cache/ out.csv [test-ids.csv]   every move's inputs, for all classes
 //!   book     moves.csv counts.tsv [test-ids.csv]       Book labels against `book_stats` counts
 //!   convert  games.json moves.csv                      labelled games to the moves CSV
+//!   time     moves.csv cache/                          how long review() takes on them
 use review_core::brilliant as br;
 use review_core::pgn::{parse, Game};
 use review_core::review::{review, terminal_eval, Class, PosEval};
@@ -930,6 +931,36 @@ fn book_cmd(csv_path: &str, counts: &str, test_ids: Option<&str>) {
     }
 }
 
+/// Time `review()` over every cached game (the work the review page redoes as evals arrive).
+fn time_cmd(csv_path: &str, cache: &str) {
+    let games = read_games(csv_path);
+    let mut set = Vec::new();
+    for (id, rows) in &games {
+        let Some(game) = build(id, rows) else {
+            continue;
+        };
+        let Some(lines) = load_all(cache, id, &game) else {
+            continue;
+        };
+        let evals = to_evals(&game, &lines);
+        set.push((game, evals));
+    }
+    let plies: usize = set.iter().map(|(g, _)| g.moves.len()).sum();
+    let reps = 5;
+    let start = std::time::Instant::now();
+    for _ in 0..reps {
+        for (g, e) in &set {
+            std::hint::black_box(review(g, e));
+        }
+    }
+    let per = start.elapsed() / reps;
+    eprintln!(
+        "review(): {} games, {plies} plies, {per:?} per pass, {:.1} µs per ply",
+        set.len(),
+        per.as_secs_f64() * 1e6 / plies as f64
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -961,6 +992,7 @@ fn main() {
         ),
         Some("book") => book_cmd(&args[1], &args[2], args.get(3).map(String::as_str)),
         Some("score") => score_cmd(&args[1], &args[2], args.get(3).map(String::as_str)),
+        Some("time") => time_cmd(&args[1], &args[2]),
         _ => eprintln!(
             "usage: brilliant_bench <mode> ...\n\
              \x20 analyze  moves.csv cache/ [depth] [threads]\n\
@@ -969,7 +1001,8 @@ fn main() {
              \x20 features moves.csv cache/ out.csv [test-ids.csv]\n\
              \x20 classes  moves.csv cache/ out.csv [test-ids.csv]\n\
              \x20 book     moves.csv counts.tsv [test-ids.csv]\n\
-             \x20 convert  games.json moves.csv"
+             \x20 convert  games.json moves.csv\n\
+             \x20 time     moves.csv cache/"
         ),
     }
 }
