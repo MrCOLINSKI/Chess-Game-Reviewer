@@ -146,7 +146,10 @@ pub fn practised_count() -> Option<usize> {
 }
 
 pub fn mark_learned(i: usize) {
-    let mut all: Vec<usize> = learned().into_iter().collect();
+    // The stored set only: other move orders count through `learned()`, not by being saved.
+    let mut all: Vec<usize> = crate::util::store_get("op_learned")
+        .map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect())
+        .unwrap_or_default();
     if !all.contains(&i) {
         all.push(i);
         all.sort_unstable();

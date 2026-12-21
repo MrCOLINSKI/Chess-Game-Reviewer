@@ -21,10 +21,21 @@ pub(super) struct Session {
     token: String,
 }
 
-/// The profile signed in on this device.
+/// The profile signed in on this device. A damaged stored value is dropped, so the page
+/// shows "signed out" instead of failing every sync.
 pub(super) fn session() -> Option<Session> {
     let s = util::store_get(STORE)?;
-    let (name, token) = s.split_once('\t')?;
+    let ok = s.split_once('\t').filter(|(name, token)| {
+        valid_name(name)
+            && token.len() == 64
+            && token
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    });
+    let Some((name, token)) = ok else {
+        util::store_remove(STORE);
+        return None;
+    };
     Some(Session {
         name: name.into(),
         token: token.into(),
@@ -169,24 +180,40 @@ impl std::fmt::Display for Error {
 
 pub(super) fn status_error(code: u16) -> Error {
     match code {
-        503 => Error::Off,
+        // No profile server behind this address.
+        503 | 404 | 405 => Error::Off,
         401 => Error::SignedOut,
         413 => Error::TooBig,
         _ => Error::Server,
     }
 }
 
+/// Give up on a request after this long, so "Syncing…" doesn't hang on a stalled network.
+const TIMEOUT_MS: i32 = 20_000;
+
 pub(super) async fn send(
     req: Result<Request, gloo_net::Error>,
 ) -> Result<(u16, serde_json::Value), Error> {
-    let res = req
-        .map_err(|_| Error::Offline)?
-        .send()
-        .await
-        .map_err(|_| Error::Offline)?;
-    let code = res.status();
-    let body = res.text().await.unwrap_or_default();
-    Ok((code, serde_json::from_str(&body).unwrap_or_default()))
+    let req = req.map_err(|_| Error::Offline)?;
+    let call = async move {
+        let res = req.send().await.map_err(|_| Error::Offline)?;
+        let code = res.status();
+        let body = res.text().await.unwrap_or_default();
+        match serde_json::from_str(&body) {
+            Ok(v) => Ok((code, v)),
+            // The server always answers in JSON: a page instead means no profile server.
+            Err(_) if code == 200 => Err(Error::Off),
+            Err(_) => Ok((code, serde_json::Value::Null)),
+        }
+    };
+    let timeout = JsFuture::from(js_sys::Promise::new(&mut |resolve, _| {
+        let _ = util::window()
+            .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, TIMEOUT_MS);
+    }));
+    match futures::future::select(Box::pin(call), timeout).await {
+        futures::future::Either::Left((r, _)) => r,
+        futures::future::Either::Right(_) => Err(Error::Offline),
+    }
 }
 
 pub(super) fn with_json(

@@ -282,8 +282,18 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                 .map(|r| {
                     let cell = |i: usize| {
                         sans.get(i).cloned().map(|s| {
+                            // Colour alone marks where a move comes from: say it too.
+                            let aria = if i >= named && i < from_engine {
+                                Some(format!("{s}, master games"))
+                            } else if i >= from_engine && i < n {
+                                Some(format!("{s}, Stockfish"))
+                            } else {
+                                None
+                            };
                             view! {
                                 <button class="mv" class:current=move || ply.get() == i + 1 class:offbook={i >= n} class:cont={i >= named && i < from_engine} class:enginemv={i >= from_engine && i < n}
+                                    aria-current=move || (ply.get() == i + 1).then_some("step")
+                                    aria-label=aria
                                     disabled=locked
                                     on:click=move |_| goto(i + 1)><span class="san">{s}</span></button>
                             }
@@ -333,13 +343,23 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let (eco, name) = (line.eco, line.name);
     let desc = blurb(name);
     let elo_picker = move || elo_picker(elo);
+    // Back to the search results when that is where the line was opened from, otherwise
+    // to the line's family.
+    let (back, back_label) = if crate::app::came_from() == Some(Route::Openings) {
+        (Route::Openings, "Openings")
+    } else {
+        (
+            Route::OpeningFamily(line.family().to_string()),
+            line.family(),
+        )
+    };
 
     view! {
         <section class="opening-page">
             <div class="review-head">
-                <button class="btn ghost" on:click=move |_| go(Route::Openings)><Ico name="back"/>"Openings"</button>
+                <button class="btn ghost" on:click=move |_| crate::app::back_to(back.clone())><Ico name="back"/>{back_label}</button>
                 <div class="review-title">
-                    <h2>{move || is_learned.get().then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}{title}</h2>
+                    <h2>{move || is_learned.get().then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/><span class="visually-hidden">"Learned: "</span></span> })}{title}</h2>
                     <div class="muted small">{format!("{eco} · {} · {}", numbered(&line.moves), depth_label(named, n - named))}</div>
                     {desc.map(|b| view! { <p class="op-desc">{b}</p> })}
                 </div>
@@ -357,7 +377,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                 </div>
                 <div class="panel pz-panel">
                     {move || (mode.get() != Mode::Play).then(|| so_far().map(|n| view! { <div class="op-now"><span class="muted">"You’re in "</span><b>{n}</b></div> })).flatten()}
-                    <div class="comment pz-msg"
+                    <div class="comment pz-msg" aria-live="polite"
                         class:wrong=move || note.with(|m| m.as_deref().is_some_and(|m| m.starts_with("Not") || m.contains("Stockfish wins")))
                         class:ok=move || note.with(|m| m.as_deref().is_some_and(|m| m.starts_with("You know") || m.ends_with("win!")))>
                         <span class="c-text">{move || match (mode.get(), note.get()) {
@@ -414,7 +434,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                     <div class="row pz-actions op-play">
                         {elo_picker}
                         <button class="btn" class:primary=move || { mode.get() == Mode::Practice && ply.get() >= n }
-                            on:click=move |_| start_play()>{move || if mode.get() == Mode::Play { "New game".to_string() } else { format!("Play on vs Stockfish as {}", side_label()) }}</button>
+                            on:click=move |_| start_play()>{move || if mode.get() == Mode::Play { "New game".to_string() } else { format!("Play it out as {}", side_label()) }}</button>
                     </div>
                     <div class="card movelist">{move_list}</div>
                     {(n > named).then(|| view! {

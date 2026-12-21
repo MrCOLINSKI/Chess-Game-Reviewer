@@ -140,7 +140,7 @@ pub fn ReviewList() -> impl IntoView {
     if all.is_empty() {
         return view! {
             <section class="openings review-list">
-                <button class="btn ghost back" on:click=move |_| go(Route::Openings)><Ico name="back"/>"Openings"</button>
+                <button class="btn ghost back" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>"Openings"</button>
                 <h1>"Your lines"</h1>
                 <div class="empty">
                     <p>"No lines yet. Open a course, learn a line and play it from memory: it shows up here with its next review."</p>
@@ -244,7 +244,7 @@ pub fn ReviewList() -> impl IntoView {
 
     view! {
         <section class="openings review-list">
-            <button class="btn ghost back" on:click=move |_| go(Route::Openings)><Ico name="back"/>"Openings"</button>
+            <button class="btn ghost back" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>"Openings"</button>
             <h1>"Your lines"</h1>
             {top}
             <div class="rv-groups">{groups_view}</div>

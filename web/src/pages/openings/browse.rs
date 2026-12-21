@@ -91,9 +91,9 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
         let g = gambits.get();
         if q.is_empty() && !g && family.is_none() {
             return done.with_value(|d| view! {
-                <h3 class="op-section">"Famous gambits"</h3>
+                <h2 class="op-section">"Famous gambits"</h2>
                 <div class="op-feats">{featured(&GAMBITS, d)}</div>
-                <h3 class="op-section">"Every family"</h3>
+                <h2 class="op-section">"Every family"</h2>
                 <div class="op-grid">
                     {fams.iter().take(if all_fams.get() { usize::MAX } else { FAMS_SHOWN }).map(|(f, idx)| {
                         let f = *f;
@@ -176,12 +176,12 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
             </div>
             <div class="toolbar">
                 <div class="chips">
-                    <button class="chip" class:active=move || !gambits.get() on:click=move |_| gambits.set(false)>"All openings"</button>
-                    <button class="chip" class:active=move || gambits.get() on:click=move |_| gambits.set(true)>"Gambits"</button>
+                    <button class="chip" class:active=move || !gambits.get() aria-pressed=move || (!gambits.get()).to_string() on:click=move |_| gambits.set(false)>"All openings"</button>
+                    <button class="chip" class:active=move || gambits.get() aria-pressed=move || gambits.get().to_string() on:click=move |_| gambits.set(true)>"Gambits"</button>
                 </div>
                 <div class="row">
                     {family.map(|f| view! {
-                        <button class="btn ghost" on:click=move |_| go(Route::Openings)><Ico name="back"/>{f}</button>
+                        <button class="btn ghost" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>{f}</button>
                     })}
                     <button class="btn primary" on:click=move |_| drill()>"Practise a random line"</button>
                 </div>

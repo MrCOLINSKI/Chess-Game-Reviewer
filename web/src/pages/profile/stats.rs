@@ -191,7 +191,7 @@ pub(super) fn favourites() -> impl IntoView {
             let linked = !sc.linked.get().accounts().is_empty();
             return view! {
                 <div class="acct-fav empty-fav">
-                    <p class="acct-fav-label">"Favorite openings"</p>
+                    <p class="acct-fav-label">"Favourite openings"</p>
                     <p class="muted">{if linked {
                         "Your games show up here as soon as the scan of your linked account finds them."
                     } else {

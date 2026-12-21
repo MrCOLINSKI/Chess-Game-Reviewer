@@ -27,7 +27,7 @@ pub const SAMPLES: &[Sample] = &[
         black: "Lionel Kieseritzky",
         place: "The Immortal Game · London, 1851",
         class: Class::Brilliant,
-        note: "Both rooks gone, now the queen · mate next",
+        note: "Both rooks gone, now the queen · mate in 2",
     },
     Sample {
         moves: "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. b4 Bxb4 5. c3 Ba5 6. d4 exd4 7. O-O d3 8. Qb3 Qf6 9. e5 Qg6 10. Re1 Nge7 11. Ba3 b5 12. Qxb5 Rb8 13. Qa4 Bb6 14. Nbd2 Bb7 15. Ne4 Qf5 16. Bxd3 Qh5 17. Nf6+ gxf6 18. exf6 Rg8 19. Rad1 Qxf3 20. Rxe7+ Nxe7 21. Qxd7+",
@@ -35,7 +35,7 @@ pub const SAMPLES: &[Sample] = &[
         black: "Jean Dufresne",
         place: "The Evergreen Game · Berlin, 1852",
         class: Class::Brilliant,
-        note: "Queen sacrifice · mate in 3",
+        note: "Queen sacrifice · mate in 4",
     },
     Sample {
         moves: "1. Nf3 Nf6 2. c4 g6 3. Nc3 Bg7 4. d4 O-O 5. Bf4 d5 6. Qb3 dxc4 7. Qxc4 c6 8. e4 Nbd7 9. Rd1 Nb6 10. Qc5 Bg4 11. Bg5 Na4 12. Qa3 Nxc3 13. bxc3 Nxe4 14. Bxe7 Qb6 15. Bc4 Nxc3 16. Bc5 Rfe8+ 17. Kf1 Be6",
@@ -59,7 +59,7 @@ pub const SAMPLES: &[Sample] = &[
         black: "Savielly Tartakower",
         place: "Vienna, 1910",
         class: Class::Brilliant,
-        note: "Queen sacrifice · mate in 2",
+        note: "Queen sacrifice · mate in 3",
     },
     Sample {
         moves: "1. d4 e6 2. Nf3 f5 3. Nc3 Nf6 4. Bg5 Be7 5. Bxf6 Bxf6 6. e4 fxe4 7. Nxe4 b6 8. Ne5 O-O 9. Bd3 Bb7 10. Qh5 Qe7 11. Qxh7+",
@@ -71,7 +71,7 @@ pub const SAMPLES: &[Sample] = &[
     },
     Sample {
         moves: "1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5",
-        white: "Kermur de Legal",
+        white: "Kermur de L\u{e9}gal",
         black: "Saint Brie",
         place: "L\u{e9}gal\u{2019}s Mate · Paris, 1750",
         class: Class::Brilliant,

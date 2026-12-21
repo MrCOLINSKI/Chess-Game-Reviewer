@@ -117,9 +117,24 @@ pub fn restore_scroll(y: f64) {
     leptos::prelude::request_animation_frame(move || attempt(y, 0.0, 40));
 }
 
-/// Change the hash without adding a history entry (for correcting the URL).
+thread_local! {
+    /// Where the entry being replaced came from, handed to the entry that replaces it.
+    static CARRIED_FROM: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Change the hash without adding a history entry (for correcting the URL). The new
+/// entry keeps the old one's "from", so Back still knows where the page was opened from.
 pub fn replace_hash(h: &str) {
+    if current_hash() != h {
+        let from = history_get("from").unwrap_or_default();
+        CARRIED_FROM.with(|c| *c.borrow_mut() = Some(from));
+    }
     let _ = window().location().replace(h);
+}
+
+/// The "from" handed over by the last `replace_hash`, once.
+pub fn take_carried_from() -> Option<String> {
+    CARRIED_FROM.with(|c| c.borrow_mut().take())
 }
 
 pub fn set_hash(h: &str) {
