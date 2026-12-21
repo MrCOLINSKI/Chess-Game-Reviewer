@@ -42,7 +42,7 @@ pub fn Privacy() -> impl IntoView {
                 <ul class="pv-list">
                     <li><b>"Your username"</b>" and when you made the profile."</li>
                     <li><b>"A check for your password, not the password."</b>" Your browser scrambles the password before sending it, and the server scrambles it again, so nobody can read it back, us included."</li>
-                    <li><b>"Your progress"</b>": puzzle rating, opening lines, streaks and settings, any chess.com or Lichess names you link, and the openings and mistakes saved from games you reviewed (the position, the move and your opponent\u{2019}s username)."</li>
+                    <li><b>"Your progress"</b>": puzzle rating, course and opening lines, streaks, any chess.com or Lichess names you link, and the openings and mistakes saved from games you reviewed (the position, the move and your opponent\u{2019}s username)."</li>
                     <li><b>"Your picture"</b>", if you add one."</li>
                     <li><b>"Sign-in sessions"</b>", which expire after about six months without use."</li>
                 </ul>
