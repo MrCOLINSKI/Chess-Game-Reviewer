@@ -130,7 +130,20 @@ async fn main() -> anyhow::Result<()> {
             shown && n == 0,
             format!("{route}: no links open a new tab ({n})"),
         );
+        // Each page names itself first in the tab title (Home is the site's own name).
+        let title = p.eval("document.title").await?;
+        let title = title.as_str().unwrap_or_default();
+        let named = if *route == "#/" {
+            title.starts_with("Hindsight")
+        } else {
+            title.ends_with(" \u{b7} Hindsight") && title.len() > " \u{b7} Hindsight".len()
+        };
+        run.check(named, format!("{route}: page title ({title})"));
     }
+    // An unknown address shows Home, and the address bar says so.
+    p.hash("#/no/such/page").await?;
+    let fixed = p.until_js(5, "location.hash === '#/'").await;
+    run.check(fixed, "an unknown page falls back to Home's address");
     p.hash("#/").await?;
     p.wait(".hero h1").await?;
     for (text, hash) in [

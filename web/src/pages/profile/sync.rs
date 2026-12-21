@@ -159,6 +159,8 @@ pub(super) enum Error {
     TooMany,
     Locked,
     TooBig,
+    /// The server's daily limit on saves for one profile.
+    Busy,
     Server,
 }
 
@@ -173,6 +175,9 @@ impl std::fmt::Display for Error {
             Error::TooMany => "Too many new profiles from this network. Try again in an hour.",
             Error::Locked => "Too many wrong passwords. Try again in 15 minutes.",
             Error::TooBig => "Your progress is too large to sync.",
+            Error::Busy => {
+                "Saved on this device. Syncing has paused for today: try again tomorrow."
+            }
             Error::Server => "Something went wrong on the server. Try again.",
         })
     }
@@ -184,6 +189,7 @@ pub(super) fn status_error(code: u16) -> Error {
         503 | 404 | 405 => Error::Off,
         401 => Error::SignedOut,
         413 => Error::TooBig,
+        429 => Error::Busy,
         _ => Error::Server,
     }
 }
@@ -385,9 +391,14 @@ pub(super) async fn leave(s: Sync, delete: bool) -> Result<(), Error> {
     } else {
         authed(Request::post("/api/account/logout"), &sess)
     };
-    let (code, _) = send(req.build()).await?;
-    if delete && code != 200 && code != 401 {
-        return Err(status_error(code));
+    let sent = send(req.build()).await;
+    // Deleting must reach the server. Signing out works offline too: the token is dropped
+    // from this device, so nobody here can use it again.
+    if delete {
+        let (code, _) = sent?;
+        if code != 200 && code != 401 {
+            return Err(status_error(code));
+        }
     }
     forget(s);
     s.status.set(Status::Idle);
