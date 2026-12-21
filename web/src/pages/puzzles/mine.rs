@@ -131,7 +131,13 @@ fn title(c: &Card) -> String {
             Some(shakmaty::san::San::from_move(&p, m).to_string())
         })
         .unwrap_or_default();
-    format!("{} {san}, a {}", c.move_no(), c.class.name().to_lowercase())
+    let grade = c.class.name().to_lowercase();
+    let a = if grade.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    };
+    format!("{} {san}, {a} {grade}", c.move_no())
 }
 
 #[component]
@@ -223,7 +229,7 @@ pub fn MyMistakes() -> impl IntoView {
                 let ids: Vec<String> = due.iter().take(size).map(|&i| all[i].id.clone()).collect();
                 view! {
                     <div class="rv-session">
-                        <div class="op-thumb rv-next-board" inner_html=thumb(&c)></div>
+                        <div class="op-thumb rv-next-board" aria-hidden="true" inner_html=thumb(&c)></div>
                         <div class="rv-session-text">
                             {finished.get_untracked().then(|| view! { <span class="rv-done-note">"Done for now. Nice work."</span> })}
                             <span class="muted small">{format!("{n_due} position{} to practise \u{b7} next up", if n_due == 1 { "" } else { "s" })}</span>
@@ -284,7 +290,7 @@ pub fn MyMistakes() -> impl IntoView {
             view! {
                 <div class=format!("rv-line {cls}")>
                     <button class="rv-play mis-row" on:click=move |_| start(vec![id.clone()])>
-                        <span class="op-thumb mis-thumb" inner_html=thumb(c)></span>
+                        <span class="op-thumb mis-thumb" aria-hidden="true" inner_html=thumb(c)></span>
                         <span class="rv-name">
                             <b>{title(c)}</b>
                             <span class="muted small">{format!("vs {} \u{b7} {}", c.vs, ago(c.day, t))}</span>

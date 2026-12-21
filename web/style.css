@@ -1263,7 +1263,8 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
     column-gap: 16px; row-gap: 10px;
   }
   .puzzles:not(.play) .pz-main, .retry .pz-main { display: contents; }
-  .puzzles:not(.play) .pz-main > .pz-bubble, .retry .pz-main > .pz-bubble { grid-area: bubble; min-height: 0; }
+  .puzzles:not(.play) .pz-main > .pz-live, .retry .pz-main > .pz-live { grid-area: bubble; min-width: 0; }
+  .puzzles:not(.play) .pz-live > .pz-bubble, .retry .pz-live > .pz-bubble { min-height: 0; }
   .puzzles:not(.play) .pz-main > .play-board, .retry .pz-main > .play-board { grid-area: board; }
   .puzzles:not(.play) .pz-panel, .retry .pz-panel { grid-area: panel; display: flex; }
   .puzzles:not(.play) .pz-panel > *, .puzzles:not(.play) .pz-panel > .pz-toolbar { order: 0; }
