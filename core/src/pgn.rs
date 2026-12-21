@@ -1,7 +1,7 @@
 //! PGN parsing into a replayable list of positions.
 use shakmaty::{
     fen::Fen, san::San, san::SanPlus, uci::UciMove, CastlingMode, Chess, EnPassantMode, Move,
-    Position,
+    Position, PositionError,
 };
 
 #[derive(Debug, Clone)]
@@ -80,6 +80,50 @@ fn find_header<'a>(headers: &'a [(String, String)], key: &str) -> Option<&'a str
         .map(|(_, v)| v.as_str())
 }
 
+/// One `[Key "value"]` tag pair at the start of `t`: the pair and the text after it.
+/// Several can share a line (a PGN pasted with its line breaks lost).
+fn tag_pair(t: &str) -> Option<((String, String), &str)> {
+    let inner = t.strip_prefix('[')?.trim_start();
+    let key_len = inner
+        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .unwrap_or(inner.len());
+    let key = &inner[..key_len];
+    let rest = inner[key_len..].trim_start();
+    if key.is_empty() {
+        return None;
+    }
+    let (val, rest) = if let Some(q) = rest.strip_prefix('"') {
+        let mut val = String::new();
+        let mut chars = q.char_indices();
+        let end = loop {
+            match chars.next()? {
+                (_, '\\') => val.extend(chars.next().map(|(_, c)| c)),
+                (i, '"') => break i,
+                (_, c) => val.push(c),
+            }
+        };
+        (val, q[end + 1..].trim_start())
+    } else {
+        let end = rest.find(']')?;
+        (rest[..end].trim().to_string(), &rest[end..])
+    };
+    Some(((key.to_string(), val), rest.strip_prefix(']')?.trim_start()))
+}
+
+/// A whole line read as one header the loose way: `[Key value]` with the outer quotes
+/// dropped, for values with stray quotes in them (`[Event "Club "B" final"]`).
+fn loose_header(t: &str) -> Option<(String, String)> {
+    let inner = t.strip_prefix('[')?.strip_suffix(']')?;
+    let sp = inner.find(char::is_whitespace)?;
+    if !inner.starts_with(|c: char| c.is_alphanumeric()) {
+        return None;
+    }
+    let val = inner[sp..].trim();
+    let val = val.strip_prefix('"').unwrap_or(val);
+    let val = val.strip_suffix('"').unwrap_or(val).replace("\\\"", "\"");
+    Some((inner[..sp].to_string(), val))
+}
+
 /// Split the first game's headers from its movetext. A header line after the
 /// moves starts the next game, so only the first game of a multi-game paste is kept.
 fn parse_headers(pgn: &str) -> (Vec<(String, String)>, String) {
@@ -88,35 +132,43 @@ fn parse_headers(pgn: &str) -> (Vec<(String, String)>, String) {
     let mut body = String::new();
     let mut in_comment = false;
     for line in pgn.lines() {
-        let t = line.trim();
+        // "%" at the start of a line escapes it (PGN export format).
+        if line.starts_with('%') {
+            continue;
+        }
+        let mut t = line.trim();
         // A "[%clk ...]" line inside a wrapped {comment} is not a header.
-        let is_header = !in_comment && t.starts_with('[') && t.ends_with(']');
-        // Braces in a header value ([Event "{x"]) don't start a comment.
-        if !is_header {
-            for c in t.chars() {
-                match c {
-                    '{' => in_comment = true,
-                    '}' => in_comment = false,
-                    // The rest of the line is a comment: its braces don't count.
-                    ';' if !in_comment => break,
-                    _ => {}
+        if !in_comment && t.starts_with('[') {
+            let mut tags = Vec::new();
+            while let Some((tag, rest)) = tag_pair(t) {
+                tags.push(tag);
+                t = rest;
+            }
+            // Not a well-formed pair (stray quotes in the value): the rest of the line
+            // is one header.
+            if let Some(tag) = loose_header(t) {
+                tags.push(tag);
+                t = "";
+            }
+            if !tags.is_empty() {
+                if !body.trim().is_empty() {
+                    break;
                 }
+                headers.extend(tags);
             }
         }
-        if is_header && !body.trim().is_empty() {
-            break;
-        }
-        if is_header {
-            let inner = &t[1..t.len() - 1];
-            if let Some(sp) = inner.find(char::is_whitespace) {
-                let key = inner[..sp].to_string();
-                let val = inner[sp..].trim();
-                let val = val.strip_prefix('"').unwrap_or(val);
-                let val = val.strip_suffix('"').unwrap_or(val).replace("\\\"", "\"");
-                headers.push((key, val));
+        // Braces in a header value ([Event "{x"]) don't start a comment.
+        for c in t.chars() {
+            match c {
+                '{' => in_comment = true,
+                '}' => in_comment = false,
+                // The rest of the line is a comment: its braces don't count.
+                ';' if !in_comment => break,
+                _ => {}
             }
-        } else {
-            body.push_str(line);
+        }
+        if !t.is_empty() {
+            body.push_str(t);
             body.push('\n');
         }
     }
@@ -272,8 +324,14 @@ fn clean_token(tok: &str) -> (Option<String>, Option<&'static str>) {
         return (None, result.or(RESULTS.iter().find(|r| **r == t).copied()));
     }
     let t = t.trim_end_matches([
-        '!', '?', '\u{b1}', '\u{2213}', '\u{2a72}', '\u{2a71}', '\u{221e}', '\u{25a1}',
+        '!', '?', '\u{b1}', '\u{2213}', '\u{2a72}', '\u{2a71}', '\u{221e}', '\u{25a1}', '\u{203c}',
+        '\u{2047}', '\u{2048}', '\u{2049}',
     ]);
+    // En passant marked on the move itself: "exf6ep", "exf6e.p.".
+    let t = t
+        .strip_suffix("e.p.")
+        .or_else(|| t.strip_suffix("ep"))
+        .unwrap_or(t);
     if t.is_empty() || is_glyph(t) {
         return (None, result);
     }
@@ -289,18 +347,19 @@ fn clean_token(tok: &str) -> (Option<String>, Option<&'static str>) {
 /// ("ed5", "e8Q") or figurine pieces. Only a single matching legal move counts.
 fn lenient_move(pos: &Chess, mode: CastlingMode, tok: &str) -> Option<Move> {
     let norm = |s: &str| -> String {
-        let s: String = s
-            .chars()
-            .filter_map(|c| match c {
-                '\u{2654}' | '\u{265a}' => Some('K'),
-                '\u{2655}' | '\u{265b}' => Some('Q'),
-                '\u{2656}' | '\u{265c}' => Some('R'),
-                '\u{2657}' | '\u{265d}' => Some('B'),
-                '\u{2658}' | '\u{265e}' => Some('N'),
-                '\u{2659}' | '\u{265f}' | 'x' | ':' | '=' | '-' | '+' | '#' | '!' | '?' => None,
-                c => Some(c),
-            })
-            .collect();
+        let s: String =
+            s.chars()
+                .filter_map(|c| match c {
+                    '\u{2654}' | '\u{265a}' => Some('K'),
+                    '\u{2655}' | '\u{265b}' => Some('Q'),
+                    '\u{2656}' | '\u{265c}' => Some('R'),
+                    '\u{2657}' | '\u{265d}' => Some('B'),
+                    '\u{2658}' | '\u{265e}' => Some('N'),
+                    '\u{2659}' | '\u{265f}' | 'x' | ':' | '=' | '/' | '-' | '+' | '#' | '!'
+                    | '?' => None,
+                    c => Some(c),
+                })
+                .collect();
         match s.as_str() {
             "oo" | "OO" | "00" => "OO".into(),
             "ooo" | "OOO" | "000" => "OOO".into(),
@@ -311,6 +370,24 @@ fn lenient_move(pos: &Chess, mode: CastlingMode, tok: &str) -> Option<Move> {
     if want.is_empty() {
         return None;
     }
+    let found = matching_move(pos, mode, &want, &norm);
+    // A piece letter typed in lower case ("nf3"). "b" is a pawn's file first.
+    match (found, want.chars().next()) {
+        (None, Some(c @ ('n' | 'b' | 'r' | 'q' | 'k'))) => {
+            let upper = format!("{}{}", c.to_ascii_uppercase(), &want[1..]);
+            matching_move(pos, mode, &upper, &norm)
+        }
+        _ => found,
+    }
+}
+
+/// The single legal move one of whose written forms is `want`.
+fn matching_move(
+    pos: &Chess,
+    mode: CastlingMode,
+    want: &str,
+    norm: &dyn Fn(&str) -> String,
+) -> Option<Move> {
     let mut found: Option<Move> = None;
     for m in pos.legal_moves() {
         let uci = UciMove::from_move(m, mode).to_string();
@@ -328,7 +405,7 @@ fn lenient_move(pos: &Chess, mode: CastlingMode, tok: &str) -> Option<Move> {
             forms.push(format!("{from}{to}{promo}"));
             forms.push(format!("{piece}{from}{to}{promo}"));
         }
-        if forms.contains(&want) {
+        if forms.iter().any(|f| f == want) {
             if found.is_some_and(|f| f != m) {
                 return None;
             }
@@ -438,17 +515,26 @@ pub fn parse(pgn: &str) -> Result<Game, PgnError> {
     };
     let start: Chess = match hv("FEN") {
         Some(fen) if !fen.trim().is_empty() => {
-            let parsed = Fen::from_ascii(fen.trim().as_bytes())
-                .map_err(|_| PgnError::BadFen(fen.clone()))?;
+            let bad = || PgnError::BadFen(fen.clone());
+            let parsed = Fen::from_ascii(fen.trim().as_bytes()).map_err(|_| bad())?;
             match parsed.clone().into_position(mode) {
                 Ok(p) => p,
-                Err(_) => {
-                    // Non-standard castling rights: treat as Chess960.
-                    mode = CastlingMode::Chess960;
-                    parsed
-                        .into_position(mode)
-                        .map_err(|_| PgnError::BadFen(fen.clone()))?
-                }
+                // Non-standard castling rights: treat as Chess960.
+                Err(_) => match parsed.clone().into_position(CastlingMode::Chess960) {
+                    Ok(p) => {
+                        mode = CastlingMode::Chess960;
+                        p
+                    }
+                    // A hand-made FEN with castling rights or an en passant square the
+                    // board doesn't allow: drop them, as other chess software does. Odds
+                    // games (chess.com's extra queens) have more material than a game can.
+                    Err(_) => parsed
+                        .into_position::<Chess>(mode)
+                        .or_else(PositionError::ignore_invalid_castling_rights)
+                        .or_else(PositionError::ignore_invalid_ep_square)
+                        .or_else(PositionError::ignore_too_much_material)
+                        .map_err(|_| bad())?,
+                },
             }
         }
         _ => Chess::default(),
@@ -669,5 +755,71 @@ mod tests {
             parse("[FEN \"garbage\"]\n1. e4").unwrap_err(),
             PgnError::BadFen(_)
         ));
+    }
+
+    #[test]
+    fn headers_on_one_line() {
+        // Line breaks lost in a copy: the tags and the moves share one line.
+        let g = parse("[Event \"Live Chess\"] [Site \"Chess.com\"] [White \"a\"] [Result \"1-0\"] 1. e4 e5 2. Nf3 1-0").unwrap();
+        assert_eq!(g.header("Site"), Some("Chess.com"));
+        assert_eq!(g.header("White"), Some("a"));
+        assert_eq!(g.moves.len(), 3);
+        let g = parse("[Event \"x\"][White \"a ] b\"]\n1. e4 e5").unwrap();
+        assert_eq!(g.header("Event"), Some("x"));
+        assert_eq!(g.header("White"), Some("a ] b"));
+        // Stray quotes in a value still read the old way.
+        let g = parse("[Event \"Club \"B\" final\"]\n\n1. e4").unwrap();
+        assert_eq!(g.header("Event"), Some("Club \"B\" final"));
+        // "%" escape lines and clock tags outside braces aren't headers.
+        let g = parse("% exported\n[White \"a\"]\n\n1. e4 e5").unwrap();
+        assert_eq!(g.moves.len(), 2);
+        let (h, _) = parse_headers("[%clk 0:03:00]\n1. e4");
+        assert!(h.is_empty());
+    }
+
+    #[test]
+    fn more_loose_notation() {
+        let sans = |pgn: &str| -> Vec<String> {
+            parse(pgn)
+                .unwrap()
+                .moves
+                .iter()
+                .map(|m| m.san.clone())
+                .collect()
+        };
+        assert_eq!(
+            sans("1. e4\u{203c} e5\u{2049} 2. Nf3\u{2047} Nc6\u{2048} \u{203c}"),
+            ["e4", "e5", "Nf3", "Nc6"]
+        );
+        assert_eq!(
+            sans("1. e4 d5 2. e5 f5 3. exf6ep"),
+            ["e4", "d5", "e5", "f5", "exf6"]
+        );
+        assert_eq!(
+            sans("1. e4 e5 2. nf3 nc6 3. bb5"),
+            ["e4", "e5", "Nf3", "Nc6", "Bb5"]
+        );
+        // "b" is a pawn first when both read.
+        assert_eq!(sans("1. b4 c5 2. bc5"), ["b4", "c5", "bxc5"]);
+        assert_eq!(
+            sans("[FEN \"8/P7/8/8/8/8/8/k6K w - - 0 1\"]\n\n1. a8/Q+"),
+            ["a8=Q+"]
+        );
+    }
+
+    #[test]
+    fn lenient_fen() {
+        // Castling rights and en passant squares the board can't have are dropped.
+        let g = parse("[FEN \"4k3/8/8/8/8/8/4P3/4K3 w KQkq e6 0 1\"]\n1. e4 Kd7").unwrap();
+        assert_eq!(g.mode, CastlingMode::Standard);
+        assert_eq!(g.moves.len(), 2);
+        // Odds games with extra queens.
+        let g = parse("[SetUp \"1\"]\n[FEN \"rqbqkqnq/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQq - 0 1\"]\n\n1. e4 Nf6").unwrap();
+        assert_eq!(g.moves.len(), 2);
+        // Chess960 castling.
+        let g = parse("[Variant \"Chess960\"]\n[FEN \"1r3kr1/pppppppp/8/8/8/8/PPPPPPPP/1R3KR1 w GBgb - 0 1\"]\n\n1. O-O O-O").unwrap();
+        assert_eq!(g.mode, CastlingMode::Chess960);
+        assert_eq!(g.moves[0].uci, "f1g1");
+        assert_eq!(g.moves[1].san, "O-O");
     }
 }

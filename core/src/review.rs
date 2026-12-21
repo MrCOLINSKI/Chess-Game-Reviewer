@@ -2,7 +2,7 @@
 use crate::book::Book;
 use crate::pgn::Game;
 use crate::score::Score;
-use shakmaty::{san::San, uci::UciMove, Chess, Color, EnPassantMode, Move, Position};
+use shakmaty::{san::SanPlus, uci::UciMove, Chess, Color, EnPassantMode, Move, Position};
 
 /// Engine verdict for one position (White POV).
 #[derive(Debug, Clone, PartialEq)]
@@ -163,7 +163,8 @@ pub fn game_eval(game: &Game, ply: usize) -> Option<PosEval> {
     if let Some(t) = terminal_eval(pos) {
         return Some(t);
     }
-    let decisive = matches!(game.termination.as_deref(), Some("1-0" | "0-1"));
+    // The Result header counts too: some exports leave the marker off the movetext.
+    let decisive = matches!(game.result(), "1-0" | "0-1");
     if ply + 1 != game.positions.len() || decisive {
         return None;
     }
@@ -281,7 +282,6 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         let plain_loss = (eb.score.win_pct_for(color) - ea.score.win_pct_for(color)).max(0.0);
         let is_best = eb.best.as_deref() == Some(pm.uci.as_str());
         let best_move = eb.best.as_deref().and_then(|u| uci_to_move(before, u));
-        let best_san = best_move.map(|m| San::from_move(before, m).to_string());
 
         let class = if let Some(c) = free[i] {
             c
@@ -357,6 +357,10 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         } else {
             move_accuracy(plain_loss)
         };
+        // Written like the played move, with "+" or "#", only where the comment names it.
+        let best_san = best_move
+            .filter(|_| class.shows_hint())
+            .map(|m| SanPlus::from_move_and_play_unchecked(&mut before.clone(), m).to_string());
         let comment = comment_for(class, &pm.san, best_san.as_deref());
         moves.push(Some(MoveReview {
             ply: i + 1,
@@ -507,6 +511,28 @@ mod tests {
     }
 
     #[test]
+    fn missed_mate_names_it() {
+        let g = parse(
+            "[FEN \"rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2\"]\n\n2... d6 *",
+        )
+        .unwrap();
+        let evals = vec![
+            Some(PosEval {
+                score: Score::Mate {
+                    white_wins: false,
+                    moves: 1,
+                },
+                best: Some("d8h4".into()),
+                second: None,
+            }),
+            ev(0, "e2e4"),
+        ];
+        let m = review(&g, &evals).moves[0].clone().unwrap();
+        assert_eq!(m.class, Class::Blunder);
+        assert_eq!(m.comment, "d6 is a blunder. Best was Qh4#.");
+    }
+
+    #[test]
     fn mating_queen_sac_is_brilliant() {
         // Opera game finish: 16. Qb8+! Nxb8 17. Rd8#
         let g = parse("1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#").unwrap();
@@ -559,6 +585,8 @@ mod tests {
         assert!(game_eval(&g, 7).is_none());
         // A game won some other way keeps the engine's eval.
         let g = parse("1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 1-0").unwrap();
+        assert!(game_eval(&g, 8).is_none());
+        let g = parse("[Result \"0-1\"]\n\n1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8").unwrap();
         assert!(game_eval(&g, 8).is_none());
         // 50-move rule.
         let g = parse("[FEN \"8/8/8/4k3/8/8/3QK3/8 w - - 99 80\"]\n\n80. Qd3").unwrap();
