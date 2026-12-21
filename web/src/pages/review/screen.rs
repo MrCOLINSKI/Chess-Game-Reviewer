@@ -339,7 +339,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             .flatten()
     });
     let start_hint = if media("(pointer: coarse)") {
-        "Start of the game. Tap a move or use the buttons below to step through."
+        "Start of the game. Swipe across the board or tap a move to step through."
     } else {
         "Start of the game. Step through with \u{2190} \u{2192}, or click any move."
     };
