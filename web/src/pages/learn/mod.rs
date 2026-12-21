@@ -16,17 +16,12 @@ use review_core::course::{courses, format_memory, parse_memory, Course, Memory};
 
 const KEY: &str = "crs_mem";
 
-/// Today as a day number in the player's own time zone, so reviews come due and streaks
-/// roll over at their midnight (course lines, mistakes).
+/// Today as a day number in the player's own time zone, so reviews come due, streaks roll
+/// over and the daily puzzle changes at their midnight (course lines, mistakes, puzzles).
 pub fn local_day() -> u32 {
     let d = js_sys::Date::new_0();
     let offset_ms = d.get_timezone_offset() * 60_000.0;
     ((d.get_time() - offset_ms) / 86_400_000.0).floor() as u32
-}
-
-/// Today as a UTC day number: the daily puzzle, the same for everyone.
-pub fn utc_day() -> u32 {
-    (js_sys::Date::now() / 86_400_000.0).floor() as u32
 }
 
 /// The day reviews and streaks count by: [`local_day`].
