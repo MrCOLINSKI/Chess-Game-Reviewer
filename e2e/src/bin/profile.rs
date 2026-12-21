@@ -242,7 +242,7 @@ async fn main() -> anyhow::Result<()> {
     // Appearance: dark on request, kept across reloads, per device.
     a.click(".acct-appearance .site-opt", "Dark").await?;
     let bg = "getComputedStyle(document.body).backgroundColor";
-    run.check(a.eval(bg).await? == "rgb(21, 23, 21)", "dark theme applies");
+    run.check(a.eval(bg).await? == "rgb(20, 20, 19)", "dark theme applies");
     let bar = a
         .eval(
             "[...document.querySelectorAll('meta[name=theme-color]')].map(m => m.media).join('|')",
@@ -257,7 +257,7 @@ async fn main() -> anyhow::Result<()> {
     let theme = a.eval("document.documentElement.dataset.theme").await?;
     run.check(theme == "dark", "dark theme kept after reload");
     run.check(
-        b.eval(bg).await? != "rgb(21, 23, 21)",
+        b.eval(bg).await? != "rgb(20, 20, 19)",
         "theme is per device",
     );
     a.click(".acct-appearance .site-opt", "Auto").await?;

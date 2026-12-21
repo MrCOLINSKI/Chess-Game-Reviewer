@@ -63,8 +63,12 @@ impl Run {
             .nth(1)
             .unwrap_or_else(|| default_base.to_string());
         let chrome = std::env::var("CHROME").unwrap_or_else(|_| CHROME.into());
+        // E2E_PROFILE_DIR: a Chrome profile of its own, so several runs can share a machine.
+        let profile =
+            std::env::var("E2E_PROFILE_DIR").unwrap_or_else(|_| "/tmp/chromiumoxide-runner".into());
         let config = BrowserConfig::builder()
             .chrome_executable(chrome)
+            .user_data_dir(profile)
             .no_sandbox()
             .new_headless_mode()
             .enable_request_intercept()
@@ -385,9 +389,14 @@ impl Tab {
         Ok(())
     }
 
-    /// Clicks a square ("e4") of the play board inside `scope`, with the mouse.
+    /// The middle of a square ("e4") of the play board inside `scope`, on screen.
     /// `flipped`: the board is drawn from Black's side.
-    pub async fn click_square(&self, scope: &str, sq: &str, flipped: bool) -> Result<()> {
+    async fn square_point(
+        &self,
+        scope: &str,
+        sq: &str,
+        flipped: bool,
+    ) -> Result<chromiumoxide::layout::Point> {
         let b = sq.as_bytes();
         let (file, rank) = ((b[0] - b'a') as f64, (b[1] - b'1') as f64);
         let (fx, fy) = if flipped {
@@ -410,11 +419,54 @@ impl Tab {
         let [left, top, w, h] = v[..] else {
             return Err(anyhow!("no board in {scope}"));
         };
-        let point = chromiumoxide::layout::Point::new(
+        Ok(chromiumoxide::layout::Point::new(
             left + (fx + 0.5) * w / 8.0,
             top + (fy + 0.5) * h / 8.0,
-        );
+        ))
+    }
+
+    /// Clicks a square ("e4") of the play board inside `scope`, with the mouse.
+    /// `flipped`: the board is drawn from Black's side.
+    pub async fn click_square(&self, scope: &str, sq: &str, flipped: bool) -> Result<()> {
+        let point = self.square_point(scope, sq, flipped).await?;
         self.page.click(point).await?;
+        Ok(())
+    }
+
+    /// Drags the piece on `from` to `to` ("e7", "e8") with the mouse, in small steps.
+    pub async fn drag(&self, scope: &str, from: &str, to: &str, flipped: bool) -> Result<()> {
+        use chromiumoxide::cdp::browser_protocol::input::{
+            DispatchMouseEventParams, DispatchMouseEventType, MouseButton,
+        };
+        let a = self.square_point(scope, from, flipped).await?;
+        let b = self.square_point(scope, to, flipped).await?;
+        let event = |kind: DispatchMouseEventType, x: f64, y: f64, buttons: i64| {
+            DispatchMouseEventParams::builder()
+                .r#type(kind)
+                .x(x)
+                .y(y)
+                .button(MouseButton::Left)
+                .buttons(buttons)
+                .click_count(1)
+                .build()
+                .map_err(|e| anyhow!(e))
+        };
+        self.page
+            .execute(event(DispatchMouseEventType::MouseMoved, a.x, a.y, 0)?)
+            .await?;
+        self.page
+            .execute(event(DispatchMouseEventType::MousePressed, a.x, a.y, 1)?)
+            .await?;
+        for i in 1..=8 {
+            let t = f64::from(i) / 8.0;
+            let (x, y) = (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+            self.page
+                .execute(event(DispatchMouseEventType::MouseMoved, x, y, 1)?)
+                .await?;
+        }
+        self.page
+            .execute(event(DispatchMouseEventType::MouseReleased, b.x, b.y, 0)?)
+            .await?;
         Ok(())
     }
 
