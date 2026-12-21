@@ -900,6 +900,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 /* Opening move list: named moves, then the master-game main line, then engine moves */
 .mv.cont .san { color: #2b5c45; color: color-mix(in srgb, var(--accent) 80%, var(--text)); }
 .mv.enginemv .san { color: var(--muted); font-style: italic; }
+.mv.current.cont .san, .mv.current.enginemv .san { color: var(--on-primary); }
 .op-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0 2px; }
 .op-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .lg { width: 10px; height: 10px; border-radius: 2px; background: var(--text); }
