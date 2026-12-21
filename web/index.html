@@ -9,9 +9,21 @@
   <link rel="icon" href="/brand/favicon-32.png" sizes="32x32" type="image/png" />
   <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
   <link rel="manifest" href="/brand/manifest.webmanifest" />
-  <meta name="theme-color" data-scheme="light" content="#f4f3ef" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" data-scheme="dark" content="#151715" media="(prefers-color-scheme: dark)" />
-  <link data-trunk rel="css" href="style.css" />
+  <link rel="canonical" href="https://hindsight-chess.pages.dev/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Hindsight" />
+  <meta property="og:title" content="Hindsight · Free chess game review" />
+  <meta property="og:description" content="Free Stockfish 19 game review for your chess.com and Lichess games." />
+  <meta property="og:image" content="https://hindsight-chess.pages.dev/brand/icon-512.png" />
+  <meta property="og:url" content="https://hindsight-chess.pages.dev/" />
+  <meta name="twitter:card" content="summary" />
+  <!-- The browser bar takes the page colour (--bg in style.css). -->
+  <meta name="theme-color" data-scheme="light" content="#f5f3ee" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" data-scheme="dark" content="#141413" media="(prefers-color-scheme: dark)" />
+  <!-- A theme chosen on the profile page, applied before the first paint (util::set_theme does the same). -->
+  <script>try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") { document.documentElement.dataset.theme = t; document.querySelectorAll("meta[name=theme-color]").forEach(function (m) { m.media = m.dataset.scheme === t ? "all" : "not all"; }); } } catch (e) {}</script>
+  <!-- Not minified: the minifier drops the older-browser fallbacks (100vh before 100svh, colours before color-mix). -->
+  <link data-trunk rel="css" href="style.css" data-no-minify />
   <link data-trunk rel="copy-dir" href="assets/stockfish" />
   <link data-trunk rel="copy-dir" href="assets/icons" />
   <link data-trunk rel="copy-dir" href="assets/brand" />

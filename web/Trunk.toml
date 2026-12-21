@@ -2,3 +2,5 @@
 target = "index.html"
 dist = "dist"
 release = true
+# Release builds minify the HTML and the JS glue (style.css opts out in index.html).
+minify = "on_release"
