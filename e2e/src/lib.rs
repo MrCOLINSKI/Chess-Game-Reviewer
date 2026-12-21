@@ -100,6 +100,11 @@ impl Run {
         Tab::new(page, width, height).await
     }
 
+    /// How many tabs the browser has open (all contexts).
+    pub async fn pages(&self) -> usize {
+        self.browser.pages().await.map_or(0, |p| p.len())
+    }
+
     pub fn check(&mut self, ok: bool, what: impl AsRef<str>) {
         let what = what.as_ref();
         println!("{} {what}", if ok { "ok  " } else { "FAIL" });
@@ -297,6 +302,32 @@ impl Tab {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         false
+    }
+
+    /// Polls `f` every 100 ms for up to `secs`; true once it returns true.
+    pub async fn until<F, Fut>(&self, secs: u64, mut f: F) -> bool
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = bool>,
+    {
+        let end = Instant::now() + Duration::from_secs(secs);
+        loop {
+            if f().await {
+                return true;
+            }
+            if Instant::now() >= end {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// Polls a JS expression until it is `true`.
+    pub async fn until_js(&self, secs: u64, js: &str) -> bool {
+        self.until(secs, || async {
+            self.eval(js).await.ok().and_then(|v| v.as_bool()) == Some(true)
+        })
+        .await
     }
 
     /// Waits for an element, failing after 30 s.

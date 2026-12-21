@@ -15,6 +15,10 @@ fn mime(p: &Path) -> &'static str {
         "svg" => "image/svg+xml",
         "png" => "image/png",
         "json" => "application/json",
+        "webmanifest" => "application/manifest+json",
+        "ico" => "image/x-icon",
+        "webp" => "image/webp",
+        "bin" => "application/octet-stream",
         "tsv" | "txt" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
@@ -34,14 +38,16 @@ fn handle(mut s: TcpStream, root: &Path) -> std::io::Result<()> {
     let raw = first.split_whitespace().nth(1).unwrap_or("/");
     let path = raw.split(['?', '#']).next().unwrap_or("/");
     let rel = PathBuf::from(path.trim_start_matches('/'));
-    // No escaping the root.
-    let safe = rel.components().all(|c| matches!(c, Component::Normal(_)));
+    // No escaping the root: checked before anything is read.
+    if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+        return not_found(&mut s);
+    }
     let mut file = root.join(&rel);
     if file.is_dir() {
         file = file.join("index.html");
     }
     match std::fs::read(&file) {
-        Ok(body) if safe => {
+        Ok(body) => {
             write!(
                 s,
                 "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -50,10 +56,14 @@ fn handle(mut s: TcpStream, root: &Path) -> std::io::Result<()> {
             )?;
             s.write_all(&body)
         }
-        _ => s.write_all(
-            b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot found",
-        ),
+        Err(_) => not_found(&mut s),
     }
+}
+
+fn not_found(s: &mut TcpStream) -> std::io::Result<()> {
+    s.write_all(
+        b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot found",
+    )
 }
 
 fn main() {

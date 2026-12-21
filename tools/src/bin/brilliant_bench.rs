@@ -5,8 +5,14 @@
 //! the engine in `STOCKFISH` (MultiPV 3, fresh hash, fixed depth), and the raw lines are
 //! cached per game, so the scoring pass can be re-run instantly.
 //!
-//! `cargo run -p tools --release --bin brilliant_bench -- analyze moves.csv cache/ [depth] [threads]`
-//! `cargo run -p tools --release --bin brilliant_bench -- score moves.csv cache/ [test-ids.csv]`
+//! `cargo run -p tools --release --bin brilliant_bench -- <mode> …`, modes:
+//!   analyze  moves.csv cache/ [depth] [threads]        engine lines for every candidate
+//!   deep     moves.csv cache/ deep/ depth threads      deeper re-search near Brilliants
+//!   score    moves.csv cache/ [test-ids.csv]           Brilliant precision and recall
+//!   features moves.csv cache/ out.csv [test-ids.csv]   model inputs for core/src/brilliant.rs
+//!   classes  moves.csv cache/ out.csv [test-ids.csv]   every move's inputs, for all classes
+//!   book     moves.csv counts.tsv [test-ids.csv]       Book labels against `book_stats` counts
+//!   convert  games.json moves.csv                      labelled games to the moves CSV
 use review_core::brilliant as br;
 use review_core::pgn::{parse, Game};
 use review_core::review::{review, terminal_eval, Class, PosEval};
@@ -132,7 +138,6 @@ fn read_games(path: &str) -> BTreeMap<String, Vec<Row>> {
     games
 }
 
-/// Rebuild the game (standard start) from UCI moves via a SAN movetext.
 /// Player ratings per game id from the CSV in `RATINGS` (`id,welo,belo,...`), if set.
 fn ratings() -> &'static std::collections::HashMap<String, (String, String)> {
     static R: std::sync::OnceLock<std::collections::HashMap<String, (String, String)>> =
@@ -956,6 +961,15 @@ fn main() {
         ),
         Some("book") => book_cmd(&args[1], &args[2], args.get(3).map(String::as_str)),
         Some("score") => score_cmd(&args[1], &args[2], args.get(3).map(String::as_str)),
-        _ => eprintln!("usage: brilliant_bench analyze|score moves.csv cache/ ..."),
+        _ => eprintln!(
+            "usage: brilliant_bench <mode> ...\n\
+             \x20 analyze  moves.csv cache/ [depth] [threads]\n\
+             \x20 deep     moves.csv cache/ deep/ depth threads\n\
+             \x20 score    moves.csv cache/ [test-ids.csv]\n\
+             \x20 features moves.csv cache/ out.csv [test-ids.csv]\n\
+             \x20 classes  moves.csv cache/ out.csv [test-ids.csv]\n\
+             \x20 book     moves.csv counts.tsv [test-ids.csv]\n\
+             \x20 convert  games.json moves.csv"
+        ),
     }
 }

@@ -2,6 +2,22 @@
 //! Usage: cargo run -p e2e --bin smoke -- [baseUrl]   (SHOT_DIR=dir saves screenshots)
 use e2e::Run;
 
+/// The main pages, each with something that shows once it has loaded.
+const ROUTES: &[(&str, &str)] = &[
+    ("#/", ".hero h1"),
+    ("#/u/testuser", ".game:not(.skeleton)"),
+    ("#/r/testuser/2024/10/live-1001", ".review .board svg"),
+    ("#/puzzles", ".puzzles .board svg"),
+    ("#/puzzles/daily", ".board svg"),
+    ("#/puzzles/mistakes", "h1"),
+    ("#/openings", ".op-grid"),
+    ("#/openings/family/Sicilian%20Defense", ".op-group"),
+    ("#/learn/review", "h1, .empty"),
+    ("#/play", ".play"),
+    ("#/account", ".piece-opt"),
+    ("#/privacy", "h1"),
+];
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let mut run = Run::start("http://127.0.0.1:8080/").await?;
@@ -81,12 +97,79 @@ async fn main() -> anyhow::Result<()> {
         classes.as_str().is_some_and(|c| c.starts_with("Book")),
         "moves graded, opening moves as Book",
     );
-    p.sleep(300).await;
+    // Logged once the review is final.
+    p.until(10, || async {
+        p.local("games_log")
+            .await
+            .is_some_and(|l| l.contains("Philidor"))
+    })
+    .await;
     let log = p.local("games_log").await.unwrap_or_default();
     run.check(
         log.contains("|w|1|") && log.contains("Philidor"),
         format!("the player's reviewed game is logged for their openings ({log})"),
     );
+    let errors = p.errors();
+    run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+
+    // No link opens a new tab: none marked target=_blank, no window.open, and following the
+    // site's own links stays in this tab.
+    let p = run.tab(1280, 860).await?;
+    p.mock_chesscom();
+    p.init_script("window.__opened = 0; window.open = () => { window.__opened++; return null; };")
+        .await?;
+    p.goto(&run.base).await?;
+    p.wait(".hero h1").await?;
+    let before = run.pages().await;
+    let blank = "document.querySelectorAll('a[target=_blank], a[target=\"_blank\"], form[target=_blank]').length";
+    for (route, ready) in ROUTES {
+        p.hash(route).await?;
+        let shown = p.wait_for(ready, "", 30).await;
+        let n = p.eval(blank).await?.as_u64().unwrap_or(99);
+        run.check(
+            shown && n == 0,
+            format!("{route}: no links open a new tab ({n})"),
+        );
+    }
+    p.hash("#/").await?;
+    p.wait(".hero h1").await?;
+    for (text, hash) in [
+        // The footer's link first, from the short home page (nothing loads while it scrolls).
+        ("Privacy", "#/privacy"),
+        ("Puzzles", "#/puzzles"),
+        ("Openings", "#/openings"),
+        ("Review", "#/"),
+    ] {
+        p.click("a[href^=\"#/\"]", text).await?;
+        let want = format!("location.hash === {}", e2e::js_str(hash));
+        let moved = p.until_js(5, &want).await;
+        let pages = run.pages().await;
+        run.check(
+            moved && pages == before,
+            format!("the {text} link opens in the same tab ({pages} tabs, {before} before)"),
+        );
+    }
+    let opened = p.eval("window.__opened").await?.as_u64().unwrap_or(0);
+    run.check(opened == 0, format!("nothing calls window.open ({opened})"));
+    let errors = p.errors();
+    run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+
+    // Phone width: no page is wider than the screen.
+    let p = run.tab(390, 844).await?;
+    p.mock_chesscom();
+    p.goto(&run.base).await?;
+    p.wait(".hero h1").await?;
+    for (route, ready) in ROUTES {
+        p.hash(route).await?;
+        let shown = p.wait_for(ready, "", 30).await;
+        // Give late content (images, the engine's first lines) a moment to land, then measure.
+        let fits = "document.documentElement.scrollWidth <= innerWidth";
+        let stable = p.until_js(2, &format!("!({fits})")).await;
+        let width = p
+            .eval("`${document.documentElement.scrollWidth} > ${innerWidth}`")
+            .await?;
+        run.check(shown && !stable, format!("{route} fits 390 px ({width})"));
+    }
     let errors = p.errors();
     run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     run.finish().await;
