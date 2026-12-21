@@ -359,10 +359,12 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 /* games */
 .games-page { max-width: 860px; margin: 0 auto; }
 .profile-row { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-.profile { display: flex; align-items: center; gap: 12px; }
+.profile { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.profile > div { min-width: 0; }
+.profile .avatar { flex: none; }
 .avatar { width: 48px; height: 48px; border-radius: var(--radius); object-fit: cover; background: var(--surface-2); }
 .avatar.ph { display: grid; place-items: center; font-weight: 700; font-size: 20px; background: var(--accent-soft); color: var(--accent); }
-.p-name { font-family: var(--font-display); font-size: 24px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin: 0; line-height: 1.25; }
+.p-name { font-family: var(--font-display); font-size: 24px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin: 0; line-height: 1.25; overflow-wrap: anywhere; }
 .title-tag { background: var(--loss); color: #fff; font-size: 12px; padding: 1px 6px; border-radius: var(--r-sm); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
