@@ -2,16 +2,28 @@
 // browser, so Hindsight opens and runs without a connection (reviews of saved PGNs, puzzles,
 // openings, games against Stockfish). Fetching games from chess.com/Lichess still needs one.
 //
-// - The page (/) comes from the network when it can, else from the cache.
-// - Content-hashed files (web-*, style-*), the engine and the versioned data files never
-//   change under a URL: served from the cache once there.
-// - Old builds' files are dropped once a newer page has been fetched.
+// - The page (/) comes from the network when it answers within a few seconds, else from the
+//   cache (and the network copy still replaces it once it arrives).
+// - A page is only kept once its build's files (web-*, style-*) are kept too, so the cached
+//   page can always start.
+// - Content-hashed files, the engine and the versioned data files never change under a URL:
+//   served from the cache once there.
+// - Icons and brand images can change under their URL: the network first, the cache offline.
+// - Old builds' files are dropped once a newer page has been kept.
 const CACHE = "hindsight";
-const FIXED = /^\/(web-|style-|stockfish\/|puzzles\/|openings\.txt|master_book\.bin|icons\/|brand\/)/;
+const FIXED = /^\/(web-|style-|stockfish\/|puzzles\/|openings\.txt|master_book\.bin)/;
+const FRESH = /^\/(icons|brand)\//;
+const SLOW_MS = 4000;
 
 self.addEventListener("install", (e) => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then((c) => c.add("/")).catch(() => {}));
+  // The page just loaded and its build: its files usually come straight from the HTTP cache.
+  e.waitUntil(
+    (async () => {
+      const res = await fetch("/");
+      if (res.ok) await keepPage(await caches.open(CACHE), await res.text());
+    })().catch(() => {}),
+  );
 });
 
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
@@ -22,41 +34,98 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
   if (req.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html") {
-    e.respondWith(page(e));
+    page(e);
   } else if (FIXED.test(url.pathname)) {
     e.respondWith(fixed(req, url));
+  } else if (FRESH.test(url.pathname)) {
+    e.respondWith(fresh(e));
   }
 });
 
-// The page: network first (a new build shows straight away), the cached copy offline.
-async function page(e) {
-  const cache = await caches.open(CACHE);
-  try {
-    const res = await fetch(e.request.mode === "navigate" ? "/" : e.request);
+// The app files a page loads: its content-hashed script, WebAssembly and stylesheet.
+function buildFiles(html) {
+  const names = html.match(/(web|style)-[0-9a-f]{8,}[\w.-]*\.(js|wasm|css)/g) || [];
+  return [...new Set(names)].map((n) => "/" + n);
+}
+
+// A real file (a missing one comes back as the app's page, which must never be kept).
+function usable(res) {
+  const type = res.headers.get("Content-Type") || "";
+  return res.status === 200 && !type.startsWith("text/html");
+}
+
+// Downloads in progress, by path: the page's own request for a file waits for this one
+// instead of downloading it a second time.
+const pending = new Map();
+
+function keep(cache, path) {
+  let p = pending.get(path);
+  if (!p) {
+    p = (async () => {
+      try {
+        const res = await fetch(path);
+        if (!usable(res)) throw new Error(`${path}: ${res.status}`);
+        await cache.put(path, res);
+      } finally {
+        pending.delete(path);
+      }
+    })();
+    pending.set(path, p);
+  }
+  return p;
+}
+
+// Keeps a page as "/" once every file of its build is kept, then drops other builds' files.
+async function keepPage(cache, html) {
+  const files = buildFiles(html);
+  if (!files.length) return;
+  const have = await Promise.all(files.map((f) => cache.match(f)));
+  await Promise.all(files.filter((_, i) => !have[i]).map((f) => keep(cache, f)));
+  await cache.put("/", new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } }));
+  await prune(cache, html);
+}
+
+// The page: network first (a new build shows straight away); the cached copy offline, or when
+// the network is slow to answer.
+function page(e) {
+  const req = e.request.mode === "navigate" ? "/" : e.request;
+  let saving = Promise.resolve();
+  const net = fetch(req).then((res) => {
     if (res.ok) {
       const copy = res.clone();
-      e.waitUntil(copy.text().then(async (html) => {
-        await cache.put("/", new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } }));
-        await prune(cache, html);
-      }));
+      saving = copy.text().then(async (html) => keepPage(await caches.open(CACHE), html));
     }
     return res;
-  } catch (err) {
-    const hit = await cache.match("/");
-    if (hit) return hit;
-    throw err;
-  }
+  });
+  e.waitUntil(net.then(() => saving).catch(() => {}));
+  e.respondWith(
+    (async () => {
+      const slow = new Promise((r) => setTimeout(r, SLOW_MS, "slow"));
+      const first = await Promise.race([net.catch(() => "offline"), slow]);
+      if (first instanceof Response && first.status < 500) return first;
+      const hit = await caches.match("/");
+      if (hit) return hit;
+      return first instanceof Response ? first : net;
+    })(),
+  );
 }
 
 // A file that never changes under its URL: the cached copy, else fetch and keep it.
 async function fixed(req, url) {
   const cache = await caches.open(CACHE);
-  const hit = await cache.match(req);
+  let hit = await cache.match(req);
   if (hit) return hit;
+  // Already on its way into the cache (a new build's files): wait for that copy.
+  const wait = !url.search && pending.get(url.pathname);
+  if (wait) {
+    try {
+      await wait;
+      hit = await cache.match(req);
+      if (hit) return hit;
+    } catch {}
+  }
   const res = await fetch(req);
-  // A missing file comes back as the app's page: never keep that in its place.
-  const type = res.headers.get("Content-Type") || "";
-  if (res.status === 200 && !type.startsWith("text/html")) {
+  if (usable(res)) {
     const copy = res.clone();
     (async () => {
       // An older version of a data file (other ?v=) is replaced.
@@ -72,11 +141,26 @@ async function fixed(req, url) {
   return res;
 }
 
+// Icons and brand images: the network (usually the HTTP cache) first, the kept copy offline.
+async function fresh(e) {
+  const req = e.request;
+  const cache = await caches.open(CACHE);
+  try {
+    const res = await fetch(req);
+    if (usable(res)) e.waitUntil(cache.put(req, res.clone()).catch(() => {}));
+    return res;
+  } catch (err) {
+    const hit = await cache.match(req);
+    if (hit) return hit;
+    throw err;
+  }
+}
+
 // Drops the app files of builds other than the one `html` loads.
 async function prune(cache, html) {
-  const live = new Set(html.match(/(web|style)-[0-9a-f]+[^"'\s]*/g) || []);
+  const live = new Set(buildFiles(html));
   for (const k of await cache.keys()) {
-    const name = new URL(k.url).pathname.slice(1);
-    if (/^(web|style)-/.test(name) && !live.has(name)) await cache.delete(k);
+    const path = new URL(k.url).pathname;
+    if (/^\/(web|style)-/.test(path) && !live.has(path)) await cache.delete(k);
   }
 }

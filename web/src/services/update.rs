@@ -1,5 +1,6 @@
 //! A tab left open keeps running the build it loaded, since moving between pages never
-//! reloads. When a newer build is live, reload at the next page change or tab return.
+//! reloads. A newer build is looked for at page changes and when the tab comes back, and
+//! loaded at the next page change (never in the middle of a puzzle or a review).
 use crate::util;
 use std::cell::Cell;
 use wasm_bindgen::{closure::Closure, JsCast};
@@ -24,12 +25,11 @@ fn mine() -> Option<String> {
     build_name(&s.text_content()?).map(String::from)
 }
 
-/// Looks for a newer build (at most once a minute); `then` runs after.
-fn check(then: impl FnOnce() + 'static) {
+/// Looks for a newer build (at most once a minute) and marks the tab stale if there is one.
+fn check() {
     let now = js_sys::Date::now();
     let online = util::window().navigator().on_line();
     if STALE.get() || !online || now - LAST.get() < 60_000.0 {
-        then();
         return;
     }
     LAST.set(now);
@@ -42,7 +42,6 @@ fn check(then: impl FnOnce() + 'static) {
                 }
             }
         }
-        then();
     });
 }
 
@@ -56,7 +55,7 @@ pub fn watch() {
         if STALE.get() {
             reload();
         } else {
-            check(|| {});
+            check();
         }
     });
     let _ = w.add_event_listener_with_callback("hashchange", on_hash.as_ref().unchecked_ref());
@@ -65,16 +64,12 @@ pub fn watch() {
         if util::window().document().is_some_and(|d| d.hidden()) {
             return;
         }
-        check(|| {
-            if STALE.get() {
-                reload();
-            }
-        });
+        check();
     });
     let _ =
         w.add_event_listener_with_callback("visibilitychange", on_visible.as_ref().unchecked_ref());
     on_visible.forget();
-    let first = Closure::<dyn Fn()>::new(|| check(|| {}));
+    let first = Closure::<dyn Fn()>::new(check);
     let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(
         first.as_ref().unchecked_ref(),
         5000,
