@@ -1076,6 +1076,8 @@ html { scroll-padding-top: 72px; }
 body { min-height: 100dvh; }
 /* rapid taps (next move, arrows) must not zoom the page on iOS */
 a, button, input, select, textarea, label, summary { touch-action: manipulation; }
+/* a phrase that moves to the next line whole */
+.nowrap { white-space: nowrap; }
 /* viewport-fit=cover: keep the footer clear of the home indicator and the notch */
 .footer { padding: 14px max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
 @media (pointer: coarse) {

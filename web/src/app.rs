@@ -578,7 +578,7 @@ pub fn App() -> impl IntoView {
         })}
         <main class="page">{page}</main>
         <footer class="footer">
-            <span>"Stockfish 19 runs in your browser \u{b7} Not affiliated with chess.com or Lichess"</span>
+            <span><span class="nowrap">"Stockfish 19 runs in your browser \u{b7}"</span>" "<span class="nowrap">"Not affiliated with chess.com or Lichess"</span></span>
             <a class="footer-link" href="#/privacy">"Privacy"</a>
             <details>
                 <summary>"Credits"</summary>
