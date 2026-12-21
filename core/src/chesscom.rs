@@ -201,20 +201,23 @@ impl GameSummary {
         match code {
             "checkmated" => "checkmate",
             "resigned" => "resignation",
-            "timeout" => "time",
+            "timeout" => "timeout",
             "abandoned" => "abandonment",
             "agreed" => "agreement",
             "repetition" => "repetition",
             "stalemate" => "stalemate",
             "insufficient" => "insufficient material",
             "50move" => "50-move rule",
-            "timevsinsufficient" => "timeout vs insufficient",
+            "timevsinsufficient" => "timeout vs insufficient material",
             _ => "",
         }
     }
     /// "10 min", "3|2", "1 day"...
     pub fn time_label(&self) -> String {
-        let tc = &self.game.time_control;
+        let tc = self.game.time_control.trim();
+        if tc.is_empty() || tc == "-" {
+            return String::new();
+        }
         if let Some(d) = tc.strip_prefix("1/") {
             let secs: u64 = d.parse().unwrap_or(0);
             let days = (secs / 86400).max(1);
@@ -223,7 +226,9 @@ impl GameSummary {
         let mut it = tc.split('+');
         let base: u64 = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
         let inc: u64 = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-        let base_str = if base >= 60 && base.is_multiple_of(60) {
+        let base_str = if base == 0 {
+            "0".into()
+        } else if base >= 60 && base.is_multiple_of(60) {
             format!("{}", base / 60)
         } else if base >= 60 {
             format!("{:.1}", base as f64 / 60.0)
@@ -407,5 +412,26 @@ mod tests {
             "Crazyhouse isn\u{2019}t supported"
         );
         assert_eq!(g[1].moves, 1);
+    }
+
+    #[test]
+    fn time_labels_and_endings() {
+        let game = |tc: &str, w: &str, b: &str| {
+            let j = format!(
+                r#"{{"games":[{{"url":"u","pgn":"1. e4","time_control":"{tc}","end_time":1,"rules":"chess",
+                 "white":{{"username":"a","rating":1,"result":"{w}"}},"black":{{"username":"b","rating":1,"result":"{b}"}}}}]}}"#
+            );
+            parse_games(&j, "a").unwrap().remove(0)
+        };
+        assert_eq!(game("", "win", "timeout").time_label(), "");
+        assert_eq!(game("0+1", "win", "timeout").time_label(), "0|1");
+        assert_eq!(game("30", "win", "timeout").time_label(), "30s");
+        assert_eq!(game("90+1", "win", "timeout").time_label(), "1.5|1");
+        assert_eq!(game("60", "win", "timeout").ending(), "timeout");
+        assert_eq!(
+            game("60", "timevsinsufficient", "timevsinsufficient").ending(),
+            "timeout vs insufficient material"
+        );
+        assert_eq!(game("", "win", "timeout").subtitle(""), "timeout");
     }
 }

@@ -4,12 +4,14 @@
 //! Stored as text, one card per line, fields split by `|`:
 //! `id|fen|last|played|best|score|class|vs|day|level|due`.
 use crate::cache::{dec_score, enc_score};
-use crate::course::Memory;
+use crate::course::{Memory, MAX_LEVEL};
 use crate::pgn::Game;
 use crate::retry::mistakes;
 use crate::review::{Class, PosEval, Review};
 use crate::score::Score;
 use shakmaty::{CastlingMode, Color};
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
 
 /// Most cards kept (about 20 KB, small enough to sync); the best-known go first when
 /// there are more.
@@ -110,7 +112,7 @@ pub fn parse(text: &str) -> Vec<Card> {
                 vs: vs.into(),
                 day: day.parse().ok()?,
                 mem: Memory {
-                    level: level.parse().ok()?,
+                    level: level.parse::<u8>().ok()?.min(MAX_LEVEL),
                     due: due.parse().ok()?,
                 },
             })
@@ -163,23 +165,26 @@ pub fn from_review(
 /// `KEEP`, the best-known cards go first (highest level), the oldest among them.
 pub fn add(deck: &mut Vec<Card>, new: Vec<Card>) -> usize {
     let before = deck.len();
+    let mut seen: HashSet<String> = deck.iter().map(|d| d.id.clone()).collect();
     for c in new {
-        if !deck.iter().any(|d| d.id == c.id) {
+        if seen.insert(c.id.clone()) {
             deck.push(c);
         }
     }
     let added = deck.len() - before;
-    while deck.len() > KEEP {
-        let drop = (0..deck.len())
-            .max_by_key(|&i| {
-                (
-                    deck[i].mem.level,
-                    std::cmp::Reverse(deck[i].day),
-                    std::cmp::Reverse(i),
-                )
-            })
-            .unwrap_or(0);
-        deck.remove(drop);
+    if deck.len() > KEEP {
+        // Drop the best-known (highest level), the oldest among them, the earliest first.
+        let mut order: Vec<usize> = (0..deck.len()).collect();
+        order.sort_by_key(|&i| (Reverse(deck[i].mem.level), deck[i].day, i));
+        let mut drop = vec![false; deck.len()];
+        for &i in &order[..deck.len() - KEEP] {
+            drop[i] = true;
+        }
+        let mut i = 0;
+        deck.retain(|_| {
+            i += 1;
+            !drop[i - 1]
+        });
     }
     added
 }
@@ -188,15 +193,19 @@ pub fn add(deck: &mut Vec<Card>, new: Vec<Card>) -> usize {
 /// recent try (then the higher level).
 pub fn merge(local: &[Card], remote: &[Card]) -> Vec<Card> {
     let mut out: Vec<Card> = Vec::new();
+    let mut at: HashMap<&str, usize> = HashMap::new();
     for c in remote.iter().chain(local) {
-        match out.iter_mut().find(|o| o.id == c.id) {
-            Some(o) => {
+        match at.get(c.id.as_str()) {
+            Some(&i) => {
                 let key = |m: Memory| (m.drilled_on(), m.level);
-                if key(c.mem) >= key(o.mem) {
-                    o.mem = c.mem;
+                if key(c.mem) >= key(out[i].mem) {
+                    out[i].mem = c.mem;
                 }
             }
-            None => out.push(c.clone()),
+            None => {
+                at.insert(&c.id, out.len());
+                out.push(c.clone());
+            }
         }
     }
     out.sort_by_key(|c| c.day);
@@ -247,6 +256,16 @@ mod tests {
         assert_eq!(back[0].vs, "some one");
         assert_eq!(back[0].class, Class::Mistake);
         assert_eq!(back[0].move_no(), "1...");
+    }
+
+    #[test]
+    fn corrupt_levels_are_clamped() {
+        let mut text = format(&[card("a:2", 3, 100, 100)]);
+        text = text.replace("|3|100", "|250|100");
+        let mut back = parse(&text);
+        assert_eq!(back[0].mem.level, MAX_LEVEL);
+        back[0].after_try(true, 100);
+        assert_eq!(back[0].mem.level, MAX_LEVEL);
     }
 
     #[test]

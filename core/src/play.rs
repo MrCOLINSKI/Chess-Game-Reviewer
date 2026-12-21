@@ -34,13 +34,22 @@ pub fn ending(positions: &[Chess]) -> Option<Ending> {
         return draw("stalemate");
     }
     if pos.is_insufficient_material() {
-        return draw("not enough material to mate");
+        return draw("insufficient material");
     }
     if pos.halfmoves() >= 100 {
         return draw("the 50-move rule");
     }
     let k = key(pos);
-    if positions.iter().filter(|p| key(p) == k).count() >= 3 {
+    // Only positions since the last capture or pawn move can repeat.
+    let since = pos.halfmoves() as usize + 1;
+    if positions
+        .iter()
+        .rev()
+        .take(since)
+        .filter(|p| key(p) == k)
+        .count()
+        >= 3
+    {
         return draw("threefold repetition");
     }
     None
@@ -107,6 +116,15 @@ mod tests {
         let (ps, _) = play(&["Nf3", "Nf6", "Ng1", "Ng8", "Nf3", "Nf6", "Ng1", "Ng8"]);
         assert_eq!(ending(&ps).unwrap().reason, "threefold repetition");
         assert_eq!(ending(&ps[..8]), None);
+        let bare: Chess = Fen::from_ascii(b"8/8/8/4k3/8/8/8/4K3 w - - 0 1")
+            .unwrap()
+            .into_position(shakmaty::CastlingMode::Standard)
+            .unwrap();
+        let e = ending(&[bare]).unwrap();
+        assert_eq!(
+            format!("Draw by {}.", e.reason),
+            "Draw by insufficient material."
+        );
     }
 
     #[test]

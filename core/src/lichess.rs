@@ -193,7 +193,10 @@ fn draw_code(status: &str) -> &'static str {
     match status {
         "stalemate" => "stalemate",
         "insufficientMaterialClaim" => "insufficient",
-        _ => "agreed",
+        // Flagged with nothing left to mate with.
+        "outoftime" => "timevsinsufficient",
+        // Lichess says only "draw" for agreement, repetition and the 50-move rule alike.
+        _ => "draw",
     }
 }
 
@@ -291,6 +294,18 @@ mod tests {
         assert_eq!(g.game.time_class, "blitz");
         assert_eq!(gs[1].outcome, crate::chesscom::Outcome::Draw);
         assert_eq!(gs[1].ending(), "stalemate");
+        let drawn = |status: &str| {
+            let line = LINE
+                .replace(r#""winner":"white","#, "")
+                .replace(r#""status":"mate""#, &format!(r#""status":"{status}""#));
+            parse_games(&line, "x").unwrap().remove(0)
+        };
+        assert_eq!(
+            drawn("outoftime").ending(),
+            "timeout vs insufficient material"
+        );
+        assert_eq!(drawn("draw").ending(), "");
+        assert_eq!(drawn("draw").outcome, crate::chesscom::Outcome::Draw);
         let ai = LINE.replace(r#""black":{"user":{"name":"TryingHard87","id":"tryinghard87"},"rating":2498,"ratingDiff":-4}"#, r#""black":{"aiLevel":3}"#);
         assert_eq!(parse_game(&ai).unwrap().black.username, "Stockfish level 3");
         let zh = LINE.replace(r#""variant":"standard""#, r#""variant":"crazyhouse""#);
