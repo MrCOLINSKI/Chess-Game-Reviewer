@@ -574,14 +574,14 @@ async fn main() -> anyhow::Result<()> {
         p.click(".pz-tool", "Solution").await?;
         p.wait_text(".pz-next", "More puzzles").await?;
         let first = p.text(".pz-meta a").await;
+        // Coming back the same day shows it done (the solution line), not a fresh start.
         p.reload().await?;
         p.wait(".pz-daily-title").await?;
-        p.click(".pz-tool", "Solution").await?;
         p.wait_text(".pz-next", "More puzzles").await?;
         let again = p.text(".pz-meta a").await;
         run.check(
             !first.is_empty() && first == again,
-            format!("daily puzzle is the same after a reload ({first} / {again})"),
+            format!("daily puzzle is the same after a reload, shown as done ({first} / {again})"),
         );
         run.check(
             p.local("puz_rating").await.is_none()
