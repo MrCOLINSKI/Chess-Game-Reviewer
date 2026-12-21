@@ -9,16 +9,41 @@ use std::sync::Arc;
 /// Puzzles are loaded this far either side of the player's rating.
 pub(super) const WINDOW: i32 = 250;
 
-/// Bands loaded so far (or on their way), and their puzzles together.
+/// Every band's puzzles once fetched, by band. Cheap to clone: a band arriving later
+/// doesn't copy the ones already here.
+#[derive(Clone, Default)]
+pub(super) struct Pool(pub(super) Vec<Option<Arc<Vec<Puzzle<'static>>>>>);
+
+impl Pool {
+    /// Every puzzle loaded so far.
+    pub(super) fn iter(&self) -> impl Iterator<Item = &Puzzle<'static>> {
+        self.0.iter().flatten().flat_map(|b| b.iter())
+    }
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.iter().flatten().all(|b| b.is_empty())
+    }
+    /// The puzzles of band `i`, if it has arrived.
+    pub(super) fn band(&self, i: usize) -> Option<&[Puzzle<'static>]> {
+        self.0.get(i)?.as_deref().map(|v| v.as_slice())
+    }
+}
+
+/// Bands loaded so far, and those on their way.
 pub(super) struct Loaded {
-    pub(super) bands: Vec<bool>,
-    pub(super) all: Arc<Vec<Puzzle<'static>>>,
+    pub(super) pool: Pool,
+    pub(super) loading: Vec<bool>,
+}
+
+impl Loaded {
+    pub(super) fn has(&self, i: usize) -> bool {
+        self.pool.0[i].is_some()
+    }
 }
 
 thread_local! {
     pub(super) static LOADED: RefCell<Loaded> = RefCell::new(Loaded {
-        bands: vec![false; PUZZLE_BANDS.len()],
-        all: Arc::new(Vec::new()),
+        pool: Pool(vec![None; PUZZLE_BANDS.len()]),
+        loading: vec![false; PUZZLE_BANDS.len()],
     });
 }
 
@@ -48,21 +73,26 @@ pub(super) fn bands_for(rating: i32) -> Vec<usize> {
 
 /// Whether the bands around `rating` still have to be fetched.
 pub(super) fn missing(rating: i32) -> bool {
-    LOADED.with(|l| bands_for(rating).iter().any(|&i| !l.borrow().bands[i]))
+    LOADED.with(|l| bands_for(rating).iter().any(|&i| !l.borrow().has(i)))
 }
 
 /// Fetches the bands around `rating` not loaded yet and returns every puzzle loaded.
-pub(super) async fn load(rating: i32) -> Result<Arc<Vec<Puzzle<'static>>>, String> {
+pub(super) async fn load(rating: i32) -> Result<Pool, String> {
     load_bands(bands_for(rating)).await
 }
 
-/// Fetches those of `bands` not loaded yet; returns every puzzle loaded.
-pub(super) async fn load_bands(bands: Vec<usize>) -> Result<Arc<Vec<Puzzle<'static>>>, String> {
+/// Fetches those of `bands` not loaded yet (waiting for any already on their way); returns
+/// every puzzle loaded.
+pub(super) async fn load_bands(bands: Vec<usize>) -> Result<Pool, String> {
     let need: Vec<usize> = LOADED.with(|l| {
         let mut l = l.borrow_mut();
-        let need: Vec<usize> = bands.into_iter().filter(|&i| !l.bands[i]).collect();
+        let need: Vec<usize> = bands
+            .iter()
+            .copied()
+            .filter(|&i| !l.has(i) && !l.loading[i])
+            .collect();
         for &i in &need {
-            l.bands[i] = true;
+            l.loading[i] = true;
         }
         need
     });
@@ -73,49 +103,89 @@ pub(super) async fn load_bands(bands: Vec<usize>) -> Result<Arc<Vec<Puzzle<'stat
     .await;
     LOADED.with(|l| {
         let mut l = l.borrow_mut();
-        let mut all: Vec<Puzzle<'static>> = l.all.as_ref().clone();
         for (&i, text) in need.iter().zip(texts) {
+            l.loading[i] = false;
             // Kept for the life of the page: the puzzles borrow their text from it.
             let got = text
                 .map(|t| parse_all(Box::leak(t.into_boxed_str())))
                 .unwrap_or_default();
             // A failed band (or an error page in its place) is tried again next time.
-            if got.is_empty() {
-                l.bands[i] = false;
+            if !got.is_empty() {
+                l.pool.0[i] = Some(Arc::new(got));
             }
-            all.extend(got);
         }
-        l.all = Arc::new(all);
-        if l.all.is_empty() {
+    });
+    // Bands another call is fetching: wait for them, so the caller sees them.
+    while LOADED.with(|l| bands.iter().any(|&i| l.borrow().loading[i])) {
+        crate::services::assets::sleep(100).await;
+    }
+    LOADED.with(|l| {
+        let pool = l.borrow().pool.clone();
+        if pool.is_empty() {
             Err("Couldn\u{2019}t load the puzzles. Check your connection and try again.".into())
         } else {
-            Ok(l.all.clone())
+            Ok(pool)
         }
     })
 }
 
+/// A slow or metered connection (Save-Data on, or 3G and below): no background downloads.
+fn slow_connection() -> bool {
+    let Some(c) = js_sys::Reflect::get(&crate::util::window().navigator(), &"connection".into())
+        .ok()
+        .filter(|c| c.is_object())
+    else {
+        return false;
+    };
+    let get = |k: &str| js_sys::Reflect::get(&c, &k.into()).ok();
+    get("saveData").and_then(|v| v.as_bool()).unwrap_or(false)
+        || get("effectiveType")
+            .and_then(|v| v.as_string())
+            .is_some_and(|t| matches!(t.as_str(), "slow-2g" | "2g" | "3g"))
+}
+
 thread_local! {
     pub(super) static FILLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Recently seen puzzle ids, so they don't come back straight away (kept across visits
-    /// to the page).
-    pub(super) static RECENT: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+}
+
+/// How many recently seen puzzles are kept back.
+const SEEN: usize = 200;
+
+/// Recently seen puzzle ids, so they don't come back straight away (kept across visits).
+pub(super) fn seen() -> std::collections::HashSet<String> {
+    crate::util::store_get("puz_seen")
+        .map(|s| {
+            s.split(',')
+                .filter(|x| !x.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(super) fn mark_seen(id: &str) {
+    let old = crate::util::store_get("puz_seen").unwrap_or_default();
+    let mut ids: Vec<&str> = old
+        .split(',')
+        .filter(|x| !x.is_empty() && *x != id)
+        .collect();
+    ids.push(id);
+    let from = ids.len().saturating_sub(SEEN);
+    crate::util::store_set("puz_seen", &ids[from..].join(","));
 }
 
 /// Once play has started, downloads the remaining bands one at a time, nearest to `rating`
 /// first, so puzzles keep coming after the connection drops (with the site still open).
 /// Runs once per page load; `all` gets each band as it arrives.
-pub(super) fn fill_in_background(
-    rating: i32,
-    all: RwSignal<Option<Result<Arc<Vec<Puzzle<'static>>>, String>>>,
-) {
-    if FILLING.with(|f| f.replace(true)) {
+pub(super) fn fill_in_background(rating: i32, all: RwSignal<Option<Result<Pool, String>>>) {
+    if slow_connection() || FILLING.with(|f| f.replace(true)) {
         return;
     }
     spawn_local(async move {
         let mut order: Vec<usize> = (0..PUZZLE_BANDS.len()).collect();
         order.sort_by_key(|&i| gap(rating, &PUZZLE_BANDS[i]));
         for i in order {
-            if LOADED.with(|l| l.borrow().bands[i]) {
+            if LOADED.with(|l| l.borrow().has(i)) {
                 continue;
             }
             match load_bands(vec![i]).await {
@@ -125,7 +195,7 @@ pub(super) fn fill_in_background(
                 // Offline already: stop, and try again on the next visit to Puzzles.
                 Err(_) => break,
             }
-            if !LOADED.with(|l| l.borrow().bands[i]) {
+            if !LOADED.with(|l| l.borrow().has(i)) {
                 break;
             }
         }

@@ -16,6 +16,8 @@ use shakmaty::{fen::Fen, CastlingMode, Chess, Color, Position, Square};
 const KEY: &str = "mis_deck";
 /// Positions in one sitting.
 const SESSION: usize = 10;
+/// Rows drawn with a board before "Show all".
+const FIRST_ROWS: usize = 20;
 
 pub fn deck() -> Vec<Card> {
     util::store_get(KEY)
@@ -138,6 +140,8 @@ pub fn MyMistakes() -> impl IntoView {
     let session = RwSignal::new(Vec::<String>::new());
     // Bumped when a sitting ends, so the overview reads the new schedule.
     let finished = RwSignal::new(false);
+    // Every row shown, not just the newest few.
+    let show_all = RwSignal::new(false);
 
     let start = move |ids: Vec<String>| {
         session.set(ids);
@@ -171,7 +175,7 @@ pub fn MyMistakes() -> impl IntoView {
             };
             return view! {
                 <RetryMistakes spots=spots title="Your mistakes" back="Done"
-                    note="Find a better move than the one in your game. Found first try, it waits longer before it comes back; missed, it's back tomorrow."
+                    note="Find a better move than the one you played. Get it first time and it comes back later; miss it and it\u{2019}s back tomorrow."
                     on_result=on_result again_at_end=false
                     on_close=move |_| { finished.set(true); session.set(Vec::new()); }/>
             }
@@ -250,7 +254,7 @@ pub fn MyMistakes() -> impl IntoView {
                         <div class="rv-session-text">
                             <b class="rv-next-name">{if finished.get_untracked() { "Done. All caught up." } else { "All caught up" }}</b>
                             <span class="muted">{match next {
-                                Some(d) => format!("The next ones come back {}.", in_days(d - t)),
+                                Some(d) => format!("The next ones come back {}.", in_days(d.saturating_sub(t))),
                                 None => String::new(),
                             }}</span>
                             <div class="rv-session-btns">
@@ -264,31 +268,53 @@ pub fn MyMistakes() -> impl IntoView {
         };
 
         // Newest first.
-        let mut recent: Vec<&Card> = all.iter().collect();
+        let mut recent: Vec<Card> = all.clone();
         recent.sort_by_key(|c| std::cmp::Reverse(c.day));
-        let rows = recent
-            .into_iter()
-            .map(|c| {
-                let (when, cls) = if c.is_due(t) {
-                    ("To practise".to_string(), "due")
+        let total = recent.len();
+        let row = move |c: &Card| {
+            let (when, cls) = if c.is_due(t) {
+                ("To practise".to_string(), "due")
+            } else {
+                (
+                    format!("Back {}", in_days(c.mem.due.saturating_sub(t))),
+                    "done",
+                )
+            };
+            let id = c.id.clone();
+            view! {
+                <div class=format!("rv-line {cls}")>
+                    <button class="rv-play mis-row" on:click=move |_| start(vec![id.clone()])>
+                        <span class="op-thumb mis-thumb" inner_html=thumb(c)></span>
+                        <span class="rv-name">
+                            <b>{title(c)}</b>
+                            <span class="muted small">{format!("vs {} \u{b7} {}", c.vs, ago(c.day, t))}</span>
+                        </span>
+                        <span class="rv-when"><span class="rv-state"></span>{when}</span>
+                    </button>
+                </div>
+            }
+        };
+        // Boards are costly to draw: the newest first, the rest when asked for.
+        let first = recent.iter().take(FIRST_ROWS).map(row).collect_view();
+        let rest = (total > FIRST_ROWS).then_some({
+            move || {
+                if show_all.get() {
+                    recent[FIRST_ROWS..]
+                        .iter()
+                        .map(row)
+                        .collect_view()
+                        .into_any()
                 } else {
-                    (format!("Back {}", in_days(c.mem.due - t)), "done")
-                };
-                let id = c.id.clone();
-                view! {
-                    <div class=format!("rv-line {cls}")>
-                        <button class="rv-play mis-row" on:click=move |_| start(vec![id.clone()])>
-                            <span class="op-thumb mis-thumb" inner_html=thumb(c)></span>
-                            <span class="rv-name">
-                                <b>{title(c)}</b>
-                                <span class="muted small">{format!("vs {} \u{b7} {}", c.vs, ago(c.day, t))}</span>
-                            </span>
-                            <span class="rv-when"><span class="rv-state"></span>{when}</span>
+                    view! {
+                        <button class="btn ghost mis-more" on:click=move |_| show_all.set(true)>
+                            {format!("Show all {total}")}
                         </button>
-                    </div>
+                    }
+                    .into_any()
                 }
-            })
-            .collect_view();
+            }
+        });
+        let rows = view! { {first}{rest} };
 
         view! {
             <section class="openings review-list mis">

@@ -141,7 +141,7 @@ pub fn courses_section() -> impl IntoView {
                 view! { <p class="muted small crs-how">"Pick a course: play a line step by step with arrows and the reason for each move, then play it from memory. Lines you know come back here for review after 1, 3, 7, 16 and 35 days."</p> }.into_any()
             }}
         </div>
-        <h3 class="op-section">"Courses"</h3>
+        <h2 class="op-section">"Courses"</h2>
         <div class="crs-grid">{cards}</div>
     }
 }

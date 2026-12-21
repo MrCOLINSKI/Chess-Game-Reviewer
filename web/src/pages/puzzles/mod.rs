@@ -13,7 +13,6 @@ use review_core::pgn::move_squares;
 use review_core::puzzle::{accepts, coach, move_between, rating_change, Puzzle};
 use run::*;
 use shakmaty::{Color, Position};
-use std::sync::Arc;
 use std::time::Duration;
 
 /// Pause before the opponent's reply, so the solver sees their own move land.
@@ -48,16 +47,13 @@ fn daily_band() -> usize {
     nearest_band(DAILY_RATING)
 }
 
-/// Today's puzzle from the loaded ones: a fixed band, then an index from the day.
-fn daily_pick(list: &[Puzzle<'static>]) -> Option<Puzzle<'static>> {
-    let (_, _, lo, hi) = crate::services::assets::PUZZLE_BANDS[daily_band()];
-    let mut pool: Vec<&Puzzle<'static>> = list
-        .iter()
-        .filter(|p| (lo..=hi).contains(&p.rating))
-        .collect();
+/// Today's puzzle: a fixed band (only that band, so other bands arriving later can't
+/// change it), sorted by id, then an index from the UTC day.
+fn daily_pick(loaded: &Pool) -> Option<Puzzle<'static>> {
+    let mut pool: Vec<&Puzzle<'static>> = loaded.band(daily_band())?.iter().collect();
     pool.sort_by_key(|p| p.id);
     pool.dedup_by_key(|p| p.id);
-    let day = crate::pages::learn::today() as u64;
+    let day = crate::pages::learn::utc_day() as u64;
     // Spread neighbouring days across the band.
     let i = (day.wrapping_mul(2_654_435_761) >> 7) as usize % pool.len().max(1);
     pool.get(i).map(|p| (*p).clone())
@@ -67,7 +63,7 @@ fn daily_pick(list: &[Puzzle<'static>]) -> Option<Puzzle<'static>> {
 pub fn daily_done() -> Option<bool> {
     let v = util::store_get("puz_daily")?;
     let (day, ok) = v.split_once(':')?;
-    (day.parse::<u32>().ok()? == crate::pages::learn::today()).then_some(ok == "1")
+    (day.parse::<u32>().ok()? == crate::pages::learn::utc_day()).then_some(ok == "1")
 }
 
 #[component]
@@ -75,7 +71,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
     // Theme filter ("" for all), kept between visits.
     let theme = RwSignal::new(util::store_get("puz_theme").unwrap_or_default());
     let done_today = RwSignal::new(daily_done());
-    let all = RwSignal::new(None::<Result<Arc<Vec<Puzzle<'static>>>, String>>);
+    let all = RwSignal::new(None::<Result<Pool, String>>);
     let run = RwSignal::new(None::<Run>);
     let status = RwSignal::new(Status::Waiting);
     let selected = RwSignal::new(None::<u8>);
@@ -90,6 +86,8 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
     let played = RwSignal::new(stored("puz_played", 0u32));
     let streak = RwSignal::new(stored("puz_streak", 0u32));
     let delta = RwSignal::new(None::<i32>);
+    // The daily puzzle opened again after it was done today: shown finished.
+    let revisit = RwSignal::new(false);
     // The rating change made by this attempt (cleared on Retry and Again).
     let fresh = RwSignal::new(None::<i32>);
     let started = RwSignal::new(js_sys::Date::now());
@@ -123,7 +121,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         // (The daily puzzle needs its own band.)
         let have = LOADED.with(|l| {
             let l = l.borrow();
-            Some(l.all.clone()).filter(|a| !a.is_empty() && (!daily || l.bands[daily_band()]))
+            Some(l.pool.clone()).filter(|a| !a.is_empty() && (!daily || l.has(daily_band())))
         });
         if let Some(have) = have {
             all.set(Some(Ok(have)));
@@ -171,15 +169,23 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         // The daily puzzle is unrated: it only records how today's went.
         if daily {
             if daily_done().is_none() {
-                let day = crate::pages::learn::today();
+                let day = crate::pages::learn::utc_day();
                 util::store_set("puz_daily", &format!("{day}:{}", u8::from(won)));
                 done_today.set(Some(won));
             }
             return;
         }
-        let Some(pr) = run.with_untracked(|r| r.as_ref().map(|r| r.puzzle.rating as i32)) else {
+        let Some((pr, id)) =
+            run.with_untracked(|r| r.as_ref().map(|r| (r.puzzle.rating as i32, r.puzzle.id)))
+        else {
             return;
         };
+        // Back after the solution page on Lichess: this one is already settled.
+        util::history_set("pz_done", id);
+        // Another tab may have moved these since this page read them.
+        rating.set(stored("puz_rating", START_RATING));
+        played.set(stored("puz_played", 0u32));
+        streak.set(stored("puz_streak", 0u32));
         let d = rating_change(rating.get_untracked(), pr, won, played.get_untracked());
         rating.update(|r| *r = (*r + d).max(100));
         played.update(|p| *p += 1);
@@ -194,6 +200,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
     // Set up the current puzzle from its start (also used by Retry).
     let begin = move || {
         token.update(|t| *t += 1);
+        revisit.set(false);
         run.update(|r| {
             if let Some(r) = r {
                 r.step = 0;
@@ -238,13 +245,13 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         }
         let r = rating.get_untracked();
         let th = theme.get_untracked();
-        let seen = RECENT.with(|v| v.borrow().clone());
+        let seen = seen();
         let pick = [75, 150, 300, 600, 5000].iter().find_map(|&w| {
             let pool: Vec<&Puzzle<'static>> = list
                 .iter()
                 .filter(|p| {
                     (p.rating as i32 - r).abs() <= w
-                        && !seen.contains(&p.id)
+                        && !seen.contains(p.id)
                         && (th.is_empty() || p.themes.contains(&th.as_str()))
                 })
                 .collect();
@@ -255,7 +262,8 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
             // None with this theme among the puzzles loaded so far: fetch the rest, then
             // try again (or drop the theme if there really are none).
             if !th.is_empty() {
-                let pending = LOADED.with(|l| l.borrow().bands.iter().any(|b| !b));
+                // Bands still to come (or on their way) may have some.
+                let pending = LOADED.with(|l| l.borrow().pool.0.iter().any(|b| b.is_none()));
                 if pending {
                     spawn_local(async move {
                         let every = (0..crate::services::assets::PUZZLE_BANDS.len()).collect();
@@ -276,13 +284,9 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
             }
             return;
         };
-        RECENT.with(|v| {
-            let mut v = v.borrow_mut();
-            v.push(pick.id);
-            if v.len() > 50 {
-                v.remove(0);
-            }
-        });
+        mark_seen(pick.id);
+        // Kept in this history entry, so coming Back (from Lichess, say) reopens it.
+        util::history_set("pz", pick.id);
         run.set(Run::new(pick));
         rated.set(true);
         delta.set(None);
@@ -299,12 +303,59 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
 
     next_again.set_value(Some(std::rc::Rc::new(next)));
 
+    // Today's puzzle, already done: open it finished, solved or with the solution shown.
+    let show_done = move || {
+        let Some(won) = daily_done() else {
+            return false;
+        };
+        let Some(p) = all.with_untracked(|a| match a {
+            Some(Ok(pool)) => daily_pick(pool),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let Some(mut r) = Run::new(&p) else {
+            return false;
+        };
+        r.step = r.line.len();
+        run.set(Some(r));
+        rated.set(false);
+        revisit.set(true);
+        status.set(if won {
+            Status::Solved
+        } else {
+            Status::Revealed
+        });
+        true
+    };
+
+    // Back on this history entry (from Lichess, say): the puzzle that was on the board.
+    let restore = move || {
+        let Some(id) = util::history_get("pz") else {
+            return false;
+        };
+        let Some(p) = all.with_untracked(|a| match a {
+            Some(Ok(pool)) => pool.iter().find(|p| p.id == id).cloned(),
+            _ => None,
+        }) else {
+            return false;
+        };
+        run.set(Run::new(&p));
+        // Rated once only: a settled puzzle stays settled.
+        rated.set(util::history_get("pz_done").as_deref() != Some(p.id));
+        delta.set(None);
+        begin();
+        true
+    };
+
     // The first puzzle, once some are loaded (more arriving later doesn't skip it).
     let first_shown = StoredValue::new(false);
     Effect::new(move |_| {
         if matches!(all.get(), Some(Ok(_))) && !first_shown.get_value() {
             first_shown.set_value(true);
-            next();
+            if !(daily && show_done()) && !restore() {
+                next();
+            }
             fill_in_background(rating.get_untracked(), all);
         }
     });
@@ -451,6 +502,11 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         let correct =
             run.with(|r| r.as_ref().is_some_and(|r| r.step > 1)) && verdict.get().is_none();
         let (title, text, cls) = match status.get() {
+            Status::Solved if daily && revisit.get() => (
+                "Solved".to_string(),
+                "Solved today. A new one comes tomorrow.".to_string(),
+                "good",
+            ),
             Status::Solved if daily => (
                 "Solved!".to_string(),
                 "That\u{2019}s today\u{2019}s puzzle done. A new one comes tomorrow.".to_string(),
@@ -555,6 +611,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
 
     view! {
         <section class="puzzles">
+            <h1 class="visually-hidden">{if daily { "Daily puzzle" } else { "Puzzles" }}</h1>
             {move || match phase.get() {
                 None => view! { <div class="loading-page"><div class="spinner"></div><p class="muted">"Loading puzzles…"</p></div> }.into_any(),
                 Some(Err(e)) => view! {
@@ -564,7 +621,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                     <div class="pz-layout">
                         // data-step: line moves on the board (lets tests wait for a reply).
                         <div class="pz-main" data-step=move || run.with(|r| r.as_ref().map_or(0, |r| r.step))>
-                            {bubble}
+                            <div class="pz-live" aria-live="polite" aria-atomic="true">{bubble}</div>
                             <PlayBoard html=Signal::derive(board) flipped=black selected=selected lifted=lifted piece_at=piece_at on_square=tap side=Signal::derive(side)/>
                         </div>
                         <div class="panel pz-panel">
@@ -572,7 +629,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                                 <div class="pz-status pz-daily-head">
                                     <div class="pz-rating">
                                         <span><span class="pz-daily-title">"Daily puzzle"</span><span class="pz-rating-lbl">{daily_date()}" \u{b7} the same for everyone, unrated"</span></span>
-                                        <span class="pz-timer">{timer}</span>
+                                        {move || (!revisit.get()).then(|| view! { <span class="pz-timer">{timer}</span> })}
                                     </div>
                                 </div>
                             })}
@@ -600,7 +657,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                                         next();
                                     } prop:value=move || theme.get()>
                                         {THEMES.iter().map(|&(tag, label)| view! {
-                                            <option value=tag selected=move || theme.get() == tag>{label}</option>
+                                            <option value=tag>{label}</option>
                                         }).collect_view()}
                                     </select>
                                 </label>
