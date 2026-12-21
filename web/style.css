@@ -345,7 +345,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .profile { display: flex; align-items: center; gap: 12px; }
 .avatar { width: 48px; height: 48px; border-radius: var(--radius); object-fit: cover; background: var(--surface-2); }
 .avatar.ph { display: grid; place-items: center; font-weight: 700; font-size: 20px; background: var(--accent-soft); color: var(--accent); }
-.p-name { font-family: var(--font-display); font-size: 24px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.p-name { font-family: var(--font-display); font-size: 24px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin: 0; line-height: 1.25; }
 .title-tag { background: var(--loss); color: #fff; font-size: 12px; padding: 1px 6px; border-radius: var(--r-sm); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -398,7 +398,8 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 /* review */
 .review-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .rh-title { flex: 1; min-width: 220px; }
-.rh-title h2 { margin: 0; font-size: 21px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.rh-title h1 { margin: 0; font-size: 21px; line-height: 1.25; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.rv-names { min-width: 0; }
 .result-tag { font-size: 12.5px; background: var(--surface-2); padding: 1px 7px; border-radius: var(--r-sm); color: var(--muted); }
 .opening { font-size: 13px; color: var(--text); margin-top: 2px; }
 .opening-now { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); padding: 0 2px; }
@@ -413,7 +414,8 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .ptext { position: relative; font-size: 12.5px; line-height: 22px; padding: 0 10px; font-variant-numeric: tabular-nums; }
 .rh-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .rh-side .progress { height: 20px; margin: 0; width: 280px; max-width: 100%; }
-.rh-side .ptext { line-height: 20px; font-size: 12.5px; white-space: nowrap; }
+.rh-side .ptext { display: block; line-height: 20px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rh-retry { white-space: nowrap; }
 .rh-side .progress.done { width: auto; }
 .rh-side .progress.done .ptext { padding: 0; }
 .engine-err { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; margin: -6px 0 14px; border: 1px solid var(--loss); border-radius: var(--r-ctl); color: var(--loss); font-size: 14px; }
@@ -553,8 +555,46 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
   .opening-now { white-space: nowrap; min-height: 22px; }
   .board-col { order: 0; }
   .graph, .movelist, .summary { order: 1; align-self: stretch; width: 100%; }
-  .rh-title h2 { font-size: 18px; }
-  .rh-side { width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  /* Compact header: Back beside the title and date, then the progress; where the game
+     left the book and the depth / "Open on" tools go below the summary. */
+  .review { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }
+  .review-head, .rh-title, .rh-side { display: contents; }
+  .review-head > .btn.ghost { grid-column: 1; grid-row: 1 / span 2; padding-left: 6px; padding-right: 8px; }
+  .rv-title { grid-column: 2; grid-row: 1; }
+  .rv-sub { grid-column: 2; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rh-title h1 { font-size: 18px; flex-wrap: nowrap; gap: 8px; }
+  .rv-names { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .result-tag { flex: none; }
+  .review > *, .review-head > *, .rh-title > *, .rh-side > * { grid-column: 1 / -1; }
+  .review-head > .btn.ghost { grid-column: 1; }
+  .rv-title, .rv-sub { grid-column: 2; }
+  .review.has-now .opening { display: none; }
+  .opening { order: 1; }
+  .rh-side .progress, .rh-retry { order: 2; margin-top: 8px; width: 100%; }
+  .rh-retry { justify-content: center; }
+  .engine-err { order: 3; margin: 8px 0 0; }
+  .review-grid { order: 4; margin-top: 10px; }
+  .left-book { order: 5; margin-top: 14px; }
+  .rh-tools { order: 6; margin-top: 10px; }
+  .comment, .opening-now { align-self: stretch; }
+}
+/* Tablets upright: one column like the puzzles, so the board can use the screen's width. */
+@media (orientation: portrait) and (min-width: 760px) and (max-width: 1100px) {
+  .review-grid { display: flex; flex-direction: column; gap: 12px; }
+  .review-grid > .panel { display: contents; }
+  .opening-now { order: -2; align-self: stretch; }
+  .comment { order: -1; align-self: stretch; }
+  .board-col { order: 0; align-self: center; width: min(100%, calc(100vh - 420px)); width: min(100%, calc(100svh - 420px)); max-width: none; }
+  .graph, .movelist, .summary { order: 1; align-self: stretch; }
+}
+/* Short phones (an iPhone with Safari's bars showing): the board shrinks a little so the
+   comment, names, board and controls fit on the screen together. */
+@media (max-width: 759px) and (max-height: 740px) {
+  .page:has(> .review) { padding-top: 8px; }
+  .review-grid { gap: 8px; }
+  .board-col { gap: 4px; align-self: center; max-width: max(280px, calc(100vh - 340px)); max-width: max(280px, calc(100svh - 340px)); }
+  .board-col .btn.icon { height: 46px; }
+  .comment { height: 60px; }
 }
 
 /* Phones held sideways: fit the board to the screen height, panel beside it. */
@@ -1033,7 +1073,7 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 /* Review: a long name on an accuracy card ends in "…"; the dot and rating always show */
 .acc-name { gap: 0; }
 .acc-name .dot { flex: none; margin-right: 6px; }
-.acc-name .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.acc-name .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acc-name .rt { flex: none; margin-left: 4px; }
 
 /* retry your mistakes */
@@ -1045,7 +1085,8 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 .retry-open { margin-top: 12px; width: 100%; justify-content: center; }
 .retry-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .retry-head { justify-content: space-between; }
-.retry-head h2 { margin: 0; order: 3; flex-basis: 100%; font-size: 22px; }
+.retry-head h1 { margin: 0; order: 3; flex-basis: 100%; font-size: 22px; }
+.retry-head h1:focus { outline: none; }
 .retry-done { max-width: 420px; margin: 32px auto; text-align: center; padding: 24px; }
 .retry-score { font-family: var(--font-display); font-size: 40px; font-weight: 700; margin: 0 0 4px; }
 .retry-done .row { display: flex; gap: 10px; justify-content: center; margin-top: 16px; }
@@ -1087,9 +1128,7 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 
 /* Phones and tablets (narrow panel): the rating gets its own line so names are not cut off. */
 @media (max-width: 980px) {
-  .acc-name { flex-wrap: wrap; white-space: normal; }
-  .acc-name .nm { white-space: nowrap; max-width: calc(100% - 16px); }
-  .acc-name .rt { flex: 0 0 100%; margin-left: 0; font-weight: 500; font-size: 12px; }
+  .acc-name .rt { font-weight: 500; font-size: 12px; }
 }
 
 /* Home: players searched before */

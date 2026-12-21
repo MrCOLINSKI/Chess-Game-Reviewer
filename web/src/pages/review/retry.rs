@@ -123,6 +123,21 @@ pub fn RetryMistakes(
     let lifted = RwSignal::new(None::<u8>);
     // First try at each position: found (true) or not.
     let found = RwSignal::new(vec![None::<bool>; total]);
+    // Keyboard and screen readers start at the heading; Escape closes (unless it is
+    // putting down a picked-up piece first).
+    let heading = NodeRef::<leptos::html::H1>::new();
+    Effect::new(move |_| {
+        if let Some(h) = heading.get() {
+            let _ = h.focus();
+        }
+    });
+    let esc = window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.key() == "Escape" && !ev.default_prevented() && selected.get_untracked().is_none() {
+            ev.prevent_default();
+            on_close.run(());
+        }
+    });
+    on_cleanup(move || esc.remove());
     let token = StoredValue::new(0u32);
 
     let spot = {
@@ -401,7 +416,7 @@ pub fn RetryMistakes(
         <section class="retry">
             <div class="retry-head">
                 <button class="btn ghost" on:click=move |_| on_close.run(())><Ico name="back"/>{back}</button>
-                <h2>{title}</h2>
+                <h1 node_ref=heading tabindex="-1">{title}</h1>
                 <span class="muted small" data-retry-step=move || idx.get()>{progress}</span>
             </div>
             {move || if st.get() == St::Finished {
@@ -427,7 +442,7 @@ pub fn RetryMistakes(
                 view! {
                     <div class="pz-layout">
                         <div class="pz-main">
-                            {bubble}
+                            <div class="pz-live" aria-live="polite" aria-atomic="true">{bubble}</div>
                             <PlayBoard html=Signal::derive(board) flipped=flipped selected=selected lifted=lifted piece_at=piece_at on_square=on_square side=Signal::derive(side)/>
                         </div>
                         <div class="panel pz-panel">
