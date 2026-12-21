@@ -45,8 +45,18 @@ impl Card {
         self.mem.due <= today
     }
     /// After a try: first-time solves wait longer each time, misses come back tomorrow.
+    /// A new card found at the first look is known already: it skips the next-day check
+    /// (else a find and a miss would both bring it back tomorrow).
     pub fn after_try(&mut self, solved: bool, today: u32) {
-        self.mem = self.mem.after_drill(u32::from(!solved), today);
+        let from = if solved && self.mem.level == 0 {
+            Memory {
+                level: 1,
+                due: today,
+            }
+        } else {
+            self.mem
+        };
+        self.mem = from.after_drill(u32::from(!solved), today);
     }
     /// Move number as written before the move: "23." for White, "23..." for Black.
     pub fn move_no(&self) -> String {
@@ -273,11 +283,25 @@ mod tests {
         let mut c = card("a:2", 0, 100, 100);
         assert!(c.is_due(100));
         c.after_try(true, 100);
-        assert_eq!(c.mem, Memory { level: 1, due: 101 });
+        // Found first time: back in 3 days, not tomorrow like a miss.
+        assert_eq!(c.mem, Memory { level: 2, due: 103 });
+        // Practised early and found again: no change.
         c.after_try(true, 101);
-        assert_eq!(c.mem.level, 2);
+        assert_eq!(c.mem, Memory { level: 2, due: 103 });
+        c.after_try(true, 103);
+        assert_eq!(c.mem, Memory { level: 3, due: 110 });
         c.after_try(false, 104);
         assert_eq!(c.mem, Memory { level: 1, due: 105 });
+        // A new card missed comes back tomorrow; found the next day, it waits 3 days.
+        let mut m = card("b:2", 0, 100, 100);
+        m.after_try(false, 100);
+        assert_eq!(m.mem, Memory { level: 1, due: 101 });
+        m.after_try(true, 101);
+        assert_eq!(m.mem, Memory { level: 2, due: 104 });
+        // Merging picks up the day of the last try for a card skipped ahead.
+        let mut n = card("c:2", 0, 100, 100);
+        n.after_try(true, 100);
+        assert_eq!(n.mem.drilled_on(), 100);
         let deck = vec![
             card("x", 1, 99, 90),
             card("y", 0, 100, 100),
