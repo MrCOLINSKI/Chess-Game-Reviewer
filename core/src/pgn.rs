@@ -328,7 +328,7 @@ fn lenient_move(pos: &Chess, mode: CastlingMode, tok: &str) -> Option<Move> {
             forms.push(format!("{from}{to}{promo}"));
             forms.push(format!("{piece}{from}{to}{promo}"));
         }
-        if forms.iter().any(|f| *f == want) {
+        if forms.contains(&want) {
             if found.is_some_and(|f| f != m) {
                 return None;
             }

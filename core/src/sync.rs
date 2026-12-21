@@ -184,6 +184,68 @@ mod tests {
     }
 
     #[test]
+    fn puzzles_follow_the_side_with_more_games() {
+        let a = p(&[
+            ("puz_rating", "1200"),
+            ("puz_played", "30"),
+            ("puz_streak", "5"),
+        ]);
+        let b = p(&[("puz_rating", "1500"), ("puz_played", "31")]);
+        let m = merge(&a, &b);
+        assert_eq!(m["puz_rating"], "1500");
+        assert_eq!(m["puz_played"], "31");
+        // The winning side had no streak: it isn't borrowed from the other.
+        assert!(!m.contains_key("puz_streak"));
+        // A tie keeps the local side.
+        let c = p(&[("puz_rating", "800"), ("puz_played", "30")]);
+        assert_eq!(merge(&a, &c)["puz_rating"], "1200");
+        assert_eq!(merge(&c, &a)["puz_rating"], "800");
+        // Unreadable counts count as none.
+        let junk = p(&[("puz_rating", "2000"), ("puz_played", "lots")]);
+        assert_eq!(merge(&junk, &a)["puz_rating"], "1200");
+    }
+
+    #[test]
+    fn lines_and_openings_union() {
+        let a = p(&[("crs_mem", "a/0:1:10;b/0:3:50"), ("op_learned", "3, 1,x,")]);
+        let b = p(&[("crs_mem", "b/0:2:40;c/1:1:7"), ("op_learned", "2,3")]);
+        let m = merge(&a, &b);
+        let mem = parse_memory(&m["crs_mem"]);
+        let keys: Vec<&str> = mem.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["a/0", "b/0", "c/1"]);
+        // b/0: drilled on day 43 (50 - 7) beats day 37 (40 - 3).
+        assert_eq!(mem[1].1, Memory { level: 3, due: 50 });
+        assert_eq!(m["op_learned"], "1,2,3");
+    }
+
+    #[test]
+    fn games_log_dedupes_and_prefs_stay_local() {
+        let entry = |id: &str, day: u32, acc: &str| format!("{id}|w|1|{acc}|{day}|Italian Game");
+        let a = p(&[
+            (
+                "games_log",
+                &format!("{};{}", entry("g1", 10, ""), entry("g2", 11, "80")),
+            ),
+            ("theme", "dark"),
+        ]);
+        let b = p(&[
+            (
+                "games_log",
+                &format!("{};{}", entry("g1", 12, "90"), entry("g3", 9, "")),
+            ),
+            ("board_colour", "green"),
+        ]);
+        let m = merge(&a, &b);
+        let log = crate::played::parse(&m["games_log"]);
+        let ids: Vec<&str> = log.iter().map(|g| g.id.as_str()).collect();
+        // One entry per game, oldest first; g1 keeps its later record.
+        assert_eq!(ids, ["g3", "g2", "g1"]);
+        assert_eq!(log[2].accuracy, Some(90));
+        // Settings aren't progress: neither device's are synced.
+        assert!(m.keys().all(|k| KEYS.contains(&k.as_str())));
+    }
+
+    #[test]
     fn drill_day_from_due() {
         assert_eq!(Memory { level: 0, due: 0 }.drilled_on(), 0);
         assert_eq!(Memory::default().after_drill(0, 100).drilled_on(), 100);

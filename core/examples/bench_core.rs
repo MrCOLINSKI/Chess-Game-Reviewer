@@ -66,7 +66,21 @@ fn main() {
 }
 
 fn puzzles() {
-    let text = std::fs::read_to_string("web/assets/puzzles.txt").unwrap();
+    // The puzzle set ships as numbered chunks: read them all, in order.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/assets/puzzles");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "txt"))
+        .collect();
+    files.sort();
+    let mut text = String::new();
+    for f in &files {
+        text.push_str(&std::fs::read_to_string(f).unwrap());
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+    }
     let t = Instant::now();
     let all = review_core::puzzle::parse_all(&text);
     println!("puzzles: {} parsed in {:?}", all.len(), t.elapsed());

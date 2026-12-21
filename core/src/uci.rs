@@ -77,6 +77,10 @@ pub fn collect(output: &[String]) -> EngineResult {
     for l in output {
         if let Some(info) = parse_info(l) {
             let idx = info.multipv.saturating_sub(1) as usize;
+            // Stockfish allows at most 256 lines; anything past that is garbage.
+            if idx >= 256 {
+                continue;
+            }
             if slots.len() <= idx {
                 slots.resize(idx + 1, None);
             }
@@ -237,6 +241,10 @@ mod tests {
         let r = collect(&full);
         assert_eq!(r.lines.len(), 2);
         assert_eq!(r.lines[1].pv[0], "d2d4");
+
+        // A huge multipv index doesn't allocate or count.
+        full.push("info depth 2 multipv 4000000000 score cp 1 pv a2a3".into());
+        assert_eq!(collect(&full).lines.len(), 2);
     }
 
     #[test]
