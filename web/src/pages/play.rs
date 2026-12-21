@@ -277,6 +277,17 @@ pub fn Play() -> impl IntoView {
         save();
     };
 
+    // Before the player's first move there's nothing to resign: back to the settings.
+    let fresh = move || moves.with(Vec::len) <= usize::from(side.get() == Color::Black);
+    let abort = move || {
+        token.update(|t| *t += 1);
+        thinking.set(false);
+        premove.set(None);
+        selected.set(None);
+        util::store_remove(SAVE);
+        playing.set(false);
+    };
+
     let review = move |_| {
         let s = side.get_untracked();
         let bot = format!("Stockfish ({})", level_label(elo.get_untracked()));
@@ -496,6 +507,17 @@ pub fn Play() -> impl IntoView {
         }
     };
 
+    // The newest move stays in view once the list scrolls.
+    let list_el = NodeRef::<leptos::html::Ol>::new();
+    Effect::new(move |_| {
+        sans.track();
+        request_animation_frame(move || {
+            if let Some(el) = list_el.get_untracked() {
+                el.set_scroll_top(el.scroll_height());
+            }
+        });
+    });
+
     let game_panel = move || {
         let bot = move || format!("Stockfish \u{b7} {}", level_label(elo.get()));
         view! {
@@ -508,7 +530,7 @@ pub fn Play() -> impl IntoView {
                 {move || (error.get().is_some() && over.get().is_none()).then(|| view! {
                     <button class="btn pl-retry" on:click=move |_| engine_turn()>"Retry"</button>
                 })}
-                <ol class="pl-moves">{move_list}</ol>
+                <ol class="pl-moves" node_ref=list_el aria-label="Moves">{move_list}</ol>
                 {move || if over.get().is_some() {
                     view! {
                         <div class="pl-actions">
@@ -521,8 +543,8 @@ pub fn Play() -> impl IntoView {
                         <div class="pz-toolbar">
                             <button class="pz-tool" on:click=takeback disabled=move || moves.with(Vec::is_empty) || (moves.with(Vec::len) == 1 && side.get() == Color::Black)>
                                 <span class="pz-tool-ico"><Ico name="restart"/></span>"Take back"</button>
-                            <button class="pz-tool pl-resign" on:click=resign disabled=move || moves.with(Vec::is_empty)>
-                                <span class="pz-tool-ico" inner_html=crate::ui::icons::ui("cross")></span>"Resign"</button>
+                            <button class="pz-tool pl-resign" on:click=move |ev| if fresh() { abort() } else { resign(ev) }>
+                                <span class="pz-tool-ico" inner_html=crate::ui::icons::ui("cross")></span>{move || if fresh() { "Cancel" } else { "Resign" }}</button>
                         </div>
                     }.into_any()
                 }}

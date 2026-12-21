@@ -1142,7 +1142,7 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 .pl-moves li { display: grid; grid-template-columns: 2.4em 1fr 1fr; }
 .pl-no { color: var(--muted); }
 .pl-actions { display: flex; gap: 8px; }
-.pl-actions .btn { flex: 1; }
+.pl-actions .btn { flex: 1; justify-content: center; }
 @media (max-width: 760px) { .pl-moves { max-height: 160px; } }
 .pl-retry { align-self: flex-start; }
 /* Phones held sideways: the board as tall as the screen allows, the game panel beside it. */
