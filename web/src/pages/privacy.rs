@@ -44,14 +44,14 @@ pub fn Privacy() -> impl IntoView {
                     <li><b>"A check for your password, not the password."</b>" Your browser scrambles the password before sending it, and the server scrambles it again, so nobody can read it back, us included."</li>
                     <li><b>"Your progress"</b>": puzzle rating, opening lines, streaks and settings, any chess.com or Lichess names you link, and the openings and mistakes saved from games you reviewed (the position, the move and your opponent\u{2019}s username)."</li>
                     <li><b>"Your picture"</b>", if you add one."</li>
-                    <li><b>"Sign-in sessions"</b>", which expire after 180 days."</li>
+                    <li><b>"Sign-in sessions"</b>", which expire after about six months without use."</li>
                 </ul>
-                <p>"To stop spam and password guessing, your IP address is kept briefly next to sign-ups (one hour) and failed sign-ins (15 minutes), then deleted automatically."</p>
+                <p>"To stop spam and password guessing, your IP address is kept briefly next to sign-ups (one hour) and sign-ins (15 minutes), then deleted automatically."</p>
             </section>
 
             <section>
                 <h2>"Deleting it"</h2>
-                <p>"Delete your profile any time from the Profile page: your username, password check, progress, picture and sessions are removed straight away. Progress on your device stays until you clear it."</p>
+                <p>"Delete your profile any time from the Profile page: your username, password check, progress and picture are removed straight away, and every sign-in stops working. Progress on your device stays until you clear it."</p>
                 <button class="btn" on:click=move |_| go(Route::Account)>"Go to Profile"</button>
             </section>
 
