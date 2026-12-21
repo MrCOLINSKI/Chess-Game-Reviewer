@@ -129,6 +129,8 @@ pub fn valid_picture(p: &str) -> bool {
 fn reply(body: Value, status: u16) -> Result<Response> {
     let mut r = Response::from_json(&body)?.with_status(status);
     r.headers_mut().set("cache-control", "no-store")?;
+    // Worker responses don't get the site's _headers rules.
+    r.headers_mut().set("x-content-type-options", "nosniff")?;
     Ok(r)
 }
 
