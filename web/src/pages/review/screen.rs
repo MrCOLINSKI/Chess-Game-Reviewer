@@ -500,7 +500,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                         </select>
                         {link.map(|l| {
                             let site = if l.contains("lichess.org") { "Lichess" } else { "chess.com" };
-                            view! { <a class="btn ghost sm" href=l target="_blank" rel="noopener">{format!("Open on {site}")}<Ico name="external"/></a> }
+                            view! { <a class="btn ghost sm" href=l>{format!("Open on {site}")}<Ico name="external"/></a> }
                         })}
                     </div>
                     <div class="progress" class:done=move || refined.get() == progress.get().1>

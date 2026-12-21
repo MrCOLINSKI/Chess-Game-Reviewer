@@ -499,7 +499,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                 view! {
                     <div class="pz-meta">
                         <span>"Puzzle rated "<b>{p.rating}</b></span>
-                        <a href=format!("https://lichess.org/training/{}", p.id) target="_blank" rel="noopener">"Lichess #"{p.id}</a>
+                        <a href=format!("https://lichess.org/training/{}", p.id)>"Lichess #"{p.id}</a>
                     </div>
                     {done().then(|| view! { <div class="muted small">{p.themes.iter().map(|t| theme_label(t)).collect::<Vec<_>>().join(" · ")}</div> })}
                 }
