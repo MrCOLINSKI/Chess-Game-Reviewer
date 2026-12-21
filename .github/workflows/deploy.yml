@@ -1,6 +1,7 @@
 # Builds on every push to main and uploads web/dist to the Cloudflare Pages projects
 # (direct upload: the projects don't build from Git themselves). hindsight-chess is the
-# main address; hindsight (hindsight-5ru.pages.dev) is the old one, kept for old links.
+# main address; hindsight (hindsight-5ru.pages.dev) is the old one, kept for old links. That
+# old project may no longer exist on the account, so a failure there only warns.
 name: Deploy to Cloudflare Pages
 on:
   push:
@@ -53,8 +54,11 @@ jobs:
           wr pages project create hindsight-chess --production-branch=main >/dev/null 2>&1 || true
           deploy() { # project host
             for attempt in 1 2 3; do
-              wr pages deploy "$out" --project-name="$1" \
-                --branch=main --commit-message="$msg" --commit-dirty=false
+              if ! wr pages deploy "$out" --project-name="$1" \
+                --branch=main --commit-message="$msg" --commit-dirty=false; then
+                echo "::warning::$1 attempt $attempt: wrangler failed"
+                continue
+              fi
               for i in $(seq 1 9); do
                 got=$(curl -s "https://$2/version.txt?v=$GITHUB_SHA-$attempt-$i" | head -c 64)
                 [ "$got" = "$want" ] && echo "live on https://$2: $got" && return 0
@@ -62,9 +66,11 @@ jobs:
               done
               echo "::warning::$1 attempt $attempt: https://$2 serves $got, expected $want"
             done
-            echo "::error::https://$2 never served this build"
             return 1
           }
-          # The main address, then the old one (kept up to date so old links still work).
-          deploy hindsight-chess hindsight-chess.pages.dev
-          deploy hindsight hindsight-5ru.pages.dev
+          # The main address, then the old one (kept up to date so old links still work). The old
+          # project may be gone from the account: warn, don't fail the job.
+          deploy hindsight-chess hindsight-chess.pages.dev \
+            || { echo "::error::https://hindsight-chess.pages.dev never served this build"; exit 1; }
+          deploy hindsight hindsight-5ru.pages.dev \
+            || echo "::warning::the old project 'hindsight' (hindsight-5ru.pages.dev) was not updated"
