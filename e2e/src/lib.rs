@@ -149,6 +149,18 @@ impl Tab {
         // starts. Offline use is checked in a real browser, see docs/development.md.)
         page.execute(SetBypassServiceWorkerParams::new(true))
             .await?;
+        // E2E_CPU_SLOWDOWN=4: a slower machine (like CI's), to catch timing bugs locally.
+        if let Some(rate) = std::env::var("E2E_CPU_SLOWDOWN")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+        {
+            page.execute(
+                chromiumoxide::cdp::browser_protocol::emulation::SetCpuThrottlingRateParams::new(
+                    rate,
+                ),
+            )
+            .await?;
+        }
         let tab = Tab {
             page: page.clone(),
             routes: Arc::default(),

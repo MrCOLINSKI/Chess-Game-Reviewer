@@ -231,7 +231,12 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             .is_some_and(|t| matches!(t.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
         // Leave typing and browser shortcuts (Ctrl+F, Alt+←, …) alone, and the hidden
         // review while its mistakes are being retried.
-        if typing || ev.ctrl_key() || ev.meta_key() || ev.alt_key() || retrying.get_untracked() {
+        if typing
+            || ev.ctrl_key()
+            || ev.meta_key()
+            || ev.alt_key()
+            || retrying.try_get_untracked().unwrap_or(true)
+        {
             return;
         }
         match ev.key().as_str() {

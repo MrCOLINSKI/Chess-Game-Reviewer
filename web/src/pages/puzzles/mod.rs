@@ -294,7 +294,8 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                     if let Ok(more) = load_bands(every).await {
                         let _ = all.try_set(Some(Ok(more)));
                     }
-                    if let Some(f) = next_again.get_value() {
+                    // The page may have gone while the puzzles loaded.
+                    if let Some(f) = next_again.try_get_value().flatten() {
                         f();
                     }
                 });
