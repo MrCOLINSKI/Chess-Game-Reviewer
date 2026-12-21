@@ -715,6 +715,9 @@ async fn main() -> anyhow::Result<()> {
             "https://api.chess.com/pub/player/shutdown" => Some(Reply::json(&serde_json::json!({
                 "username": "shutdown", "status": "closed:fair_play_violations",
             }))),
+            u if u.starts_with("https://api.chess.com/pub/player/lichessuser") => {
+                Some(Reply::Fake(404, "application/json", "{}".into()))
+            }
             "https://api.chess.com/pub/player/flaky" => {
                 Some(Reply::Fake(503, "text/plain", "busy".into()))
             }
@@ -757,6 +760,20 @@ async fn main() -> anyhow::Result<()> {
                 recent().await
             ),
         );
+        // Not on chess.com but on Lichess: one tap looks there, and it's kept as a Lichess name.
+        search("lichessuser").await?;
+        p.click(".empty button", "Look on Lichess").await?;
+        p.wait(".game:not(.skeleton)").await?;
+        home().await?;
+        run.check(
+            p.wait_for(".rp", "LichessUser", 10).await
+                && recent().await == "l:LichessUser,c:TestUser",
+            format!(
+                "recent: a name found on the other site is kept for that site ({:?})",
+                recent().await
+            ),
+        );
+        p.click(".site-opt", "chess.com").await?;
         // Saved by an earlier visit (or an older version): gone, junk, closed, unreachable,
         // a second spelling, and a Lichess player spelt in lower case.
         p.eval("localStorage.setItem('recent_players', 'c:nobody,c:Bad Name,c:Shutdown,x:what,c:flaky,c:NOBODY,l:lichessuser')").await?;

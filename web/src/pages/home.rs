@@ -42,7 +42,7 @@ pub fn Home() -> impl IntoView {
         let u = clean_username(&input);
         if !u.is_empty() {
             // Saved to Recent once the site confirms the player exists (see `player_found`).
-            set_pending(site.get_untracked(), &as_typed(&input, &u));
+            searched(site.get_untracked(), &as_typed(&input, &u));
             go(Route::Games {
                 site: site.get_untracked(),
                 user: u,
@@ -439,7 +439,8 @@ thread_local! {
     static PENDING_MEM: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-fn set_pending(site: Site, typed: &str) {
+/// A search for `typed` on `site`: it joins Recent once the site confirms the player.
+pub fn searched(site: Site, typed: &str) {
     let v = format!("{}:{typed}", site_code(site));
     util::session_set(PENDING, &v);
     PENDING_MEM.with(|p| *p.borrow_mut() = Some(v));

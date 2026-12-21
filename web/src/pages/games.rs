@@ -169,6 +169,7 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
     let user_hdr = user.clone();
     let user_sel = user.clone();
     let user_list = user.clone();
+    let user_other = user.clone();
 
     let on_month = move |ev: leptos::ev::Event| {
         let v = event_target_value(&ev);
@@ -208,6 +209,26 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
 
             {move || match months.get() {
                 None => view! { <SkeletonList/> }.into_any(),
+                // No such player here: they may play on the other site.
+                Some(Err(e)) if !e.retry && has_user => {
+                    let other = if site == Site::Lichess { Site::ChessCom } else { Site::Lichess };
+                    let u = user_other.clone();
+                    let look = move |_| {
+                        other.remember();
+                        home::searched(other, &u);
+                        go(Route::Games { site: other, user: u.clone(), month: None });
+                    };
+                    view! {
+                        <div class="empty">
+                            <div class="empty-ico" inner_html=crate::ui::icons::piece("bk")></div>
+                            <p>{e.msg}</p>
+                            <div class="row center">
+                                <button class="btn" on:click=look>{format!("Look on {}", other.name())}</button>
+                                <button class="btn primary" on:click=move |_| crate::app::back_to(Route::Home)>"Search again"</button>
+                            </div>
+                        </div>
+                    }.into_any()
+                }
                 Some(Err(e)) => view! { <ErrorBox err=e retry=retry icon="bk" back=("Search again", Route::Home)/> }.into_any(),
                 Some(Ok(ms)) if ms.is_empty() => view! {
                     <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("wp")></div><p>"This player hasn’t finished any games yet."</p>
