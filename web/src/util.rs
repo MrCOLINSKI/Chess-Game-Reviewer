@@ -153,7 +153,7 @@ pub fn format_date(unix: i64) -> String {
     }
     let d = js_sys::Date::new(&JsValue::from_f64(unix as f64 * 1000.0));
     let month = review_core::chesscom::MONTH_ABBR[d.get_month() as usize % 12];
-    format!("{month} {}, {}", d.get_date(), d.get_full_year())
+    format!("{} {month} {}", d.get_date(), d.get_full_year())
 }
 
 /// Game url -> short id usable in the hash: chess.com "live-123" / "daily-456",
