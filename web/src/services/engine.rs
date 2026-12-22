@@ -319,20 +319,35 @@ async fn boot(s: &Slot) -> Result<(), String> {
     Ok(())
 }
 
+/// Counts a search in `Slot::waiting` until its turn comes, or until it is given up: a count
+/// left behind would keep reviews giving way for ever.
+struct Waiting<'a>(&'a Slot);
+
+impl<'a> Waiting<'a> {
+    fn new(s: &'a Slot) -> Self {
+        s.waiting.set(s.waiting.get() + 1);
+        Waiting(s)
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.waiting.set(self.0.waiting.get() - 1);
+    }
+}
+
 /// Waits for the engine. A review asks for its next position the moment one ends, before
 /// anyone queued behind it gets a look in, so a review's search gives way to those first.
 async fn take_turn(s: &Slot, review: bool) -> futures::lock::MutexGuard<'_, ()> {
     if !review {
-        s.waiting.set(s.waiting.get() + 1);
+        let _waiting = Waiting::new(s);
         // A deep review search can take many seconds: it stops now and is done again.
         if s.review.get() && !s.cut.replace(true) {
             if let Some(r) = s.running.borrow().as_ref() {
                 post(&r.worker, "stop");
             }
         }
-        let turn = s.turn.lock().await;
-        s.waiting.set(s.waiting.get() - 1);
-        return turn;
+        return s.turn.lock().await;
     }
     loop {
         let turn = s.turn.lock().await;
