@@ -1,5 +1,6 @@
 mod analysis;
 mod cells;
+mod line;
 mod load;
 pub(crate) mod retry;
 mod screen;

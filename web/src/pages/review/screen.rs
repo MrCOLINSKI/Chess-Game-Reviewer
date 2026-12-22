@@ -1,4 +1,5 @@
 //! The review screen: board, eval bar and graph, move list, accuracies and controls.
+use super::line::{line_strip, LineState};
 use super::*;
 
 #[component]
@@ -33,6 +34,8 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     // The player's own mistakes from this game kept in "Your mistakes".
     let kept = RwSignal::new(0usize);
     let user_color = data.user_color;
+    // An engine line being played out on the board instead of the game.
+    let ls = LineState::new();
 
     // Navigation shared by buttons, keyboard and clicks.
     // Sound for the move now on the board (not on first render).
@@ -72,8 +75,40 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             }
         });
     }
-    let goto = move |p: usize| ply.set(p.min(n));
-    let step = move |d: isize| ply.update(|p| *p = p.saturating_add_signed(d).min(n));
+    let goto = move |p: usize| {
+        ls.close();
+        ply.set(p.min(n));
+    };
+    // Steps through the line on the board when one is shown, else the game.
+    let step = move |d: isize| {
+        if !ls.step(d) {
+            ply.update(|p| *p = p.saturating_add_signed(d).min(n));
+        }
+    };
+    // Another move of the game closes the line.
+    Effect::new(move |prev: Option<usize>| {
+        let p = ply.get();
+        if prev.is_some_and(|q| q != p) {
+            ls.close();
+        }
+        p
+    });
+    // Sound for each move stepped to in the line.
+    Effect::new(move |prev: Option<Option<(usize, bool, usize)>>| {
+        let now = ls
+            .line
+            .with(|l| l.as_ref().map(|l| (l.base, l.better, l.at)));
+        if let (Some(Some((b, k, a))), Some((b2, k2, a2))) = (prev, now) {
+            if (b, k) == (b2, k2) && a2 > 0 && a2 != a {
+                ls.line.with_untracked(|l| {
+                    if let Some(l) = l {
+                        crate::ui::sound::play_move(&l.positions[a2 - 1], &l.moves[a2 - 1].0);
+                    }
+                });
+            }
+        }
+        now
+    });
     let flip = move || flipped.update(|f| *f = !*f);
 
     // This screen's analysis run; closing the screen stops it, but not a run that
@@ -110,6 +145,9 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     });
     // Latest known evaluation at or before the current ply (drives the eval bar).
     let cur_eval = Memo::new(move |_| {
+        if let Some(s) = ls.line.with(|l| l.as_ref().map(|l| l.score())) {
+            return s;
+        }
         let p = ply.get();
         evals.with(|v| {
             v[..=p.min(v.len() - 1)]
@@ -275,6 +313,29 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let board_html = {
         let game = game.clone();
         move || {
+            // A line being played out: its position, the move that led there, and an
+            // arrow to its next move.
+            if let Some(svg) = ls.line.with(|l| {
+                l.as_ref().map(|l| {
+                    let next = (show_arrow.get() && l.at < l.moves.len()).then(|| l.moves[l.at].2);
+                    board_svg(&BoardState {
+                        pos: &l.positions[l.at],
+                        flipped: flipped.get(),
+                        last: l.at.checked_sub(1).map(|i| l.moves[i].2),
+                        badge: None,
+                        arrow: next,
+                        slide: false,
+                        selected: None,
+                        targets: &[],
+                        verdict: None,
+                        lifted: None,
+                        hint: None,
+                        premove: None,
+                    })
+                })
+            }) {
+                return svg;
+            }
             let p = ply.get();
             let pos = &game.positions[p];
             let mr = if p > 0 {
@@ -484,6 +545,49 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     });
+    // The moves worth looking at, in game order, once the review is in: a tap jumps there.
+    let moments = Memo::new(move |_| {
+        if !complete.get() {
+            return Vec::new();
+        }
+        rev.with(|r| {
+            r.moves
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| m.as_ref().map(|m| (i, m.class)))
+                .filter(|&(_, c)| c.is_notable())
+                .collect::<Vec<_>>()
+        })
+    });
+    let key_moments = {
+        let game = game.clone();
+        move || {
+            let list = moments.get();
+            (!list.is_empty()).then(|| {
+                let items = list
+                    .into_iter()
+                    .map(|(i, c)| {
+                        let pos = &game.positions[i];
+                        let no = pos.fullmoves().get();
+                        let dots = if pos.turn() == Color::White { "." } else { "\u{2026}" };
+                        let label = format!("{no}{dots} {}", game.moves[i].san);
+                        let aria = format!("{label}, {}", c.name());
+                        view! {
+                            <li><button class="km" class:current=move || ply.get() == i + 1 style=format!("--c:{}", class_color(c)) aria-label=aria title=c.name() on:click=move |_| goto(i + 1)>
+                                <span class="km-ico" inner_html=class_icon(c)></span>{label}
+                            </button></li>
+                        }
+                    })
+                    .collect_view();
+                view! {
+                    <div class="key-moments">
+                        <h2 class="km-head">"Key moments"</h2>
+                        <ul class="km-list">{items}</ul>
+                    </div>
+                }
+            })
+        }
+    };
     let summary = {
         let (white, black) = (data.white.clone(), data.black.clone());
         let acc = move |white: bool| {
@@ -520,9 +624,9 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 let color = class_color(c);
                 view! {
                     <div class="crow" class:zero=move || counts.with(|v| v.get(i).is_none_or(|&(w, b)| w + b == 0))>
-                        <span class="cnum" style=format!("color:{color}")>{count(i, true)}</span>
+                        <span class="cnum" style=format!("--c:{color}")>{count(i, true)}</span>
                         <span class="cname"><span class="cico" inner_html=class_icon(c)></span>{c.name()}</span>
-                        <span class="cnum" style=format!("color:{color}")>{count(i, false)}</span>
+                        <span class="cnum" style=format!("--c:{color}")>{count(i, false)}</span>
                     </div>
                 }
             })
@@ -533,6 +637,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 {side("black-side", "black", &black, false)}
             </div>
             <div class="counts">{rows}</div>
+            {key_moments}
             {retry_button}
             {move || (kept.get() > 0).then(|| view! {
                 <a class="kept-note" href="#/puzzles/mistakes">
@@ -573,6 +678,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     };
 
     let game_retry = game.clone();
+    let game_line = game.clone();
     let title = format!("{} vs {}", data.white.name, data.black.name);
     let ReviewData { subtitle, link, .. } = data;
     // "*": unfinished, or a game cut short (like the home page's famous moments).
@@ -675,6 +781,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                         <button class="btn icon" title="Flip board (F)" aria-label="Flip board" on:click=move |_| flip() inner_html=ICON_FLIP></button>
                         <button class="btn icon wide" class:active=move || show_arrow.get() aria-pressed=move || show_arrow.get().to_string() title="Show the better move as an arrow" on:click=move |_| show_arrow.update(|a| *a = !*a)>{move || if show_arrow.get() { "Hints on" } else { "Hints off" }}</button>
                     </div>
+                    {line_strip(game_line.clone(), evals, cur_move, ply, ls, user_color, depth)}
                 </div>
 
                 <div class="panel">
