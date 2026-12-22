@@ -296,7 +296,7 @@ async fn main() -> anyhow::Result<()> {
         p.wait_for(".retry-open", "", 60).await;
         p.click(".retry-open", "").await?;
         run.check(
-            p.wait_for(".pz-bubble", "You played 40. b8=N, a blunder.", 5)
+            p.wait_for(".pz-bubble", "You played 40. b8=N, a miss.", 5)
                 .await,
             format!("the move is named ({})", p.text(".pz-bubble").await),
         );

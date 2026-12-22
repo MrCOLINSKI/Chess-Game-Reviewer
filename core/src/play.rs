@@ -1,5 +1,5 @@
 //! A game played against the engine: when it's over, and its PGN for the review.
-use shakmaty::{fen::Fen, Chess, Color, EnPassantMode, Position};
+use shakmaty::{fen::Fen, Chess, Color, EnPassantMode, Move, Position, Role};
 
 /// How a game ended: the PGN result and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +53,21 @@ pub fn ending(positions: &[Chess]) -> Option<Ending> {
         return draw("threefold repetition");
     }
     None
+}
+
+/// The pieces `by` has taken, pawns first, and how many points they're ahead by (0 if not).
+pub fn taken(positions: &[Chess], moves: &[Move], by: Color) -> (Vec<Role>, i32) {
+    let mut roles: Vec<Role> = positions
+        .iter()
+        .zip(moves)
+        .filter(|(p, _)| p.turn() == by)
+        .filter_map(|(_, m)| m.capture())
+        .collect();
+    roles.sort();
+    let lead = positions.last().map_or(0, |p| {
+        crate::brilliant::material(p, by) - crate::brilliant::material(p, !by)
+    });
+    (roles, lead.max(0))
 }
 
 /// PGN text: `headers` in order, then the moves and the result.
@@ -124,6 +139,26 @@ mod tests {
         assert_eq!(
             format!("Draw by {}.", e.reason),
             "Draw by insufficient material."
+        );
+    }
+
+    #[test]
+    fn taken_pieces() {
+        let mut ps = vec![Chess::default()];
+        let mut ms = Vec::new();
+        for s in ["e4", "d5", "exd5", "Qxd5", "Nc3", "Qxg2", "Bxg2"] {
+            let p = ps.last().unwrap().clone();
+            let m = San::from_ascii(s.as_bytes()).unwrap().to_move(&p).unwrap();
+            ps.push(p.play(m).unwrap());
+            ms.push(m);
+        }
+        assert_eq!(
+            taken(&ps, &ms, Color::White),
+            (vec![Role::Pawn, Role::Queen], 8)
+        );
+        assert_eq!(
+            taken(&ps, &ms, Color::Black),
+            (vec![Role::Pawn, Role::Pawn], 0)
         );
     }
 

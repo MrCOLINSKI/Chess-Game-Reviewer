@@ -817,6 +817,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 }
 @media (max-width: 340px) {
   .topbar-nav a { padding: 6px 5px; }
+  .topbar-nav a:not(.profile-btn), .topbar-nav .sound-btn { margin: 0 -2px; }
 }
 /* wide system fonts on narrow phones: the bar shrinks its labels, never the page */
 @media (max-width: 400px) {
@@ -1198,31 +1199,89 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 
 /* play vs Stockfish */
 .home-alt { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; }
-.pl-setup { max-width: 440px; margin: 0 auto; width: 100%; display: flex; flex-direction: column; gap: 16px; }
+/* The board as big as the window lets it be, with a line for each player around it. */
+.puzzles.play { --pl-board: min(640px, calc(100svh - 230px)); }
+.puzzles.play .pz-layout { grid-template-columns: minmax(0, var(--pl-board)) 320px; justify-content: center; align-items: stretch; }
+.puzzles.play .pz-main { max-width: none; gap: 8px; }
+.pl-preview { width: 100%; }
+.pl-preview svg { display: block; width: 100%; height: auto; border-radius: var(--r-sm); }
+.pl-setup { display: flex; flex-direction: column; gap: 22px; align-self: center; }
 .pl-setup h1 { margin: 0; font-size: 26px; }
 .pl-setup p { margin: -8px 0 0; }
-.pl-field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; }
-.pl-side { width: 100%; }
-.pl-side .site-opt { flex: 1; }
+.pl-field { display: flex; flex-direction: column; gap: 8px; font-weight: 600; font-size: 14px; }
+.pl-level { display: flex; align-items: baseline; gap: 10px; }
+.pl-level .muted { font-weight: 500; }
+.pl-elo { font-family: var(--font-display); font-size: 38px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pl-ends { display: flex; justify-content: space-between; font-size: 12px; font-weight: 500; }
+.pl-range { appearance: none; -webkit-appearance: none; width: 100%; height: 32px; margin: 0; background: none; cursor: pointer; }
+.pl-range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--primary) var(--at), var(--line) var(--at)); }
+.pl-range::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--primary) var(--at), var(--line) var(--at)); }
+.pl-range::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px; border-radius: 50%; background: var(--surface); border: 2px solid var(--primary); }
+.pl-range::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: var(--surface); border: 2px solid var(--primary); }
+.pl-range:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; border-radius: var(--r-sm); }
+.pl-sides { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pl-side { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px 8px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.pl-side.active { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); color: var(--text); }
+/* On a board square, so both colours show in light and dark. */
+.pl-king { display: flex; height: 38px; padding: 1px 3px; border-radius: var(--r-sm); background: var(--sq-d); }
+.pl-king svg { width: 36px; height: 36px; }
+.pl-king.both svg + svg { margin-left: -16px; }
 .pl-start { align-self: stretch; justify-content: center; font-size: 16px; padding: 12px; }
-.pl-panel { display: flex; flex-direction: column; gap: 12px; }
-.pl-players { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.pl-bot { font-weight: 700; }
+.pl-who { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; }
+.pl-face { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: var(--r-sm); background: var(--sq-d); }
+.pl-face svg { width: 28px; height: 28px; display: block; }
+.pl-who.turn .pl-face { box-shadow: 0 0 0 2px var(--primary); }
+.pl-name { flex: none; display: flex; gap: 6px; }
+.pl-taken { display: flex; align-items: center; min-width: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.pl-group { display: flex; margin-right: 3px; padding: 1px; border-radius: 4px; background: var(--sq-d); }
+.pl-group svg { width: 20px; height: 20px; flex: none; }
+.pl-group svg + svg { margin-left: -12px; }
+.pl-dots { margin-left: auto; display: flex; gap: 4px; visibility: hidden; }
+.pl-dots.on { visibility: visible; }
+.pl-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: pl-dot 1.2s infinite; }
+.pl-dots i:nth-child(2) { animation-delay: .2s; }
+.pl-dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes pl-dot { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pl-dots i { animation: none; } }
+.pl-panel { display: flex; flex-direction: column; gap: 12px; margin: 44px 0; min-height: 0; }
 .pl-status { margin: 0; font-size: 15px; min-height: 1.4em; }
 .pl-status.over { font-weight: 700; font-size: 17px; }
-.pl-moves { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; font-variant-numeric: tabular-nums; font-size: 14px; }
-.pl-moves li { display: grid; grid-template-columns: 2.4em 1fr 1fr; }
+.pl-moves { list-style: none; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--line); flex: 1 1 0; min-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; font-size: 14px; }
+.pl-moves li { display: grid; grid-template-columns: 2.4em 1fr 1fr; padding: 3px 0; }
 .pl-no { color: var(--muted); }
 .pl-actions { display: flex; gap: 8px; }
 .pl-actions .btn { flex: 1; justify-content: center; }
-@media (max-width: 760px) { .pl-moves { max-height: 160px; } }
+@media (max-width: 760px) {
+  .puzzles.play .pz-layout { grid-template-columns: minmax(0, 1fr); }
+  .pl-panel { margin: 0; }
+  .pl-moves { flex: none; min-height: 0; max-height: 160px; order: 1; }
+  .pl-moves:empty { display: none; }
+  .pl-setup { align-self: auto; gap: 18px; }
+  .pl-new { gap: 16px; }
+}
+@media (max-width: 760px) and (max-height: 760px) { .pl-preview { display: none; } }
+/* Tablets upright: a big board, the rest of the game below it. */
+@media (orientation: portrait) and (min-width: 761px) and (max-width: 1100px) {
+  .puzzles.play .pz-layout:not(.pl-new) { grid-template-columns: minmax(0, min(100%, calc(100svh - 420px))); }
+  .puzzles.play .pz-main { width: 100%; }
+  .pl-panel { margin: 0; }
+  .pl-moves { flex: none; min-height: 0; max-height: 200px; order: 1; }
+}
 .pl-retry { align-self: flex-start; }
 /* Phones held sideways: the board as tall as the screen allows, the game panel beside it. */
 @media (orientation: landscape) and (max-height: 520px) {
-  .puzzles.play .pz-layout { grid-template-columns: minmax(0, calc(100vh - 76px)) minmax(240px, 1fr); grid-template-columns: minmax(0, calc(100svh - 76px)) minmax(240px, 1fr); gap: 14px; justify-content: center; }
-  .puzzles.play .pz-main { max-width: none; }
-  .puzzles.play .pz-board { min-width: 0; max-width: none; }
-  .puzzles.play .pl-moves { max-height: calc(100svh - 250px); min-height: 40px; }
+  .puzzles.play .pz-layout { grid-template-columns: minmax(0, calc(100svh - 124px)) minmax(240px, 1fr); gap: 14px; }
+  .puzzles.play .pz-layout > * { grid-area: auto; }
+  .puzzles.play .pz-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+  .pl-dots, .pl-who .pl-face, .pl-taken { display: none; }
+  .puzzles.play .play-board { grid-column: 1 / -1; order: -1; }
+  .pl-panel { margin: 0; }
+  .pl-moves { min-height: 40px; }
+  .pl-setup { gap: 8px; align-self: start; }
+  .pl-setup h1 { font-size: 20px; }
+  .pl-setup p, .pl-ends { display: none; }
+  .pl-elo { font-size: 28px; }
+  .pl-side { flex-direction: row; justify-content: center; }
 }
 .left-book { font-size: 13px; color: var(--muted); margin-top: 2px; }
 .left-book .link-btn { font-size: inherit; padding: 0; font-weight: 600; }

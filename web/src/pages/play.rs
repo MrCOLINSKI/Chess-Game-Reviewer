@@ -6,12 +6,12 @@ use crate::ui::board::{
     board_svg, choose_move, double_tap_guard, piece_id_at, premove_targets, targets, BoardState,
     PlayBoard,
 };
-use crate::ui::icons::Ico;
+use crate::ui::icons::{piece, Ico};
 use crate::ui::sound;
 use crate::util;
 use leptos::prelude::*;
 use review_core::pgn::move_squares;
-use review_core::play::{ending, to_pgn, Ending};
+use review_core::play::{ending, taken, to_pgn, Ending};
 use review_core::puzzle::move_between;
 use review_core::review::uci_to_move;
 use shakmaty::{san::SanPlus, uci::UciMove, Chess, Color, Move, Position};
@@ -56,6 +56,20 @@ impl Over {
             }
         }
     }
+}
+
+/// A strength as the setup shows it: its size, and what that means.
+fn level_parts(elo: u32) -> (String, &'static str) {
+    let what = match elo {
+        0..=500 => "Beginner",
+        501..=900 => "Casual player",
+        901..=1300 => "Club player",
+        1301..=1800 => "Strong club player",
+        1801..=2300 => "Expert",
+        2301..FULL => "Master",
+        _ => return ("Full".into(), "Stronger than any human"),
+    };
+    (elo.to_string(), what)
 }
 
 #[component]
@@ -525,26 +539,85 @@ pub fn Play() -> impl IntoView {
     };
 
     let setup = move || {
+        let level = move || LEVELS.iter().position(|&e| e == elo.get()).unwrap_or(0);
+        let start_board = move || {
+            board_svg(&BoardState {
+                pos: &Chess::default(),
+                flipped: pick.get() == Pick::Black,
+                last: None,
+                badge: None,
+                arrow: None,
+                slide: false,
+                selected: None,
+                targets: &[],
+                verdict: None,
+                lifted: None,
+                hint: None,
+                premove: None,
+            })
+        };
         view! {
-            <div class="panel pl-setup">
-                <h1>"Play Stockfish"</h1>
-                <p class="muted">"A full game at the strength you pick. When it\u{2019}s over, review it move by move."</p>
-                <label class="pl-field"><span>"Strength"</span>
-                    <select class="select" aria-label="Stockfish strength" on:change=move |ev| {
-                        if let Ok(e) = event_target_value(&ev).parse() { elo.set(e) }
-                    }>
-                        {LEVELS.iter().map(|&e| view! { <option value=e.to_string() selected=move || elo.get() == e>{level_label(e)}</option> }).collect_view()}
-                    </select>
-                </label>
-                <div class="pl-field"><span>"You play"</span>
-                    <div class="site-pick pl-side" role="group" aria-label="Your colour">
-                        {[(Pick::White, "White"), (Pick::Random, "Random"), (Pick::Black, "Black")].into_iter().map(|(p, l)| view! {
-                            <button type="button" class="site-opt" class:active=move || pick.get() == p
-                                aria-pressed=move || (pick.get() == p).to_string() on:click=move |_| pick.set(p)>{l}</button>
-                        }).collect_view()}
+            <div class="pz-layout pl-new">
+                <div class="pl-preview" aria-hidden="true" inner_html=start_board></div>
+                <div class="panel pl-setup">
+                    <h1>"Play Stockfish"</h1>
+                    <div class="pl-field">
+                        <div class="pl-level">
+                            <span class="pl-elo">{move || level_parts(elo.get()).0}</span>
+                            <span class="muted">{move || level_parts(elo.get()).1}</span>
+                        </div>
+                        <input type="range" class="pl-range" min="0" max=(LEVELS.len() - 1).to_string() step="1"
+                            aria-label="Stockfish strength" aria-valuetext=move || level_label(elo.get())
+                            prop:value=move || level().to_string()
+                            style:--at=move || format!("{}%", level() * 100 / (LEVELS.len() - 1))
+                            on:input=move |ev| {
+                                if let Some(&e) = event_target_value(&ev).parse::<usize>().ok().and_then(|i| LEVELS.get(i)) { elo.set(e) }
+                            }/>
+                        <div class="pl-ends muted" aria-hidden="true"><span>"Easier"</span><span>"Harder"</span></div>
                     </div>
+                    <div class="pl-field"><span>"You play"</span>
+                        <div class="pl-sides" role="group" aria-label="Your colour">
+                            {[(Pick::White, "White", "wk"), (Pick::Random, "Random", ""), (Pick::Black, "Black", "bk")].into_iter().map(|(p, l, id)| view! {
+                                <button type="button" class="pl-side" class:active=move || pick.get() == p
+                                    aria-pressed=move || (pick.get() == p).to_string() on:click=move |_| pick.set(p)>
+                                    <span class="pl-king" class:both=id.is_empty() inner_html=if id.is_empty() { piece("wk") + &piece("bk") } else { piece(id) }></span>
+                                    {l}
+                                </button>
+                            }).collect_view()}
+                        </div>
+                    </div>
+                    <button class="btn primary pl-start" on:click=start>"Start game"</button>
+                    <p class="muted small">"No clock, and you can take moves back. Review the game when it\u{2019}s over."</p>
                 </div>
-                <button class="btn primary pl-start" on:click=start>"Start game"</button>
+            </div>
+        }
+    };
+
+    // One line per player, above and below the board: name, what they've taken, and the lead.
+    let player = move |me: bool| {
+        let colour = move || if me { side.get() } else { !side.get() };
+        let id =
+            move |c: Color, r: char| format!("{}{r}", if c == Color::White { 'w' } else { 'b' });
+        let theirs = move || !me && thinking.get() && over.get().is_none();
+        view! {
+            <div class="pl-who" class:turn=move || over.get().is_none() && to_move() == me>
+                <span class="pl-face" inner_html=move || piece(&id(colour(), 'k'))></span>
+                <span class="pl-name">
+                    <b>{if me { "You" } else { "Stockfish" }}</b>
+                    {(!me).then(|| view! { <span class="muted">{move || level_parts(elo.get()).0}</span> })}
+                </span>
+                {move || {
+                    let (roles, lead) = positions.with(|ps| moves.with(|ms| taken(ps, ms, colour())));
+                    view! {
+                        <span class="pl-taken" aria-hidden="true">
+                            {roles.chunk_by(|a, b| a == b).map(|g| view! {
+                                <span class="pl-group" inner_html=piece(&id(!colour(), g[0].char())).repeat(g.len())></span>
+                            }).collect_view()}
+                            {(lead > 0).then(|| format!("+{lead}"))}
+                        </span>
+                    }
+                }}
+                <span class="pl-dots" class:on=theirs aria-hidden="true"><i></i><i></i><i></i></span>
             </div>
         }
     };
@@ -562,14 +635,9 @@ pub fn Play() -> impl IntoView {
 
     let one_tap = double_tap_guard();
     let game_panel = move || {
-        let bot = move || format!("Stockfish \u{b7} {}", level_label(elo.get()));
         view! {
             <div class="panel pl-panel" on:click:capture=one_tap>
                 <h1 class="visually-hidden">"Play Stockfish"</h1>
-                <div class="pl-players">
-                    <span class="pl-bot">{bot}</span>
-                    <span class="muted small">{move || if side.get() == Color::White { "You have White" } else { "You have Black" }}</span>
-                </div>
                 <p class="pl-status" role="status" class:over=move || over.get().is_some() data-over=move || over.get().is_some().then_some("1")>{status}</p>
                 {move || (error.get().is_some() && over.get().is_none()).then(|| view! {
                     <button class="btn pl-retry" on:click=move |_| engine_turn()>"Retry"</button>
@@ -602,8 +670,10 @@ pub fn Play() -> impl IntoView {
                 view! {
                     <div class="pz-layout">
                         <div class="pz-main" data-moves=move || moves.with(Vec::len)>
+                            {player(false)}
                             <PlayBoard html=Signal::derive(board) flipped=Signal::derive(move || side.get() == Color::Black)
                                 selected=selected lifted=lifted piece_at=piece_at on_square=on_square side=Signal::derive(move || side.get())/>
+                            {player(true)}
                         </div>
                         {game_panel}
                     </div>

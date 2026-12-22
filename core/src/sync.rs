@@ -370,14 +370,14 @@ mod tests {
         let a = p(&[
             (
                 "games_log",
-                &format!("{};{}", entry("g1", 10, ""), entry("g2", 11, "80")),
+                &format!("{};{}", entry("g1", 10, ""), entry("g2", 11, "~80")),
             ),
             ("theme", "dark"),
         ]);
         let b = p(&[
             (
                 "games_log",
-                &format!("{};{}", entry("g1", 12, "90"), entry("g3", 9, "")),
+                &format!("{};{}", entry("g1", 12, "~90"), entry("g3", 9, "")),
             ),
             ("board_colour", "green"),
         ]);
@@ -463,7 +463,7 @@ mod tests {
             ("crs_mem", "a/0:2:20003;b/0:3:107"),
             ("crs_streak", "20000:6"),
             ("puz_daily", "20000:1"),
-            ("games_log", "g|w|1|80|20000|Italian Game"),
+            ("games_log", "g|w|1|~80|20000|Italian Game"),
             ("mis_deck", &format!("{card}20000|0|20000")),
             ("linked", "chesscom=Ann@1728000000000"),
             ("puz_played", "5"),
@@ -472,7 +472,7 @@ mod tests {
         assert_eq!(x["crs_mem"], "a/0:2:103;b/0:3:107");
         assert_eq!(x["crs_streak"], "100:6");
         assert_eq!(x["puz_daily"], "99:1");
-        assert_eq!(x["games_log"], "g|w|1|80|100|Italian Game");
+        assert_eq!(x["games_log"], "g|w|1|~80|100|Italian Game");
         assert!(x["mis_deck"].ends_with("|100|0|100"));
         assert_eq!(x["linked"], "chesscom=Ann@8640000000");
         assert_eq!(x["puz_played"], "5");

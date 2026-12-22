@@ -560,6 +560,7 @@ pub fn App() -> impl IntoView {
             Route::Puzzles | Route::DailyPuzzle | Route::Mistakes
         )
     };
+    let on_play = move || route.get() == Route::Play;
     let on_review = move || {
         !on_openings()
             && !on_puzzles()
@@ -580,6 +581,7 @@ pub fn App() -> impl IntoView {
             </a>
             <nav class="topbar-nav">
                 <a href="#/" class:active=on_review aria-current=move || on_review().then_some("page")>"Review"</a>
+                <a href="#/play" class:active=on_play aria-current=move || on_play().then_some("page")>"Play"</a>
                 <a href="#/puzzles" class:active=on_puzzles aria-current=move || on_puzzles().then_some("page")>"Puzzles"</a>
                 <a href="#/openings" class:active=on_openings aria-current=move || on_openings().then_some("page")>"Openings"</a>
                 <button class="sound-btn" on:click=toggle_sound

@@ -31,6 +31,20 @@ pub fn score(result: &str, white: bool) -> Option<f32> {
     Some(if white { s } else { 1.0 - s })
 }
 
+/// Accuracies were on another scale (about 13 points higher) before they were matched to
+/// chess.com's. Those on today's are written with this mark; the others are converted as
+/// they're read, by a curve fitted on 1,108 players' games (1.7 points off on average).
+const TODAY: char = '~';
+
+fn read_accuracy(s: &str) -> Option<u8> {
+    if let Some(a) = s.strip_prefix(TODAY) {
+        return a.parse().ok();
+    }
+    let d = (s.parse::<u8>().ok()?.min(100) as f64 - 100.0).max(-70.0);
+    let a = 105.14 + 2.6617 * d + 0.01817 * d * d;
+    Some(a.round().clamp(0.0, 100.0) as u8)
+}
+
 fn clean(s: &str) -> String {
     s.replace([';', '|'], " ")
 }
@@ -48,7 +62,9 @@ pub fn format(all: &[Played]) -> String {
                     Some(_) => "0",
                     None => "-",
                 },
-                p.accuracy.map(|a| a.to_string()).unwrap_or_default(),
+                p.accuracy
+                    .map(|a| format!("{TODAY}{a}"))
+                    .unwrap_or_default(),
                 p.day,
                 clean(&p.opening)
             )
@@ -69,7 +85,7 @@ pub fn parse(s: &str) -> Vec<Played> {
                 "0" => Some(0.0),
                 _ => None,
             };
-            let accuracy = f.next()?.parse().ok();
+            let accuracy = read_accuracy(f.next()?);
             let day = f.next()?.parse().ok()?;
             let opening = f.next()?.to_string();
             (!id.is_empty() && !opening.is_empty()).then_some(Played {
@@ -238,6 +254,20 @@ pub fn families(log: &[Played]) -> Vec<Family> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_accuracies_are_converted_once() {
+        let old = |a: u8| {
+            parse(&format!("g|w|1|{a}|10|Italian Game"))[0]
+                .accuracy
+                .unwrap()
+        };
+        assert_eq!(old(100), 100);
+        assert_eq!(old(85), 69);
+        assert!((0..100).all(|a| old(a) <= old(a + 1)));
+        let log = parse("g|w|1|85|10|Italian Game");
+        assert_eq!(parse(&format(&log)), log);
+    }
 
     #[test]
     fn from_archive_game() {

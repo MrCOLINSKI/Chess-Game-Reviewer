@@ -635,7 +635,7 @@ async fn main() -> anyhow::Result<()> {
         let p = run.tab(1280, 860).await?;
         p.goto(&format!("{base}#/play")).await?;
         p.wait(".pl-start").await?;
-        p.eval("(() => { const s = document.querySelector('.pl-setup select'); s.value = '400'; s.dispatchEvent(new Event('change', { bubbles: true })); })()").await?;
+        p.eval("(() => { const s = document.querySelector('.pl-setup input[type=range]'); s.value = '0'; s.dispatchEvent(new Event('input', { bubbles: true })); })()").await?;
         p.click(".pl-start", "Start game").await?;
         p.wait(".play .board-hit").await?;
         p.play(".play .pz-main", "e2e4", false).await?;
