@@ -214,6 +214,81 @@ mod tests {
         assert!(legal.positions.last().unwrap().is_checkmate());
     }
 
+    /// Each chapter's moves reach the opening it is about, by the book's own names.
+    #[test]
+    fn chapters_teach_what_they_say() {
+        let about: [(&str, &[&str]); 9] = [
+            (
+                "italian",
+                &[
+                    "Giuoco Pianissimo",
+                    "Classical Variation",
+                    "Two Knights Defense",
+                    "Fried Liver Attack",
+                ],
+            ),
+            ("ruy", &["Closed", "Berlin Defense", "Exchange Variation"]),
+            ("london", &["London System", "London System"]),
+            (
+                "qg",
+                &[
+                    "Queen's Gambit Declined: Tartakower",
+                    "Queen's Gambit Accepted",
+                    "Slav Defense",
+                ],
+            ),
+            (
+                "sicilian",
+                &[
+                    "Najdorf Variation, English Attack",
+                    "Alapin Variation",
+                    "Smith-Morra Gambit",
+                ],
+            ),
+            (
+                "carokann",
+                &[
+                    "Classical Variation",
+                    "Advance Variation",
+                    "Exchange Variation",
+                ],
+            ),
+            (
+                "kid",
+                &["King's Indian Defense: Orthodox Variation", "London System"],
+            ),
+            (
+                "kingsgambit",
+                &["Kieseritzky Gambit", "King's Gambit Declined: Classical"],
+            ),
+            (
+                "traps",
+                &[
+                    "Philidor Defense",
+                    "Blackburne-Kostić Gambit",
+                    "Englund Gambit",
+                    "Queen's Gambit Declined",
+                    "Lasker Trap",
+                    "Stafford Gambit",
+                    "Siberian Variation",
+                ],
+            ),
+        ];
+        assert_eq!(about.len(), courses().len());
+        for (c, (slug, names)) in courses().iter().zip(about) {
+            assert_eq!(c.slug, slug);
+            assert_eq!(c.chapters.len(), names.len(), "{slug}");
+            for (ch, name) in c.chapters.iter().zip(names) {
+                let reached = crate::book::Book::get()
+                    .openings_along(&ch.positions)
+                    .pop()
+                    .flatten()
+                    .unwrap();
+                assert!(reached.name.contains(name), "{}: {}", ch.name, reached.name);
+            }
+        }
+    }
+
     #[test]
     fn schedule() {
         let m = Memory::default();
@@ -274,17 +349,22 @@ pub fn book_chapter(index: usize) -> Option<&'static Chapter> {
         return None;
     }
     let gambit = line.is_gambit();
+    let named = line.moves.len();
     let moves: Vec<Move> = played.iter().map(|p| p.mv).collect();
     let steps = played
         .into_iter()
         .enumerate()
         .map(|(i, p)| Step {
-            note: crate::teach::move_note(&positions[i], &p.mv, moves.get(i + 1), gambit),
+            note: crate::teach::move_note(
+                &positions[i],
+                &p.mv,
+                moves.get(i + 1),
+                gambit && i < named,
+            ),
             san: p.san,
             mv: p.mv,
         })
         .collect();
-    let named = line.moves.len();
     let intro = if line.full_moves().len() > named {
         format!(
             "The {} named moves, then how strong players usually carry on. Each move comes with a short reason.",

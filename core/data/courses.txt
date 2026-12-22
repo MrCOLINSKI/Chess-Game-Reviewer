@@ -18,7 +18,7 @@ O-O | King to safety, and the rook gets ready for e1.
 O-O | Black castles too.
 Re1 | The rook backs up e4 and supports a later d4.
 a6 | Makes room: if White plays d4 or b4, the bishop can drop back to a7.
-Bb3 | Steps back in advance, so ...Na5 or ...d5 won't come with gain of time.
+Bb3 | Steps back in advance: ...d5 won't hit the bishop now, and ...Na5 can be met by Bc2.
 Ba7 | Black's bishop does the same.
 h3 | Keeps Black's bishop and knight off g4. Now the knight can travel Nbd2-f1-g3.
 h6 | The same idea for Black: no Bg5 or Ng5.
@@ -33,7 +33,7 @@ Bc4 | Aims at f7.
 Bc5 |
 c3 | Prepares d4 at once.
 Nf6 | Black hits e4 before White gets d4 in.
-d4 | Strikes in the centre and attacks the bishop's support on e5.
+d4 | Strikes in the centre: the pawn attacks both the bishop on c5 and the pawn on e5.
 exd4 | Black takes: holding e5 doesn't work.
 cxd4 | White now has the ideal centre: pawns on e4 and d4 side by side.
 Bb4+ | The bishop is attacked, so it gets out with check.
@@ -87,7 +87,7 @@ Qf3+ | Check, and the d5 knight is attacked twice.
 Ke6 | The king has to defend d5 itself.
 Nc3 | Piles up on d5: now three white pieces attack it.
 Ncb4 | Black defends d5 again and eyes c2.
-O-O | Castles first and gets the rook ready for e1, where Black's king stands.
+O-O | Castles first and gets the rook ready for the e-file, where Black's king stands.
 c6 | Supports the d5 knight once more.
 d4 | Opens the centre while Black's king is stuck on e6. White has a dangerous attack for the piece.
 
@@ -127,7 +127,7 @@ Nxe4 | Black takes.
 d4 | Opens lines towards Black's king, still in the centre.
 Nd6 | The knight retreats and attacks the bishop.
 Bxc6 | Trades.
-dxc6 | Black takes back towards the centre, opening lines for the bishops.
+dxc6 | Black takes back with the d-pawn: the c8 bishop is free, and the queen looks down the d-file.
 dxe5 | Attacks the knight.
 Nf5 | Its only good square.
 Qxd8+ | Queens come off.
@@ -142,7 +142,7 @@ Nc6 |
 Bb5 |
 a6 |
 Bxc6 | The Exchange Variation: bishop for knight, and Black's pawns get doubled.
-dxc6 | Black takes towards the centre to open lines for the bishops.
+dxc6 | Black takes back with the d-pawn: that frees the c8 bishop and opens the d-file for the queen.
 O-O | Now Nxe5 is a real threat.
 f6 | Black protects e5 with a pawn.
 d4 | White opens the centre.
@@ -165,13 +165,13 @@ Nf3 |
 c5 | Black hits d4.
 c3 | Locks in the pawn triangle c3-d4-e3: very hard to break.
 Nc6 |
-Nbd2 | The knight supports a later e4 and stays out of the bishop's way.
+Nbd2 | The knight supports a later e4, and keeps c3 for the pawn.
 Bd6 | Black offers to trade dark-squared bishops.
 Bg3 | White keeps the bishop. If ...Bxg3, hxg3 opens the h-file for the rook.
 O-O | Black castles.
 Bd3 | The bishop aims at h7 and Black's castled king. A typical plan is Ne5, Qf3 or Qe2 and a kingside attack.
 
-- w | Against the King's Indian setup | Black fianchettoes. White keeps the same calm setup and stops ...Bg4 and ...Nh5 tricks.
+- w | Against the King's Indian setup | Black fianchettoes. White keeps the same calm setup, and h3 takes the sting out of ...Bg4 and ...Nh5.
 d4 |
 Nf6 |
 Bf4 | Same setup, whatever Black does.
@@ -180,9 +180,9 @@ e3 |
 Bg7 | The bishop on the long diagonal aims at d4 and b2.
 Nf3 |
 O-O |
-Be2 | A modest square: the bishop won't run into ...d5 or ...e5 with tempo.
+Be2 | A modest square: on d3 the bishop could run into ...e5-e4.
 d6 | Black prepares ...e5.
-h3 | Gives the bishop an escape on h2 and stops ...Nh5 and ...Bg4.
+h3 | Stops ...Bg4 and gives the bishop a home on h2, so ...Nh5 won't win it for a knight.
 c5 | Black hits d4.
 c3 | Keeps the centre solid.
 Nc6 |
@@ -202,16 +202,16 @@ e3 | Opens the light-squared bishop.
 O-O |
 Nf3 |
 h6 | Asks the bishop.
-Bh4 | It keeps the pin.
+Bh4 | It steps back and keeps up the pressure on f6.
 b6 | The Tartakower: Black will fianchetto the bishop that ...e6 shut in.
 cxd5 | White releases the tension.
 Nxd5 | Black trades pieces to ease the position.
 Bxe7 |
 Qxe7 |
 Nxd5 |
-exd5 | Black now has a pawn on d5 but its bishop is still blocked.
+exd5 | With the pawn gone from e6, the c8 bishop is free. The price: the c7 pawn is now a target on the half-open c-file.
 Rc1 | Rook to the half-open c-file, aiming at c7.
-Be6 | Black defends and finishes development. White will pressure c7 and the d5 pawn.
+Be6 | The bishop guards d5. White will press on c7 and d5; Black wants ...c5.
 
 - w | Queen's Gambit Accepted | Black takes on c4. White doesn't rush to win it back: development first.
 d4 |
@@ -228,7 +228,7 @@ O-O |
 a6 | Prepares ...b5 to kick the bishop.
 a4 | Stops ...b5 for good.
 Nc6 |
-Qe2 | Prepares Rd1 against the d-file.
+Qe2 | Makes room for the rook on d1.
 cxd4 |
 Rd1 | Lines up on the d-file: White takes back on d4 next.
 Be7 |
@@ -324,7 +324,7 @@ Nf6 |
 Qe2 | Prepares Rd1 against the d6 pawn.
 Be7 |
 Rd1 |
-e5 | Closes the d-file and stops e5 ideas.
+e5 | Rules out White's own e5 and holds d4. The price is a weak square on d5.
 h3 | Stops ...Bg4.
 O-O |
 Be3 |
@@ -377,7 +377,7 @@ Nbc6 | Develops and challenges the knight.
 Qa4 | Pins the knight on c6.
 dxc4 | Black opens lines; the game becomes sharp.
 
-- b | Against the Exchange, 3. exd5 | A symmetrical structure. Black develops calmly and trades White's best bishop.
+- b | Against the Exchange, 3. exd5 | A balanced structure. Black develops calmly and trades off White's active pieces.
 e4 |
 c6 |
 d4 |
@@ -389,7 +389,7 @@ Nc6 |
 c3 |
 Nf6 |
 Bf4 |
-Bg4 | Develops actively with a pin.
+Bg4 | Develops with a threat: the bishop attacks the queen on d1.
 Qb3 | Attacks b7 and d5.
 Qd7 | Defends b7.
 Nd2 |
@@ -399,7 +399,7 @@ Bxf3 | Black trades to get rid of White's attacking knight.
 Nxf3 |
 Bd6 | Offers a trade of dark-squared bishops.
 Bxd6 |
-Qxd6 | The structure is symmetrical and Black is equal. Plan: ...O-O, ...b5 and a minority attack.
+Qxd6 | The position is close to level. Plan: ...O-O, ...b5 and a minority attack.
 
 = kid | King's Indian Defense | Let White build a big centre, then strike back on the kingside. Black gives up space early and counts on that attack.
 - b | The Classical: Mar del Plata | The famous race: White attacks on the queenside, Black goes for the king.
@@ -424,7 +424,7 @@ Nd7 | Makes way for ...f5.
 Be3 |
 f5 | The key break: Black attacks on the side where the king is.
 f3 |
-f4 | Gains space and locks in the e3 bishop.
+f4 | Gains space and kicks the bishop from e3.
 Bf2 |
 g5 | The pawn storm begins. Black aims for ...g4 against White's king.
 
@@ -462,9 +462,9 @@ d4 |
 d6 |
 Nd3 |
 Nxe4 |
-Bxf4 | White has the pawn back and open lines.
+Bxf4 | White has won one pawn back and is still one down, with open lines in return.
 Qe7 |
-Qe2 | Meets the pin on the e-file.
+Qe2 | Blocks the e-file: any move of the e4 knight would have been a discovered check.
 Bg7 | Black's kingside is loose; White plays c3 and Nd2 next.
 
 - w | Declined with 2...Bc5 | Black refuses the pawn and aims the bishop at White's king.
@@ -479,10 +479,10 @@ Nf6 |
 d4 |
 exd4 |
 cxd4 |
-Bb4+ |
-Bd2 |
+Bb4+ | The bishop gets out with check. Dropping back to b6 was better.
+Bd2 | Blocks and offers a trade.
 Bxd2+ |
-Nbxd2 | White has a big centre and the f-file.
+Nbxd2 | White has a big centre: pawns on d4, e4 and f4.
 O-O |
 Bd3 | White is ready for e5 and a kingside attack.
 
@@ -556,7 +556,7 @@ Bxd2+ |
 Kxd2 |
 Kxd8 | Black is a piece up.
 
-- b | The Lasker Trap | In the Albin Countergambit, a quiet bishop move lets Black promote to a knight with check.
+- b | The Lasker Trap | In the Albin Countergambit, the natural 4. e3 lets Black promote to a knight with check.
 d4 |
 d5 |
 c4 |
@@ -572,7 +572,7 @@ exf2+ |
 Ke2 |
 fxg1=N+ | Underpromotion to a knight with check. Black wins material.
 
-- b | The Stafford Gambit trap | A trappy (and objectively dubious) gambit. If White pins the queen, Black mates.
+- b | The Stafford Gambit trap | A trappy (and objectively dubious) gambit. If White pins the knight to the queen, Black mates.
 e4 |
 e5 |
 Nf3 |
@@ -606,6 +606,6 @@ Qc7 | The queen eyes h2.
 O-O |
 Nf6 |
 Qe2 |
-Ng4 | Threatens h2.
+Ng4 | Eyes h2. The knight on f3 guards it, so ...Nd4 is the threat.
 h3 | Natural, and losing.
-Nd4 | The queen is attacked and ...Qh2 mate is threatened.
+Nd4 | Hits the queen and the f3 knight. If the knight takes on d4, ...Qh2 is mate.
