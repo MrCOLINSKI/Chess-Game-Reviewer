@@ -223,6 +223,11 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .acct-link-site { width: 84px; font-weight: 700; }
 .acct-link-name { font-weight: 600; color: var(--text); }
 .acct-link-status { flex: 1; min-width: 0; }
+/* Phones: the name and Unlink on one line, what was found below them. */
+@media (max-width: 600px) {
+  .acct-link-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .acct-link-status { order: 1; flex: 0 0 100%; margin-top: -8px; }
+}
 .acct-link-form { display: flex; gap: 8px; flex: 1; min-width: min(200px, 100%); }
 .acct-link-form input { flex: 1 1 0; width: 0; min-width: 0; padding: 7px 10px; }
 .acct-link .err:empty, .acct-links > .err:empty { display: none; }
