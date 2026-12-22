@@ -54,7 +54,7 @@ gives a run its own Chrome profile, so two runs can share a machine.
 | `cargo run -p tools --bin piece_sprites -- <dir> <out.svg> "<credit>"` | Builds a piece-set sprite for `web/src/ui/board/pieces/` |
 | `cargo run -p tools --release --bin calibrate` | Calibrates accuracy and move classes against reference reviews |
 | `MASTER_BIN=8 RARE_BELOW=5 cargo run -p tools --release --bin book_stats -- core/data/master_book.bin 2000 40 lichess_db_broadcast_*.pgn.zst` | Rebuilds the master-games book positions from Lichess broadcast dumps |
-| `cargo run -p tools --release --bin brilliant_bench -- analyze\|deep\|score\|features\|classes\|book\|convert …` | Measures Brilliant detection against chess.com labels (CSV `game_id,ply,uci,chesscom_class`); `features` writes the model inputs for refitting `core/src/brilliant.rs` |
+| `cargo run -p tools --release --bin brilliant_bench -- analyze\|deep\|score\|features\|classes\|book\|convert …` | Measures Brilliant detection against chess.com labels (CSV `game_id,ply,uci,chesscom_class`); `classes` writes every move with both labels and the grading inputs; `features` the model inputs for refitting `core/src/brilliant.rs`. Set `RATINGS=`, and `SWAP_MISS_BLUNDER=1` for the strong-player set (see the top of the file) |
 
 ## Deploy
 
