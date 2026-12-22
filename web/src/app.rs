@@ -589,12 +589,6 @@ pub fn App() -> impl IntoView {
                 <crate::pages::profile::ProfileButton active=Signal::derive(move || route.get() == Route::Account)/>
             </nav>
         </header>
-        {old_address().then(|| view! {
-            <div class="moved" role="status">
-                "Hindsight has moved to "<a href=move || { route.track(); format!("https://hindsight-chess.pages.dev/{}", util::current_hash()) }>"hindsight-chess.pages.dev"</a>". "
-                "Progress saved here stays here: "<a href="#/account">"sign in"</a>" first to take it with you."
-            </div>
-        })}
         <main class="page" id="main" tabindex="-1">{page}</main>
         <footer class="footer">
             <span><span class="nowrap">"Stockfish 19 runs in your browser \u{b7}"</span>" "<span class="nowrap">"Not affiliated with chess.com or Lichess"</span></span>
@@ -624,13 +618,6 @@ fn focus_main() {
             let _ = f.call1(&m, &opts);
         }
     }
-}
-
-/// The site's former address, kept running for a while after the move.
-fn old_address() -> bool {
-    web_sys::window()
-        .and_then(|w| w.location().hostname().ok())
-        .is_some_and(|h| h == "hindsight-5ru.pages.dev")
 }
 
 /// API error with a Retry button (when retrying can help) and an optional way out.

@@ -1,7 +1,5 @@
-# Builds on every push to main and uploads web/dist to the Cloudflare Pages projects
-# (direct upload: the projects don't build from Git themselves). hindsight-chess is the
-# main address; hindsight (hindsight-5ru.pages.dev) is the old one, kept for old links. That
-# old project may no longer exist on the account, so a failure there only warns.
+# Builds on every push to main and uploads web/dist to the Cloudflare Pages project
+# hindsight-chess (direct upload: the project doesn't build from Git itself).
 name: Deploy to Cloudflare Pages
 on:
   push:
@@ -51,7 +49,7 @@ jobs:
           out="$RUNNER_TEMP/site"
           rm -rf "$out" && cp -r web/dist "$out" && cd "$RUNNER_TEMP"
           wr() { npx --yes wrangler@4.173.1 "$@"; }
-          # Creates the main project the first time (fails harmlessly once it exists).
+          # Creates the project the first time (fails harmlessly once it exists).
           wr pages project create hindsight-chess --production-branch=main >/dev/null 2>&1 || true
           deploy() { # project host
             for attempt in 1 2 3; do
@@ -69,9 +67,5 @@ jobs:
             done
             return 1
           }
-          # The main address, then the old one (kept up to date so old links still work). The old
-          # project may be gone from the account: warn, don't fail the job.
           deploy hindsight-chess hindsight-chess.pages.dev \
             || { echo "::error::https://hindsight-chess.pages.dev never served this build"; exit 1; }
-          deploy hindsight hindsight-5ru.pages.dev \
-            || echo "::warning::the old project 'hindsight' (hindsight-5ru.pages.dev) was not updated"

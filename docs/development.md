@@ -62,14 +62,14 @@ Live at https://hindsight-chess.pages.dev (Cloudflare Pages).
 
 Every push to `main` runs `.github/workflows/deploy.yml`: `build.sh` installs Rust and Trunk,
 builds into `web/dist`, and `wrangler pages deploy` uploads it to the `hindsight-chess` Pages
-project, then to the old `hindsight` project (hindsight-5ru.pages.dev, which shows a "moved" notice).
-It deploys only after the checks in `ci.yml` (fmt, clippy, unit tests) and the `smoke` and `data`
-browser tests against the fresh `web/dist` pass. After uploading, it checks that the live site's
+project.
+It deploys only after the checks in `ci.yml` (fmt, clippy, unit tests) and the `smoke`, `data`
+and `flows` browser tests against the fresh `web/dist` pass. After uploading, it checks that the live site's
 `/version.txt` (the commit, written by `build.sh`) matches.
 It needs the repo secret `CLOUDFLARE_API_TOKEN` (a token with *Account → Cloudflare Pages → Edit*).
 
 Profiles need a KV namespace bound to the Pages project as `PROFILES` (dashboard: Workers & Pages →
-hindsight → Settings → Bindings → Add → KV namespace). Without it the API answers 503 and the
+hindsight-chess → Settings → Bindings → Add → KV namespace). Without it the API answers 503 and the
 profile page says profiles aren't switched on.
 
 `web/_headers` (copied into `dist`) sets long cache lifetimes for the engine and assets, and
