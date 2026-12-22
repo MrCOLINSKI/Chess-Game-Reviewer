@@ -161,6 +161,42 @@ async fn main() -> anyhow::Result<()> {
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }
 
+    // A puzzle won by promoting to a knight: it asks which piece, and only the knight solves it.
+    {
+        const PUZZLE: &str = "e2eN1\t7k/p3P3/1p2rN1p/3p4/5K2/P4P1P/2r5/3R4 b - - 2 38\te6f6 f4e5 h8g7 e7e8n\t1191\tpromotion underPromotion\n";
+        for (piece, bubble, what) in [
+            (
+                "Queen",
+                ".pz-main[data-step=\"3\"]",
+                "a queen doesn't solve it",
+            ),
+            (
+                "Knight",
+                ".pz-main[data-step=\"4\"]",
+                "the knight solves it",
+            ),
+        ] {
+            let p = run.tab(390, 844).await?;
+            puzzles(&p, PUZZLE);
+            p.goto(&format!("{base}#/puzzles")).await?;
+            p.wait(".pz-main[data-step=\"1\"]").await?;
+            p.play(".puzzles .pz-main", "f4e5", false).await?;
+            p.wait(".pz-main[data-step=\"3\"]").await?;
+            p.play(".puzzles .pz-main", "e7e8", false).await?;
+            run.check(
+                p.wait_for(".promo-pick", "", 5).await && p.count(".promo-pick").await == 4,
+                "a puzzle promotion asks which piece",
+            );
+            p.click(&format!(".promo-pick[aria-label={piece}]"), "")
+                .await?;
+            // A wrong piece stays at the same step and offers another try.
+            let retry = piece == "Knight" || p.wait_for(".pz-tool, .btn", "Retry", 5).await;
+            run.check(p.wait_for(bubble, "", 5).await && retry, what);
+            let errors = p.errors();
+            run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+        }
+    }
+
     // Play to the end: a saved game one move from mate (the player has Black), mate, then
     // review it.
     {
