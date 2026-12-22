@@ -329,7 +329,15 @@ pub fn Play() -> impl IntoView {
 
     let play_mine = move |m: Move| {
         push(m);
-        set_timeout(engine_turn, Duration::from_millis(150));
+        // Not once the page has gone (left in the moment after moving).
+        set_timeout(
+            move || {
+                if playing.try_get_untracked().is_some() {
+                    engine_turn();
+                }
+            },
+            Duration::from_millis(150),
+        );
     };
     // `ask`: let the player pick the promotion piece (premoves always make a queen).
     let try_move = move |from: u8, to: u8, ask: bool| {
@@ -366,7 +374,7 @@ pub fn Play() -> impl IntoView {
         premove.set(None);
         set_timeout(
             move || {
-                if your_turn() {
+                if playing.try_get_untracked().is_some() && your_turn() {
                     try_move(from, to, false);
                 }
             },
