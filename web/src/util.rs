@@ -20,8 +20,19 @@ pub fn store_get(key: &str) -> Option<String> {
 pub fn store_try_set(key: &str, val: &str) -> bool {
     local().is_some_and(|s| s.set_item(key, val).is_ok())
 }
-pub fn store_set(key: &str, val: &str) {
-    store_try_set(key, val);
+/// localStorage write for things that must not be lost (progress, settings, the sign-in): when
+/// storage is full, saved reviews and scans, which can be made again, give up their space.
+pub fn store_set(key: &str, val: &str) -> bool {
+    // Each round halves the saved reviews (200 at most), so a handful empties them.
+    for _ in 0..12 {
+        if store_try_set(key, val) {
+            return true;
+        }
+        if !crate::services::saved::free_space() {
+            break;
+        }
+    }
+    false
 }
 pub fn store_remove(key: &str) {
     if let Some(s) = local() {

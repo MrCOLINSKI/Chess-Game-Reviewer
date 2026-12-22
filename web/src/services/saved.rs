@@ -58,5 +58,22 @@ pub fn save(game: &Game, depth: u32, evals: &[Option<PosEval>]) {
         }
     }
     idx.push(k);
-    util::store_set(INDEX, &idx.join(","));
+    util::store_try_set(INDEX, &idx.join(","));
+}
+
+/// Makes room in full storage for something that can't be made again: drops the older half of
+/// the saved reviews, then the scans of linked accounts. False once there is nothing to drop.
+pub fn free_space() -> bool {
+    let mut idx = index();
+    if !idx.is_empty() {
+        for old in idx.drain(..idx.len().div_ceil(2)) {
+            util::store_remove(&old);
+        }
+        util::store_remove(INDEX);
+        if !idx.is_empty() {
+            util::store_try_set(INDEX, &idx.join(","));
+        }
+        return true;
+    }
+    crate::services::scan::drop_one()
 }

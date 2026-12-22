@@ -8,7 +8,7 @@
 use crate::app::Site;
 use crate::util;
 use leptos::prelude::*;
-use review_core::linked::{Link, Linked};
+use review_core::linked::Linked;
 use review_core::played::{self, Played};
 use std::cell::Cell;
 
@@ -81,8 +81,20 @@ fn save(site: Site, s: &Stored) {
             s.at,
             played::format(&s.games[half..])
         );
-        util::store_set(key(site), &text);
+        util::store_try_set(key(site), &text);
     }
+}
+
+/// Drops one site's stored scan to free storage (it is scanned again later); false if there is
+/// none.
+pub fn drop_one() -> bool {
+    [Site::ChessCom, Site::Lichess].into_iter().any(|site| {
+        let stored = util::store_get(key(site)).is_some();
+        if stored {
+            util::store_remove(key(site));
+        }
+        stored
+    })
 }
 
 /// Games found in the linked accounts on this device.
@@ -164,14 +176,11 @@ pub fn start() {
 /// Links (or with an empty name unlinks) an account here and on synced devices.
 pub fn set_link(s: Scanner, site: Site, name: &str) {
     let mut l = linked();
-    let link = Link {
-        name: name.trim().to_string(),
-        at: js_sys::Date::now(),
+    let link = match site {
+        Site::ChessCom => &mut l.chesscom,
+        Site::Lichess => &mut l.lichess,
     };
-    match site {
-        Site::ChessCom => l.chesscom = link,
-        Site::Lichess => l.lichess = link,
-    }
+    *link = link.change(name, js_sys::Date::now());
     util::store_set(LINKED, &l.format());
     if name.trim().is_empty() {
         util::store_remove(key(site));
