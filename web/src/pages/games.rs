@@ -264,7 +264,7 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                     view! {
                         <div class="empty">
                             <div class="empty-ico" inner_html=crate::ui::icons::piece("bk")></div>
-                            <p>{e.msg}</p>
+                            <p role="alert">{e.msg}</p>
                             <p class="empty-tip">{format!("Check the spelling, or look on {} if they play there.", other_site(site).name())}</p>
                             <div class="row center">
                                 {look_on_other(site, user_other.clone())}

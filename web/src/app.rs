@@ -455,6 +455,20 @@ pub fn App() -> impl IntoView {
             let y = util::saved_scroll();
             route.set(r);
             util::restore_scroll(y.unwrap_or(0.0));
+            // The link or button that opened the page was replaced with it: keyboard and
+            // screen reader users carry on from the new page rather than from nowhere.
+            set_timeout(
+                || {
+                    let lost = util::window()
+                        .document()
+                        .and_then(|d| d.active_element())
+                        .is_none_or(|e| e.tag_name() == "BODY");
+                    if lost {
+                        focus_main();
+                    }
+                },
+                std::time::Duration::from_millis(0),
+            );
         }
     });
     on_cleanup(move || {
@@ -554,8 +568,13 @@ pub fn App() -> impl IntoView {
 
     view! {
         <div inner_html=move || crate::ui::board::sprite(pieces.0.get()) style="position:absolute;width:0;height:0;overflow:hidden"></div>
+        // Keyboard users jump past the top bar; hidden until focused.
+        <a class="skip-link" href="#main" on:click=move |e| {
+            e.prevent_default();
+            focus_main();
+        }>"Skip to content"</a>
         <header class="topbar">
-            <a class="brand" href="#/">
+            <a class="brand" href="#/" aria-label="Hindsight home">
                 <span class="brand-mark" aria-hidden="true" inner_html=BRAND_GLYPH></span>
                 <span class="brand-name">"Hindsight"</span>
             </a>
@@ -576,7 +595,7 @@ pub fn App() -> impl IntoView {
                 "Progress saved here stays here: "<a href="#/account">"sign in"</a>" first to take it with you."
             </div>
         })}
-        <main class="page">{page}</main>
+        <main class="page" id="main" tabindex="-1">{page}</main>
         <footer class="footer">
             <span><span class="nowrap">"Stockfish 19 runs in your browser \u{b7}"</span>" "<span class="nowrap">"Not affiliated with chess.com or Lichess"</span></span>
             <a class="footer-link" href="#/privacy">"Privacy"</a>
@@ -585,6 +604,25 @@ pub fn App() -> impl IntoView {
                 <p>"Engine: "<a href="https://stockfishchess.org">"Stockfish 19"</a>" (GPLv3), run locally. Games from the chess.com and Lichess public APIs. Puzzles and openings from Lichess open data (CC0). Pieces: Merida (Armando Hernandez Marroquin, GPLv2+), Celtic (Maurizio Monge, MIT), Kosal (Kosal Sen, CC BY 4.0), Classic (Cburnett, CC BY-SA 3.0)."</p>
             </details>
         </footer>
+    }
+}
+
+/// Moves keyboard focus to the start of the page's content, without scrolling.
+fn focus_main() {
+    use wasm_bindgen::{JsCast, JsValue};
+    let Some(m) = util::window()
+        .document()
+        .and_then(|d| d.get_element_by_id("main"))
+    else {
+        return;
+    };
+    // focus({ preventScroll: true })
+    let opts = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&opts, &"preventScroll".into(), &JsValue::TRUE);
+    if let Ok(f) = js_sys::Reflect::get(&m, &"focus".into()) {
+        if let Ok(f) = f.dyn_into::<js_sys::Function>() {
+            let _ = f.call1(&m, &opts);
+        }
     }
 }
 
@@ -606,7 +644,7 @@ pub fn ErrorBox(
     view! {
         <div class="empty">
             {icon.map(|i| view! { <div class="empty-ico" inner_html=crate::ui::icons::piece(i)></div> })}
-            <p>{err.msg}</p>
+            <p role="alert">{err.msg}</p>
             <div class="row center">
                 {err.retry.then(|| view! { <button class="btn" on:click=move |_| retry.update(|r| *r += 1)>"Retry"</button> })}
                 {back.map(|(label, r)| view! { <button class="btn primary" on:click=move |_| back_to(r.clone())>{label}</button> })}
