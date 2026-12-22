@@ -423,7 +423,7 @@ async fn main() -> anyhow::Result<()> {
             .await?;
         p.click(".pgn-box button", "Review PGN").await?;
         let shown = p
-            .wait_for(".retry-open", "Retry the mistakes (2)", 150)
+            .wait_for(".retry-open", "Retry the mistakes (3)", 150)
             .await;
         run.check(
             shown,
@@ -452,9 +452,14 @@ async fn main() -> anyhow::Result<()> {
                 "the game move doesn't count",
             );
             p.click(".retry .pz-tool", "Show best move").await?;
+            p.click(".retry .pz-next", "Next mistake").await?;
+            // Lost already, but it walks into mate in 1.
+            p.wait_text(".retry .pz-bubble", "White played 7. Be2, a mistake.")
+                .await?;
+            p.click(".retry .pz-tool", "Show best move").await?;
             p.click(".retry .pz-next", "See results").await?;
             run.check(
-                p.wait_for(".retry-score", "1 of 2", 5).await,
+                p.wait_for(".retry-score", "1 of 3", 5).await,
                 format!("results add up ({})", p.text(".retry-done").await),
             );
             p.click(".retry-done .btn", "Back to review").await?;
