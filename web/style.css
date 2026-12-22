@@ -1498,3 +1498,19 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 .op-fam-text .op-moves { margin: 0; white-space: normal; font-size: 14px; }
 @media (max-width: 520px) { .op-fam-head { gap: 14px; } .op-fam-head .op-thumb { width: 112px; height: 112px; } .op-fam-text h1 { font-size: 21px; } }
 @media (max-width: 380px) { .op-fam-head .op-thumb { width: 92px; height: 92px; } }
+
+/* First visit: the home page's top from index.html */
+#boot-home[hidden] { display: none; }
+/* Only there for the bar's height. */
+#boot .topbar-nav { visibility: hidden; }
+.boot-board { background: var(--sq-d); background: conic-gradient(var(--sq-d) 25%, var(--sq-l) 0 50%, var(--sq-d) 0 75%, var(--sq-l) 0) 0 0 / 25% 25%; }
+
+/* Retrying mistakes on computers and tablets on their side: like the puzzles */
+@media (orientation: landscape) and (min-width: 761px) and (min-height: 521px) {
+  section.retry:not(:has(.retry-done)) { max-width: none; display: grid; grid-template-columns: minmax(0, min(720px, calc(100svh - 150px))) 340px; grid-template-rows: auto auto 1fr; justify-content: center; column-gap: 24px; row-gap: 12px; align-items: start; }
+  section.retry .pz-layout, section.retry .pz-main { display: contents; }
+  section.retry .pz-main > .play-board { grid-column: 1; grid-row: 1 / -1; }
+  section.retry .retry-head { grid-column: 2; grid-row: 1; max-width: none; margin: 0; }
+  section.retry .pz-main > .pz-live { grid-column: 2; grid-row: 2; min-width: 0; }
+  section.retry .pz-panel { grid-column: 2; grid-row: 3; }
+}

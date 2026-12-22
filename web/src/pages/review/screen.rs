@@ -6,6 +6,9 @@ use crate::ui::player::PlayerLine;
 /// Where the panel sits under the board, the comment above it (see style.css).
 const ONE_COLUMN: &str = "(max-width: 759px), (orientation: portrait) and (max-width: 1100px)";
 
+/// Marks the history entry a review's retry is open in.
+const RETRY_ENTRY: &str = "retry";
+
 #[component]
 pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let game = data.game.clone();
@@ -523,6 +526,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         // Its search would keep the engine from checking the first moves tried.
         ls.close();
         opener.set_value(el.map(|e| (e, w.scroll_y().unwrap_or(0.0))));
+        util::history_open(RETRY_ENTRY);
         retrying.set(true);
         w.scroll_to_with_x_and_y(0.0, 0.0);
     };
@@ -535,6 +539,38 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             });
         }
     };
+    // The retry has its own history entry: Back closes it, Forward (or a reload) opens it.
+    let leave_retry = move || {
+        let back = util::history_get(RETRY_ENTRY).is_some()
+            && util::window().history().is_ok_and(|h| h.back().is_ok());
+        if !back {
+            close_retry();
+        }
+    };
+    let here = util::current_hash();
+    let pop = window_event_listener(leptos::ev::popstate, move |_| {
+        // Another page: this one is about to go.
+        if util::current_hash() != here {
+            return;
+        }
+        let want = util::history_get(RETRY_ENTRY).is_some();
+        match retrying.try_get_untracked() {
+            Some(true) if !want => close_retry(),
+            Some(false) if want && can_retry.try_get_untracked() == Some(true) => {
+                ls.close();
+                retrying.set(true);
+            }
+            _ => {}
+        }
+    });
+    on_cleanup(move || pop.remove());
+    Effect::new(move |opened: Option<bool>| {
+        let opened = opened.unwrap_or(false);
+        if !opened && can_retry.get() && util::history_get(RETRY_ENTRY).is_some() {
+            retrying.set(true);
+        }
+        opened || can_retry.get()
+    });
     // Built once; only the numbers change as the analysis goes.
     let accs = Memo::new(move |_| rev.with(|r| (r.white.accuracy, r.black.accuracy)));
     let counts = Memo::new(move |_| {
@@ -729,7 +765,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                             title=if own { "Retry your mistakes" } else { "Retry the mistakes" }
                             back="Back to review"
                             note="Positions from this game where a move lost a lot. Any move the engine rates as good counts, not only its first choice."
-                            on_close=move |_| close_retry()/>
+                            on_close=move |_| leave_retry()/>
                     }
                 }
             }

@@ -39,7 +39,58 @@
   <!-- The top bar as the app draws it, shown while the app downloads (main.rs removes it). -->
   <header class="topbar" id="boot">
     <a class="brand" href="#/" aria-label="Hindsight home"><span class="brand-mark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.6 0.8 47.2 47.2" fill="currentColor"><path fill-rule="evenodd" d="M11.4 37.2 C10.4 31.6 13.2 28.2 19.6 25.6 C15.8 25.8 12.6 27.9 9.4 27.9 Q4.6 27.9 4.2 23.8 Q3.6 21.6 4.6 20.1 L15.4 4.4 Q16.2 1.6 18.8 1 L19.8 5.2 L21.4 3.8 Q22.4 2 24.6 1.6 Q25.6 3.8 25.1 6.6 C34 8.6 39.6 17.4 38.4 30 L37.8 37.2 Z M12.8 15.8 L18.2 12 L17.9 16.1 Z M26 9.4 C34.2 11.4 38 19.2 35 30.4 C34.6 20.4 31.8 13.6 26 9.4 Z M10 38.4 H39.2 L40 41.6 H9.2 Z M8.4 43 H40.8 Q42.4 43 42.4 44.6 V46 Q42.4 47.6 40.8 47.6 H8.4 Q6.8 47.6 6.8 46 V44.6 Q6.8 43 8.4 43 Z"/></svg></span><span class="brand-name">Hindsight</span></a>
+    <nav class="topbar-nav" aria-hidden="true"><a>Review</a><a class="profile-btn">&nbsp;</a></nav>
   </header>
+  <!-- The home page's top for a first visit, readable (and the box usable) while the app
+       downloads. home.rs draws the real one in the same place; main.rs carries over a name
+       typed here. Keep the texts the same (the smoke test compares them). -->
+  <main class="page" id="boot-home" hidden>
+    <div class="home-top">
+      <section class="hero">
+        <h1>Review your chess.com and Lichess games</h1>
+        <p class="sub">Enter your username, pick a game, and Stockfish 19 goes through it move by move: accuracy for both players, every blunder and missed chance, and the better move each time. Free, with no account needed.</p>
+        <div class="site-pick" role="group" aria-label="Where you play"><button type="button" class="site-opt active" data-site="chesscom" aria-pressed="true">chess.com</button><button type="button" class="site-opt" data-site="lichess" aria-pressed="false">Lichess</button></div>
+        <form class="search">
+          <span class="search-icon" aria-hidden="true">@</span>
+          <input type="text" placeholder="chess.com username" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="chess.com username" />
+          <button type="submit" class="btn primary">Find games</button>
+        </form>
+        <p class="form-hint" aria-hidden="true">&nbsp;</p>
+        <div class="home-alt" aria-hidden="true" style="visibility:hidden"><span class="link-btn">Or paste a PGN instead</span></div>
+      </section>
+      <div class="sample" aria-hidden="true">
+        <div class="sample-body">
+          <div class="sample-head"><span class="sample-tag">&nbsp;</span></div>
+          <div class="sample-player">&nbsp;</div><div class="board boot-board"></div><div class="sample-player">&nbsp;</div>
+          <div class="sample-moves"><div class="mrow"><span class="mv">&nbsp;</span></div></div>
+          <div class="sample-foot"><span class="sample-link">&nbsp;</span></div>
+        </div>
+        <div class="sample-dots"><span class="dot-btn"></span></div>
+      </div>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var h = document.getElementById("boot-home");
+      try { h.hidden = !/^#?\/?$/.test(location.hash) || !!localStorage.getItem("recent_players") || localStorage.getItem("site") === "lichess"; } catch (e) {}
+      var input = h.querySelector("input"), sites = h.querySelectorAll(".site-opt");
+      sites.forEach(function (b) {
+        b.addEventListener("click", function () {
+          sites.forEach(function (x) { x.classList.toggle("active", x === b); x.setAttribute("aria-pressed", x === b); });
+          input.placeholder = b.textContent + " username";
+          input.setAttribute("aria-label", input.placeholder);
+          try { localStorage.setItem("site", b.dataset.site); } catch (e) {}
+        });
+      });
+      // Searching before the app is here: it opens the games as soon as it starts.
+      h.querySelector("form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        if (!input.value.trim()) return input.focus();
+        h.dataset.go = "1";
+        h.querySelector(".btn").textContent = "Loading\u2026";
+      });
+    })();
+  </script>
   <!-- If the app can't start (a file missing while a new version is going out, a dropped
        connection), it is tried once more, then says so instead of staying blank. -->
   <script>

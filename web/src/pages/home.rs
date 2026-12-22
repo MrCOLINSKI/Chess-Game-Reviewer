@@ -8,7 +8,9 @@ use wasm_bindgen::JsCast;
 pub fn Home() -> impl IntoView {
     // Back from a name that wasn't found: it is in the box again, ready to correct.
     let retype = take_retype();
-    let name = RwSignal::new(retype.clone().map(|(_, u)| u).unwrap_or_default());
+    let typed = TYPED.with(|t| t.borrow_mut().take());
+    let typing = typed.is_some();
+    let name = RwSignal::new(retype.clone().map(|(_, u)| u).or(typed).unwrap_or_default());
     let site = RwSignal::new(retype.map_or_else(Site::remembered, |(s, _)| s));
     let input_ref = NodeRef::<leptos::html::Input>::new();
     Effect::new(move |_| {
@@ -16,7 +18,12 @@ pub fn Home() -> impl IntoView {
             // Once the page is in the document (the element only, no signals, in the timer).
             set_timeout(
                 move || {
-                    if i.is_connected() && !i.value().is_empty() {
+                    if i.is_connected() && typing {
+                        // Still typing: carry on after the last letter.
+                        let _ = i.focus();
+                        let end = i.value().encode_utf16().count() as u32;
+                        let _ = i.set_selection_range(end, end);
+                    } else if i.is_connected() && !i.value().is_empty() {
                         let _ = i.focus();
                         i.select();
                     }
@@ -71,6 +78,19 @@ pub fn Home() -> impl IntoView {
         let n = name.get();
         !clean_username(&n).is_empty() || review_core::lichess::game_id_in(&n).is_some()
     };
+    if SENT.with(|s| s.take()) {
+        set_timeout(
+            move || {
+                if name
+                    .try_get_untracked()
+                    .is_some_and(|n| !n.trim().is_empty())
+                {
+                    submit();
+                }
+            },
+            std::time::Duration::ZERO,
+        );
+    }
     let show_hint = move || name.with(|n| !n.trim().is_empty()) && !valid();
 
     let review_pgn = move |_| {
@@ -478,6 +498,31 @@ fn pending(site: Site, user: &str) -> Option<String> {
 /// A name just searched for that doesn't exist, put back in the search box on the way
 /// back so a typo can be fixed. Never saved to Recent.
 const RETYPE: &str = "retype_player";
+
+thread_local! {
+    /// What was typed in index.html's search box before the app had started.
+    static TYPED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// The search was already sent from there.
+    static SENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Keeps what is in the placeholder search box, if it is being used, for the real one.
+pub fn keep_typed(d: &web_sys::Document) {
+    let Some(i) = d
+        .query_selector("#boot-home input")
+        .ok()
+        .flatten()
+        .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok())
+    else {
+        return;
+    };
+    let used = d.active_element().is_some_and(|a| a == *i.as_ref());
+    if used || !i.value().is_empty() {
+        TYPED.with(|t| *t.borrow_mut() = Some(i.value()));
+        let sent = d.query_selector("#boot-home[data-go]").ok().flatten();
+        SENT.with(|s| s.set(sent.is_some()));
+    }
+}
 
 fn take_retype() -> Option<(Site, String)> {
     let v = util::session_get(RETYPE)?;

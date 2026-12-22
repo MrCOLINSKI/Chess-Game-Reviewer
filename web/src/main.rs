@@ -12,12 +12,14 @@ fn main() {
     util::set_theme(&util::theme(), false);
     services::update::watch();
     ui::sound::unlock_on_first_gesture();
-    // The placeholder top bar from index.html; the app draws the real one.
-    if let Some(boot) = util::window()
-        .document()
-        .and_then(|d| d.get_element_by_id("boot"))
-    {
-        boot.remove();
+    // The placeholders from index.html; the app draws the real ones.
+    if let Some(d) = util::window().document() {
+        pages::home::keep_typed(&d);
+        for id in ["boot", "boot-home"] {
+            if let Some(el) = d.get_element_by_id(id) {
+                el.remove();
+            }
+        }
     }
     leptos::mount::mount_to_body(app::App);
 }

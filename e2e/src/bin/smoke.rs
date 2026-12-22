@@ -26,6 +26,15 @@ async fn main() -> anyhow::Result<()> {
     let p = run.tab(1360, 900).await?;
     p.mock_chesscom();
     p.goto(&run.base).await?;
+    // index.html shows the home page's headline while the app downloads: the same words.
+    p.wait(".hero h1").await?;
+    let same = p
+        .eval("(async () => { const d = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html'); return ['.hero h1', '.hero .sub'].every(s => d.querySelector('#boot-home ' + s).textContent.trim() === document.querySelector(s).textContent.trim()) && !document.querySelector('#boot-home'); })()")
+        .await?;
+    run.check(
+        same.as_bool() == Some(true),
+        "the headline shown while loading matches the page",
+    );
     p.fill(".search input", "TestUser").await?;
     p.click(".search button", "").await?;
     p.wait(".game:not(.skeleton)").await?;

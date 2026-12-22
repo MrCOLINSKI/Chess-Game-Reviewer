@@ -89,6 +89,22 @@ pub fn history_get(key: &str) -> Option<String> {
     js_sys::Reflect::get(&st, &key.into()).ok()?.as_string()
 }
 
+/// Adds a history entry for something opened on this page (same address), marked with `key`,
+/// so the phone's Back closes it instead of leaving the page. False if it couldn't be added.
+pub fn history_open(key: &str) -> bool {
+    let Ok(h) = window().history() else {
+        return false;
+    };
+    let o = js_sys::Object::new();
+    if let Ok(st) = h.state() {
+        if st.is_object() {
+            js_sys::Object::assign(&o, &st.into());
+        }
+    }
+    let _ = js_sys::Reflect::set(&o, &key.into(), &"1".into());
+    h.push_state_with_url(&o, "", None).is_ok()
+}
+
 pub fn history_set(key: &str, val: &str) {
     if history_get(key).as_deref() != Some(val) {
         history_put(key, &val.into());

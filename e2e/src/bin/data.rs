@@ -504,6 +504,19 @@ async fn main() -> anyhow::Result<()> {
                 p.wait_for(".review .board svg", "", 5).await && !p.exists(".retry", "").await,
                 "back to the review",
             );
+            // The browser's own Back closes the retry too, and stays on the review.
+            p.click(".retry-open", "").await?;
+            p.wait(".retry .pz-bubble").await?;
+            p.eval("history.back()").await?;
+            run.check(
+                p.until_js(5, "!document.querySelector('.retry') && !!document.querySelector('.review:not(.hidden) .board svg')").await,
+                "Back during a retry returns to the review",
+            );
+            p.eval("history.forward()").await?;
+            run.check(
+                p.wait_for(".retry .pz-bubble", "", 5).await,
+                "Forward opens the retry again",
+            );
         }
         let errors = p.errors();
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
