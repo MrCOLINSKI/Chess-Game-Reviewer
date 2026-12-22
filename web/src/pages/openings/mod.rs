@@ -20,5 +20,5 @@ pub fn also_book(name: &str) -> String {
     } else {
         format!(" ({name})")
     };
-    format!("That\u{2019}s a book move too{which}, but this line goes another way. Try again.")
+    format!("Also a book move{which}, but not in this line. Try again.")
 }

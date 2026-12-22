@@ -358,14 +358,20 @@ pub fn left_book<S: AsRef<str>>(sans: &[S]) -> Option<Deviation> {
     None
 }
 
-/// When `mv`, tried in a line that goes another way, is a move the book plays too: the
-/// opening it leads to, or an empty name when that position has none of its own. The same
-/// moves a review calls Book.
+/// When `mv`, tried in a line that goes another way, is one of the book's main moves too
+/// (its four with the most theory, and Book in a review): the opening it leads to, or an
+/// empty name when that position has none of its own. Odd moves that happen to have a name
+/// (1. h4) are simply wrong there.
 pub fn other_book_move(before: &Chess, mv: Move) -> Option<&'static str> {
-    let after = before.clone().play(mv).ok()?;
     let book = Book::get();
-    book.contains(&after)
-        .then(|| book.name(&after).map_or("", |o| o.name))
+    let after = before.clone().play(mv).ok()?;
+    let san = San::from_move(before, mv);
+    let main = book
+        .moves_at(before)
+        .iter()
+        .take(4)
+        .any(|(m, _, _)| m.san == san);
+    (main && book.contains(&after)).then(|| book.name(&after).map_or("", |o| o.name))
 }
 
 #[cfg(test)]
@@ -454,6 +460,8 @@ mod tests {
         let other = |pos: &Chess, san: &str| other_book_move(pos, mv(pos, san).unwrap());
         assert_eq!(other(&g.positions[4], "d4"), Some("Scotch Game"));
         assert_eq!(other(start, "d4"), Some("Queen's Pawn Game"));
+        assert_eq!(other(start, "a3"), None);
+        assert_eq!(other(start, "h4"), None);
         assert_eq!(other(&g.positions[4], "Ke2"), None);
     }
 
