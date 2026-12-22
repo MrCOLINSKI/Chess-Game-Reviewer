@@ -1,5 +1,5 @@
 //! Top-level app: hash routing, shared state and the page shell.
-use crate::services::assets::WithBook;
+use crate::services::assets::WithLines;
 use crate::util;
 use leptos::prelude::*;
 
@@ -388,7 +388,7 @@ pub fn App() -> impl IntoView {
         // the book doesn't have goes to the Openings page.
         if let Route::Opening(i, _) | Route::BookLesson(i, _) = r {
             leptos::task::spawn_local(async move {
-                if crate::services::assets::opening_book().await.is_ok()
+                if crate::services::assets::opening_lines().await.is_ok()
                     && route.get_untracked() == r
                 {
                     if i >= review_core::book::lines().len() {
@@ -524,18 +524,18 @@ pub fn App() -> impl IntoView {
         Route::Puzzles => view! { <crate::pages::puzzles::Puzzles/> }.into_any(),
         Route::DailyPuzzle => view! { <crate::pages::puzzles::Puzzles daily=true/> }.into_any(),
         Route::Mistakes => view! { <crate::pages::puzzles::mine::MyMistakes/> }.into_any(),
-        // The openings pages need the opening book, which is fetched on first use.
-        Route::Openings => view! { <WithBook><crate::pages::openings::Openings/></WithBook> }.into_any(),
-        Route::OpeningFamily(f) => view! { <WithBook><crate::pages::openings::Openings family=f.clone()/></WithBook> }.into_any(),
-        Route::Opening(i, p) => view! { <WithBook><crate::pages::openings::Opening index=i practice=p/></WithBook> }.into_any(),
+        // The openings pages need the opening book's lines, fetched on first use.
+        Route::Openings => view! { <WithLines><crate::pages::openings::Openings/></WithLines> }.into_any(),
+        Route::OpeningFamily(f) => view! { <WithLines><crate::pages::openings::Openings family=f.clone()/></WithLines> }.into_any(),
+        Route::Opening(i, p) => view! { <WithLines><crate::pages::openings::Opening index=i practice=p/></WithLines> }.into_any(),
         Route::Course(c) => view! { <crate::pages::learn::CoursePage index=c/> }.into_any(),
         Route::Lesson(c, i, d) => {
             view! { <crate::pages::learn::Lesson course=c chapter=i drill=d/> }.into_any()
         }
         // Lines learned from the explorer come from the opening book too.
-        Route::ReviewDue => view! { <WithBook><crate::pages::learn::ReviewList/></WithBook> }.into_any(),
-        Route::ReviewNext => view! { <WithBook><crate::pages::learn::Review/></WithBook> }.into_any(),
-        Route::BookLesson(i, d) => view! { <WithBook><crate::pages::learn::BookLesson index=i drill=d/></WithBook> }.into_any(),
+        Route::ReviewDue => view! { <WithLines><crate::pages::learn::ReviewList/></WithLines> }.into_any(),
+        Route::ReviewNext => view! { <WithLines><crate::pages::learn::Review/></WithLines> }.into_any(),
+        Route::BookLesson(i, d) => view! { <WithLines><crate::pages::learn::BookLesson index=i drill=d/></WithLines> }.into_any(),
         Route::Account => view! { <crate::pages::profile::Account/> }.into_any(),
         Route::Privacy => view! { <crate::pages::privacy::Privacy/> }.into_any(),
     }

@@ -1,7 +1,8 @@
 //! One opening line: watch it, practise it move by move, or play on against Stockfish.
-use super::book::{blurb, learned, numbered, unique};
+use super::also_book;
+use super::book::{blurb, learned_lines, numbered, unique};
 use super::game::{elo_picker, next_lines, parent, Game};
-use super::rows::{line_row, other_orders};
+use super::rows::{line_row, same_name};
 use super::trainer::{depth_label, reply, tick, Mode};
 use crate::app::{go, Route};
 use crate::pages::review::{ICON_FIRST, ICON_FLIP, ICON_LAST, ICON_NEXT, ICON_PREV};
@@ -66,13 +67,20 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     );
     let token = RwSignal::new(0u32);
     let mistakes = RwSignal::new(0u32);
-    // A hint counts like a mistake (once per move), as it does in lessons: a line done with
-    // hints isn't known yet.
-    let hinted = StoredValue::new(None::<usize>);
+    // A hint counts like a mistake, as it does in lessons: a line done with hints isn't known
+    // yet. Each move counts once, however many tries it took.
+    let slipped = StoredValue::new(None::<usize>);
+    let slip = move |p: usize| {
+        if slipped.get_value() != Some(p) {
+            slipped.set_value(Some(p));
+            mistakes.update(|m| *m += 1);
+        }
+    };
     // Where the current practice run started; only a run from move 1 marks the line learned.
     let from = RwSignal::new(0usize);
-    let is_learned = RwSignal::new(learned().contains(&index));
+    let is_learned = RwSignal::new(learned_lines().contains(&index));
     let autoplay = RwSignal::new(false);
+    let auto_run = RwSignal::new(0u32);
     let g = Game {
         positions,
         moves,
@@ -121,7 +129,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let practice_from = move |p0: usize| {
         reset_line();
         mistakes.set(0);
-        hinted.set_value(None);
+        slipped.set_value(None);
         from.set(p0);
         mode.set(Mode::Practice);
         flipped.set(side.get_untracked() == Color::Black);
@@ -177,8 +185,8 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                 // Out of book against Stockfish: a promotion asks which piece.
                 let played = choose_move(&pos, from, sq, move |mv| {
                     let still = mode.try_get_untracked() == Some(Mode::Play)
-                        && moves.with_untracked(Vec::len) == p
-                        && ply.get_untracked() == p;
+                        && moves.try_with_untracked(Vec::len) == Some(p)
+                        && ply.try_get_untracked() == Some(p);
                     if still {
                         push(mv);
                         if !check_over() {
@@ -201,8 +209,11 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                     note.set(None);
                     ply.set(p + 1);
                     auto();
+                } else if let Some(name) = review_core::teach::other_book_move(&pos, mv) {
+                    // Right in another line: say so, and it isn't a mistake.
+                    note.set(Some(also_book(name)));
                 } else {
-                    mistakes.update(|m| *m += 1);
+                    slip(p);
                     note.set(Some("Not the book move. Try again.".into()));
                     sound::play("wrong");
                 }
@@ -215,10 +226,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let hint = move || {
         let p = ply.get_untracked();
         if mode.get_untracked() == Mode::Practice && p < n {
-            if hinted.get_value() != Some(p) {
-                hinted.set_value(Some(p));
-                mistakes.update(|m| *m += 1);
-            }
+            slip(p);
             selected.set(Some(move_squares(&moves.with_untracked(|ms| ms[p])).0));
         }
     };
@@ -262,7 +270,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             || ev.ctrl_key()
             || ev.meta_key()
             || ev.alt_key()
-            || mode.get_untracked() == Mode::Practice
+            || mode.try_get_untracked().is_none_or(|m| m == Mode::Practice)
         {
             return;
         }
@@ -348,13 +356,14 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             goto(0);
         }
         autoplay.set(true);
-        tick(autoplay, ply, len());
+        auto_run.update(|r| *r += 1);
+        tick(autoplay, auto_run, ply, len());
     };
     if practice {
         start_practice();
     }
     let parent = parent(line);
-    let watch_note = move || g.watch_note(n, line_gambit);
+    let watch_note = move || g.watch_note(n, named, line_gambit);
     let so_far = move || g.so_far(n);
 
     let side_label = move || {
@@ -364,7 +373,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             "Black"
         }
     };
-    // The opening's main move order goes by its plain name; other move orders keep their moves.
+    // The shortest line with a name goes by just the name; the others keep their moves.
     let title = if unique().keep.binary_search(&index).is_ok() {
         line.name.to_string()
     } else {
@@ -508,9 +517,9 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                             </div>
                         })
                     }).flatten()}
-                    {other_orders(index)}
+                    {same_name(index)}
                     {parent.map(|i| view! {
-                        <div class="op-related"><div class="muted small">"Grows out of"</div><div class="list">{line_row(i, learned().contains(&i))}</div></div>
+                        <div class="op-related"><div class="muted small">"Grows out of"</div><div class="list">{line_row(i, learned_lines().contains(&i))}</div></div>
                     })}
                 </div>
             </div>

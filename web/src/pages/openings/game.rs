@@ -3,7 +3,7 @@
 use crate::services::engine::{level_label, LEVELS as ELOS};
 use crate::ui::sound;
 use leptos::prelude::*;
-use review_core::book::{lines, Line};
+use review_core::book::{lines, Book, Line};
 use review_core::pgn::move_number as move_no;
 use shakmaty::{Chess, Color, Move, Position};
 use std::time::Duration;
@@ -141,8 +141,9 @@ impl Game {
         }
     }
 
-    /// Note on the move just played, while watching the book line (`n` book moves).
-    pub(super) fn watch_note(self, n: usize, gambit: bool) -> Option<String> {
+    /// Note on the move just played, while watching the book line (`n` book moves, the first
+    /// `named` of them the ones it is named for).
+    pub(super) fn watch_note(self, n: usize, named: usize, gambit: bool) -> Option<String> {
         let p = self.ply.get();
         if p == 0 || p > n {
             return None;
@@ -160,7 +161,7 @@ impl Game {
                 .to_move(&after)
                 .ok()
         });
-        let note = review_core::teach::move_note(&before, &mv, next.as_ref(), gambit);
+        let note = review_core::teach::move_note(&before, &mv, next.as_ref(), gambit && p <= named);
         let san = self.sans.with(|s| s[p - 1].clone());
         Some(format!("{} {san}: {note}", move_no(p - 1)))
     }
@@ -171,8 +172,11 @@ impl Game {
         if p == 0 {
             return None;
         }
-        let here: Vec<String> = self.sans.with(|s| s[..p].to_vec());
-        review_core::teach::named_so_far(&here).map(|l| l.name)
+        // By position, so a line that transposes into another opening says so.
+        self.positions
+            .with(|ps| Book::get().openings_along(&ps[..=p]))
+            .pop()?
+            .map(|o| o.name)
     }
 }
 

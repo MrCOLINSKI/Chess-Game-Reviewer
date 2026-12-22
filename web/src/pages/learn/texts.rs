@@ -27,10 +27,14 @@ pub(super) fn step_bubble(
     ph: Phase,
     wrong: bool,
     hint: bool,
+    also: Option<&str>,
 ) -> (String, String, &'static str) {
     let n = ch.steps.len();
     let side = ch.side;
     if p < n && ch.turn(p) == side {
+        if let Some(name) = also {
+            return (crate::pages::openings::also_book(name), String::new(), "");
+        }
         if wrong {
             let t = if hint {
                 "Not that one. Follow the arrow."

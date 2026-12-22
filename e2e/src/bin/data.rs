@@ -205,6 +205,43 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
+    // The openings page shows with the book's lines alone; a review still waits for the
+    // master-game positions, and grades by them.
+    {
+        let p = run.tab(1280, 860).await?;
+        let down = Arc::new(AtomicBool::new(true));
+        let d = down.clone();
+        p.route(move |u| {
+            (u.contains("/master_book.bin") && d.load(Relaxed))
+                .then(|| Reply::Fake(503, "text/plain", "down".into()))
+        });
+        p.goto(&format!("{base}#/openings")).await?;
+        run.check(
+            p.wait_for(".op-grid", "", 30).await,
+            "openings show before the master-game file",
+        );
+        // 5...Bxf6 to 7...Nd7 are Book only by that file.
+        p.eval(
+            "sessionStorage.pgn = '1. d4 Nf6 2. c4 g6 3. Nc3 d5 4. Bg5 Bg7 5. Bxf6 Bxf6 \
+             6. cxd5 c5 7. dxc5 Nd7 8. h4 *'",
+        )
+        .await?;
+        p.hash("#/pgn").await?;
+        let early = p.wait_for(".review", "", 1).await;
+        down.store(false, Relaxed);
+        p.wait(".review .board svg").await?;
+        let graded = "document.querySelectorAll('.mv .mico[title=Book]').length === 14";
+        let all = p
+            .until(30, || async {
+                p.eval(graded).await.is_ok_and(|v| v == true)
+            })
+            .await;
+        run.check(
+            !early && all,
+            format!("a review after the openings page waits for the whole book ({early}, {all})"),
+        );
+    }
+
     // A review opened directly loads the game and the book together.
     {
         let p = run.tab(1280, 860).await?;

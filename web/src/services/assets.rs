@@ -6,6 +6,7 @@ use crate::services::api::ApiError;
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use leptos::prelude::*;
 use std::cell::RefCell;
+use std::thread::LocalKey;
 
 /// (file, version): fetched as `file?v=version`.
 const OPENINGS: (&str, &str) = ("openings.txt", env!("OPENINGS_VERSION"));
@@ -66,44 +67,65 @@ async fn fetch((file, version): (&str, &str)) -> Option<gloo_net::http::Response
     None
 }
 
-type Load = Shared<LocalBoxFuture<'static, Result<(), String>>>;
+type Loaded = Result<(), String>;
+type Load = Shared<LocalBoxFuture<'static, Loaded>>;
 
 thread_local! {
-    /// The opening book request, shared by everyone who needs it while it runs.
-    static BOOK: RefCell<Option<Load>> = const { RefCell::new(None) };
+    /// The request for each of the opening book's two files.
+    static LINES: RefCell<Option<Load>> = const { RefCell::new(None) };
+    static MASTER_LOAD: RefCell<Option<Load>> = const { RefCell::new(None) };
 }
 
-/// Loads the opening book into the core once; later calls return straight away. Callers at
-/// the same time share one request, and a failed load is tried again on the next call.
-pub async fn opening_book() -> Result<(), String> {
-    if review_core::book::is_loaded() {
-        return Ok(());
-    }
-    let load = BOOK.with(|b| {
-        b.borrow_mut()
-            .get_or_insert_with(|| {
-                async {
-                    let (text, master) =
-                        futures::future::join(fetch_text(OPENINGS), fetch_bytes(MASTER)).await;
-                    // Without it reviews still work, with the book ending at the named lines.
-                    if let Some(bytes) = master {
-                        review_core::book::set_master(&bytes);
-                    }
-                    match text.map(review_core::book::set_data) {
-                        Some(true) => Ok(()),
-                        _ => Err(BOOK_ERROR.to_string()),
-                    }
-                }
-                .boxed_local()
-                .shared()
-            })
+/// The request in `slot`, shared by everyone who needs it while it runs; `start` makes it.
+/// A failed one is dropped, so the next call tries again.
+async fn shared<F>(slot: &'static LocalKey<RefCell<Option<Load>>>, start: fn() -> F) -> Loaded
+where
+    F: std::future::Future<Output = Loaded> + 'static,
+{
+    let load = slot.with(|s| {
+        s.borrow_mut()
+            .get_or_insert_with(|| start().boxed_local().shared())
             .clone()
     });
     let result = load.await;
     if result.is_err() {
-        BOOK.with(|b| *b.borrow_mut() = None);
+        slot.with(|s| *s.borrow_mut() = None);
     }
     result
+}
+
+/// Loads the book's lines into the core once: all the openings and learn pages need. Never
+/// enough to grade a game: anything that does waits for [`opening_book`].
+pub async fn opening_lines() -> Loaded {
+    if review_core::book::is_loaded() {
+        return Ok(());
+    }
+    shared(&LINES, || async {
+        match fetch_text(OPENINGS).await.map(review_core::book::set_data) {
+            Some(true) => Ok(()),
+            _ => Err(BOOK_ERROR.to_string()),
+        }
+    })
+    .await
+}
+
+/// Loads everything a review grades book moves with: the lines, and the positions master
+/// games reach. It only returns early when both are in (`can_grade`), so lines loaded by an
+/// openings page never pass for the whole book. If the second file can't be had after
+/// several tries, reviews go ahead with the book ending at the named lines, and the next
+/// call asks for it again.
+pub async fn opening_book() -> Loaded {
+    if review_core::book::can_grade() {
+        return Ok(());
+    }
+    let master = shared(&MASTER_LOAD, || async {
+        match fetch_bytes(MASTER).await {
+            Some(bytes) if review_core::book::set_master(&bytes) => Ok(()),
+            _ => Err(String::new()),
+        }
+    });
+    let (lines, _) = futures::future::join(opening_lines(), master).await;
+    lines
 }
 
 /// Starts loading the opening book without waiting for it (a review is likely next).
@@ -113,10 +135,37 @@ pub fn prefetch_book() {
     });
 }
 
-/// Shows `children` once the opening book is loaded: a spinner until then, Retry on failure.
+/// Shows `children` once the whole opening book is loaded ([`opening_book`]), for pages that
+/// grade a game: a spinner until then, Retry on failure.
 #[component]
 pub fn WithBook(children: ChildrenFn) -> impl IntoView {
-    let state = RwSignal::new(review_core::book::is_loaded().then_some(Ok::<(), String>(())));
+    let ready = review_core::book::can_grade();
+    when_loaded(ready, || opening_book().boxed_local(), children)
+}
+
+/// Shows `children` once the book's lines are loaded ([`opening_lines`]), for the openings
+/// and learn pages. The rest of the book follows, ready for a review.
+#[component]
+pub fn WithLines(children: ChildrenFn) -> impl IntoView {
+    let load = || {
+        async {
+            let lines = opening_lines().await;
+            if lines.is_ok() {
+                prefetch_book();
+            }
+            lines
+        }
+        .boxed_local()
+    };
+    when_loaded(review_core::book::is_loaded(), load, children)
+}
+
+fn when_loaded(
+    ready: bool,
+    load: fn() -> LocalBoxFuture<'static, Loaded>,
+    children: ChildrenFn,
+) -> impl IntoView {
+    let state = RwSignal::new(ready.then_some(Ok::<(), String>(())));
     let retry = RwSignal::new(0u32);
     Effect::new(move |_| {
         retry.track();
@@ -130,7 +179,7 @@ pub fn WithBook(children: ChildrenFn) -> impl IntoView {
         }
         // Also when the book arrived since this was created: this returns at once then.
         leptos::task::spawn_local(async move {
-            let result = opening_book().await;
+            let result = load().await;
             let _ = state.try_set(Some(result));
         });
     });

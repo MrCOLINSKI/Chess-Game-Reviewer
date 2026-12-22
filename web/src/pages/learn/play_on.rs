@@ -32,22 +32,20 @@ impl PlayOn {
             .unwrap_or_else(|| self.ch.positions[self.ch.steps.len()].clone())
     }
 
-    /// Ends the game on mate, stalemate or bare kings; true if it ended.
-    pub(super) fn check_over(self, pos: &Chess) -> bool {
-        let msg = if pos.is_checkmate() {
-            if pos.turn() == self.side {
-                ("Checkmate. Stockfish wins.", false)
-            } else {
-                ("Checkmate. You win!", true)
-            }
-        } else if pos.is_stalemate() {
-            ("Stalemate. It\u{2019}s a draw.", false)
-        } else if pos.is_insufficient_material() {
-            ("Draw by insufficient material.", false)
-        } else {
+    /// Ends the game on mate or a draw (repetition and the 50-move rule too); true if it
+    /// ended.
+    pub(super) fn check_over(self) -> bool {
+        let Some(end) = self.game.with_untracked(|g| review_core::play::ending(g)) else {
             return false;
         };
-        self.over.set(Some((msg.0.to_string(), msg.1)));
+        let msg = if end.result == "1/2-1/2" {
+            (format!("Draw by {}.", end.reason), false)
+        } else if (end.result == "1-0") == (self.side == Color::White) {
+            ("Checkmate. You win!".to_string(), true)
+        } else {
+            ("Checkmate. Stockfish wins.".to_string(), false)
+        };
+        self.over.set(Some(msg.clone()));
         if msg.1 {
             set_timeout(|| sound::play("solved"), Duration::from_millis(180));
         }
@@ -83,7 +81,7 @@ impl PlayOn {
             {
                 Some(m) => {
                     self.push(m);
-                    self.check_over(&self.pos());
+                    self.check_over();
                 }
                 None => self.over.set(Some((
                     "Stockfish couldn\u{2019}t move. Restart to try again.".into(),
@@ -115,8 +113,8 @@ impl PlayOn {
             format!("The book ends here. Play any move against Stockfish ({}) and see if you can use the position. Change the level below.", level_label(elo.get()))
         } else {
             format!(
-                "{} moves past the book. Level: {}.",
-                k,
+                "{} past the book. Level: {}.",
+                plural(k, "move"),
                 level_label(elo.get())
             )
         };
@@ -141,7 +139,8 @@ pub(super) fn done_bubble(
         (Phase::Drill, Some(m)) if mistakes == 0 => (
             "Perfect, no mistakes!".into(),
             if m.level >= MAX_LEVEL {
-                format!("Mastered. It\u{2019}ll come back for review in a few weeks.{streak_txt}")
+                let d = m.due.saturating_sub(today());
+                format!("Mastered. Next review in {}.{streak_txt}", plural(d as usize, "day"))
             } else {
                 let d = m.due.saturating_sub(today());
                 format!("Next review in {}.{streak_txt}", plural(d as usize, "day"))
