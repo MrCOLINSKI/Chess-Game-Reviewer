@@ -6,7 +6,7 @@ use crate::ui::icons::Ico;
 use crate::util::{self, game_id};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use review_core::chesscom::{clean_username, GameSummary, Month, Outcome, Profile};
+use review_core::chesscom::{clean_username, record, GameSummary, Month, Outcome, Profile};
 use std::sync::Arc;
 
 type GamesState = Option<Result<Arc<Vec<GameSummary>>, api::ApiError>>;
@@ -420,6 +420,10 @@ fn GameList(
                 let Some(month) = selected.get_untracked() else {
                     return ().into_any();
                 };
+                let (won, drew, lost) = games.with_untracked(|g| match g {
+                    Some(Ok(list)) => record(list.iter().filter(|g| keeps(f, g))),
+                    _ => (0, 0, 0),
+                });
                 let user = user.clone();
                 // Clone only the rows of one page.
                 let page_rows = move |p: usize| {
@@ -437,15 +441,16 @@ fn GameList(
                 let pages = move || 0..visible.get().min(count).div_ceil(PAGE);
                 let more = move || count.saturating_sub(visible.get());
                 view! {
-                <div class="muted small count">
-                    {format!("{count} game{}", if count == 1 { "" } else { "s" })}
+                <div class="g-record">
+                    <span class="g-record-n"><b>{count}</b>{if count == 1 { " game" } else { " games" }}</span>
+                    <span class="acct-wdl" aria-hidden="true">
+                        <span class="w" style=format!("flex:{won}")></span><span class="d" style=format!("flex:{drew}")></span><span class="l" style=format!("flex:{lost}")></span>
+                    </span>
+                    <span class="muted small">{format!("{won} won \u{b7} {drew} drawn \u{b7} {lost} lost")}</span>
                     // Someone who has never opened a review: say what to do here.
-                    {util::store_get("last_review").is_none().then_some(" \u{b7} pick one to review it")}
+                    {util::store_get("last_review").is_none().then(|| view! { <span class="muted small g-tip">"Pick a game to review it."</span> })}
                 </div>
                 <div class="list">
-                    <div class="game-head" aria-hidden="true">
-                        <span>"Time"</span><span>"Players"</span><span class="c">"Result"</span><span></span><span class="c">"Moves"</span><span class="r">"Date"</span>
-                    </div>
                     <For each=pages key=|p| *p children=page_rows/>
                 </div>
                 {move || (more() > 0).then(|| view! {
@@ -458,18 +463,11 @@ fn GameList(
 }
 
 fn game_row(site: Site, g: &GameSummary, user: &str, month: &Month) -> impl IntoView {
-    let (cls, sign, label) = match g.outcome {
-        Outcome::Win => ("win", "+", "Won"),
-        Outcome::Loss => ("loss", "−", "Lost"),
-        Outcome::Draw => ("draw", "=", "Draw"),
+    let (cls, label) = match g.outcome {
+        Outcome::Win => ("win", "Won"),
+        Outcome::Loss => ("loss", "Lost"),
+        Outcome::Draw => ("draw", "Drew"),
     };
-    let (w_score, b_score) = g.scores();
-    let user_white = g.user_is_white;
-    let moves = g.moves;
-    let tc_label = g.time_label();
-    let tc_icon = crate::ui::icons::time_icon(&g.game.time_class);
-    let ending = g.ending();
-    let unsupported = g.unsupported_reason();
     let route = Route::Review {
         site,
         user: user.to_string(),
@@ -480,30 +478,34 @@ fn game_row(site: Site, g: &GameSummary, user: &str, month: &Month) -> impl Into
     let reviewable = g.reviewable;
     // A disabled button never fires, so unreviewable rows need no check here.
     let click = move |_| go(route.clone());
-    let title = if ending.is_empty() {
-        label.to_string()
+    let (them, me) = if g.user_is_white {
+        (&g.game.black, &g.game.white)
     } else {
-        format!("{label} by {ending}")
+        (&g.game.white, &g.game.black)
     };
-    let row_title = title.clone();
-    let player = |p: &review_core::chesscom::Player, color: &'static str, me: bool| {
-        view! {
-            <span class="g-pl" class:me=me><span class=format!("sq {color}")></span><span class="g-name">{p.username.clone()}</span>
-                // The computer and anonymous players have no rating.
-                {(p.rating > 0).then(|| view! { <span class="rt">{format!("({})", p.rating)}</span> })}</span>
-        }
+    // The dot is the opponent's colour, as it sits by their name.
+    let theirs = if g.user_is_white { "black" } else { "white" };
+    let under = if reviewable {
+        g.opening.clone()
+    } else {
+        Some(g.unsupported_reason().to_string())
     };
+    // The computer and anonymous players have no rating.
+    let rating = |r: u32| (r > 0).then(|| r.to_string());
     view! {
-        <button class="game" on:click=click disabled=!reviewable title=row_title>
-            <span class="g-tc"><span class="g-tc-ico" inner_html=tc_icon></span><span class="g-tc-txt">{tc_label}</span></span>
-            <span class="g-players">
-                {player(&g.game.white, "white", user_white)}
-                {player(&g.game.black, "black", !user_white)}
-                {(!reviewable).then(|| view! { <span class="g-note">{unsupported}</span> })}
+        <button class="game" on:click=click disabled=!reviewable>
+            <span class=format!("g-res {cls}")><b>{label}</b><span class="g-how">{g.ending()}</span></span>
+            <span class="g-main">
+                <span class="g-pl">
+                    <span class=format!("sq {theirs}") title=format!("They played {theirs}")><span class="visually-hidden">{format!("against, playing {theirs}: ")}</span></span>
+                    <b class="g-name">{them.username.clone()}</b>
+                    {rating(them.rating).map(|r| view! { <span class="rt">{r}</span> })}
+                </span>
+                <span class="g-open">{under}</span>
             </span>
-            <span class="g-scores"><span>{w_score}</span><span>{b_score}</span></span>
-            <span class=format!("g-res {cls}") title=title>{sign}</span>
-            <span class="g-moves">{moves}</span>
+            <span class="g-tc"><span class="g-tc-ico" inner_html=crate::ui::icons::time_icon(&g.game.time_class)></span><span class="g-tc-txt">{g.time_label()}</span></span>
+            <span class="g-mine">{rating(me.rating).map(|r| view! { <span class="g-unit">"you "</span>{r} })}</span>
+            <span class="g-moves">{g.moves}<span class="g-unit">" moves"</span></span>
             <span class="g-date">{short_date(g.game.end_time)}</span>
         </button>
     }

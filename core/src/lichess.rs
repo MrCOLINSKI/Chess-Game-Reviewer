@@ -8,7 +8,7 @@ pub const SITE: &str = "https://lichess.org";
 pub const LATEST: u32 = 100;
 /// Cap per month (Lichess streams ~20 games a second to anonymous clients).
 const MONTH_MAX: u32 = 500;
-const EXPORT_FLAGS: &str = "pgnInJson=true&clocks=false&evals=false&opening=false&literate=false";
+const EXPORT_FLAGS: &str = "pgnInJson=true&clocks=false&evals=false&opening=true&literate=false";
 
 /// The game id in a pasted Lichess game link ("lichess.org/q7ZvsdUF", ".../q7ZvsdUFabcd/black").
 pub fn game_id_in(input: &str) -> Option<String> {

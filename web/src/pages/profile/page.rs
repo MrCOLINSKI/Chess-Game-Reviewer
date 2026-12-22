@@ -180,7 +180,7 @@ pub fn Account() -> impl IntoView {
                 <div class="acct-preview">
                     <h2 class="op-section">"On this device"</h2>
                     <p class="muted small">"Signing in keeps all of this and adds it to your profile."</p>
-                    {tiles(&st)}
+                    {st.any().then(|| tiles(&st))}
                     {favourites()}
                     <h2 class="op-section">"Linked accounts"</h2>
                     {linked_accounts()}

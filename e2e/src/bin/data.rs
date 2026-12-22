@@ -751,6 +751,7 @@ async fn main() -> anyhow::Result<()> {
     {
         let p = run.tab(1280, 900).await?;
         p.goto(&format!("{base}#/openings")).await?;
+        p.click(".chip", "All openings").await?;
         p.click(".op-card", "Sicilian Defense").await?;
         p.wait(".op-group").await?;
         let groups = p

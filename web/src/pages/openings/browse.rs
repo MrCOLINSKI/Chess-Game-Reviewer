@@ -13,6 +13,22 @@ const PAGE: usize = 60;
 /// Families listed before "Show all".
 const FAMS_SHOWN: usize = 24;
 
+/// What the page lists while nothing is searched for.
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Courses,
+    All,
+    Gambits,
+}
+
+fn plural(done: usize) -> String {
+    match done {
+        0 => String::new(),
+        1 => "1 opening practised".into(),
+        n => format!("{n} openings practised"),
+    }
+}
+
 /// The Openings page, or one family's page (its own URL, so Back from a line returns to it).
 /// The search, the Gambits filter and how far the list was shown are kept for the session,
 /// so Back from a line finds them as they were.
@@ -25,7 +41,13 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
     // Not playing the due lines any more: a lesson opened from here is just a lesson.
     crate::util::session_set("crs_review", "");
     let query = RwSignal::new(crate::util::session_get("op_q").unwrap_or_default());
-    let gambits = RwSignal::new(crate::util::session_get("op_g").as_deref() == Some("1"));
+    // A family's page has no courses: it starts on all of its lines.
+    let tab = RwSignal::new(match crate::util::session_get("op_g").as_deref() {
+        Some("1") => Tab::Gambits,
+        Some("a") => Tab::All,
+        _ => Tab::Courses,
+    });
+    let gambits = Memo::new(move |_| tab.get() == Tab::Gambits);
     let visible = RwSignal::new(
         crate::util::session_get("op_vis")
             .and_then(|v| v.parse().ok())
@@ -46,7 +68,14 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
     let all_fams = RwSignal::new(false);
     Effect::new(move |prev: Option<()>| {
         query.with(|q| crate::util::session_set("op_q", q));
-        crate::util::session_set("op_g", if gambits.get() { "1" } else { "" });
+        crate::util::session_set(
+            "op_g",
+            match tab.get() {
+                Tab::Gambits => "1",
+                Tab::All => "a",
+                Tab::Courses => "",
+            },
+        );
         // Kept as it was when coming back to the page; a new search starts from the top.
         if prev.is_some() {
             // Setting it notifies even when equal, which would draw the list twice.
@@ -85,15 +114,21 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
         }
     };
 
+    // Searching: results go straight under the search bar, courses step aside.
+    let browsing = Memo::new(move |_| {
+        query.with(|q| q.trim().is_empty()) && tab.get() == Tab::Courses && family.is_none()
+    });
+
     let body = move || {
         let q = query.get().trim().to_lowercase();
         let qk = review_core::book::search_key(&q);
         let g = gambits.get();
+        if browsing.get() {
+            return crate::pages::learn::courses_section().into_any();
+        }
         if q.is_empty() && !g && family.is_none() {
             return done.with_value(|d| view! {
-                <h2 class="op-section">"Famous gambits"</h2>
-                <div class="op-feats">{featured(&GAMBITS, d)}</div>
-                <h2 class="op-section">"Every family"</h2>
+                <p class="muted small count">{format!("{total} openings in {} families", fams.len())}</p>
                 <div class="op-grid">
                     {fams.iter().take(if all_fams.get() { usize::MAX } else { FAMS_SHOWN }).map(|(f, idx)| {
                         let f = *f;
@@ -106,7 +141,7 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
                                 <span class="op-card-name">{f}</span>
                                 <span class="op-moves">{numbered(&main.moves[..main.moves.len().min(6)])}</span>
                                 <span class="muted small">{if got > 0 { format!("{got} of {n} learned") } else { format!("{n} line{}", if n == 1 { "" } else { "s" }) }}</span>
-                                <span class="op-bar"><span style=format!("width:{}%", got * 100 / n.max(1))></span></span>
+                                {(got > 0).then(|| view! { <span class="op-bar"><span style=format!("width:{}%", got * 100 / n.max(1))></span></span> })}
                             </button>
                         }
                     }).collect_view()}
@@ -151,6 +186,11 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
         let limit = visible.get();
         let more = hits.len().saturating_sub(limit);
         view! {
+            {(q.is_empty() && family.is_none()).then(|| done.with_value(|d| view! {
+                <h2 class="op-section">"Famous ones"</h2>
+                <div class="op-feats">{featured(&GAMBITS, d)}</div>
+                <h2 class="op-section">"Every gambit"</h2>
+            }))}
             <div class="muted small count">{format!("{} line{}", hits.len(), if hits.len() == 1 { "" } else { "s" })}</div>
             {if hits.is_empty() {
                 view! { <div class="empty"><p>"No openings match. Try another name, an ECO code like B90, or moves like “1. e4 c5”."</p></div> }.into_any()
@@ -169,16 +209,11 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
         None => "Search: Sicilian, King's Gambit, B90, 1. e4 e5 2. f4\u{2026}".to_string(),
     };
 
-    // Searching or filtering: results go straight under the search bar, courses step aside.
-    let browsing = Memo::new(move |_| {
-        query.with(|q| q.trim().is_empty()) && !gambits.get() && family.is_none()
-    });
-
     view! {
         <section class="openings">
             <div class="pz-head op-explorer-head">
                 <h1>{family.unwrap_or("Openings")}</h1>
-                {family.is_none().then(|| view! { <div class="muted small">{format!("{total} openings · {done_count} practised")}</div> })}
+                {family.is_none().then(|| view! { <div class="muted small">{plural(done_count)}</div> })}
             </div>
             <div class="search op-search">
                 <span class="search-icon" aria-hidden="true"><Ico name="search"/></span>
@@ -187,17 +222,20 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
             </div>
             <div class="toolbar">
                 <div class="chips">
-                    <button class="chip" class:active=move || !gambits.get() aria-pressed=move || (!gambits.get()).to_string() on:click=move |_| gambits.set(false)>"All openings"</button>
-                    <button class="chip" class:active=move || gambits.get() aria-pressed=move || gambits.get().to_string() on:click=move |_| gambits.set(true)>"Gambits"</button>
+                    {[(Tab::Courses, "Courses"), (Tab::All, "All openings"), (Tab::Gambits, "Gambits")].into_iter()
+                        .filter(|(t, _)| family.is_none() || *t != Tab::Courses)
+                        .map(|(t, label)| {
+                            let on = move || tab.get() == t || (family.is_some() && t == Tab::All && tab.get() == Tab::Courses);
+                            view! { <button class="chip" class:active=on aria-pressed=move || on().to_string() on:click=move |_| tab.set(t)>{label}</button> }
+                        }).collect_view()}
                 </div>
                 <div class="row op-family-actions">
                     {family.is_some().then(|| view! {
                         <button class="btn ghost" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>"Openings"</button>
                     })}
-                    <button class="btn primary" on:click=move |_| drill()>"Practise a random line"</button>
+                    <button class="btn" on:click=move |_| drill()>"Practise a random line"</button>
                 </div>
             </div>
-            {move || browsing.get().then(crate::pages::learn::courses_section)}
             {body}
         </section>
     }

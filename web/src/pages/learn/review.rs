@@ -142,9 +142,14 @@ pub fn ReviewList() -> impl IntoView {
             <section class="openings review-list">
                 <button class="btn ghost back" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>"Openings"</button>
                 <h1>"Your lines"</h1>
-                <div class="empty">
-                    <p>"No lines yet. Open a course, learn a line and play it from memory: it shows up here with its next review."</p>
-                    <button class="btn primary" on:click=move |_| go(Route::Openings)>"Pick a course"</button>
+                <div class="mis-empty">
+                    <div class="mis-empty-text">
+                        <b class="rv-next-name">"No lines yet"</b>
+                        <p class="muted">"Open a course, learn a line and play it from memory. It then shows up here when it\u{2019}s time to go over it again."</p>
+                        <div class="rv-session-btns">
+                            <button class="btn primary" on:click=move |_| go(Route::Openings)>"Pick a course"</button>
+                        </div>
+                    </div>
                 </div>
             </section>
         }

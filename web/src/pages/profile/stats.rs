@@ -43,6 +43,16 @@ pub(super) struct Stats {
     due: usize,
 }
 
+impl Stats {
+    /// Whether there's anything to show yet.
+    pub(super) fn any(&self) -> bool {
+        self.played > 0
+            || self.streak > 0
+            || self.lines > 0
+            || util::store_get("op_learned").is_some_and(|s| !s.is_empty())
+    }
+}
+
 pub(super) fn stats() -> Stats {
     let played = util::store_get("puz_played")
         .and_then(|v| v.parse().ok())

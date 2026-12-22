@@ -7,6 +7,7 @@ use crate::ui::board::{
     PlayBoard,
 };
 use crate::ui::icons::{piece, Ico};
+use crate::ui::player::PlayerLine;
 use crate::ui::sound;
 use crate::util;
 use leptos::prelude::*;
@@ -593,32 +594,17 @@ pub fn Play() -> impl IntoView {
         }
     };
 
-    // One line per player, above and below the board: name, what they've taken, and the lead.
+    // Name, taken pieces and lead, above and below the board.
     let player = move |me: bool| {
-        let colour = move || if me { side.get() } else { !side.get() };
-        let id =
-            move |c: Color, r: char| format!("{}{r}", if c == Color::White { 'w' } else { 'b' });
+        let colour = Memo::new(move |_| if me { side.get() } else { !side.get() });
         let theirs = move || !me && thinking.get() && over.get().is_none();
         view! {
-            <div class="pl-who" class:turn=move || over.get().is_none() && to_move() == me>
-                <span class="pl-face" inner_html=move || piece(&id(colour(), 'k'))></span>
-                <span class="pl-name">
-                    <b>{if me { "You" } else { "Stockfish" }}</b>
-                    {(!me).then(|| view! { <span class="muted">{move || level_parts(elo.get()).0}</span> })}
-                </span>
-                {move || {
-                    let (roles, lead) = positions.with(|ps| moves.with(|ms| taken(ps, ms, colour())));
-                    view! {
-                        <span class="pl-taken" aria-hidden="true">
-                            {roles.chunk_by(|a, b| a == b).map(|g| view! {
-                                <span class="pl-group" inner_html=piece(&id(!colour(), g[0].char())).repeat(g.len())></span>
-                            }).collect_view()}
-                            {(lead > 0).then(|| format!("+{lead}"))}
-                        </span>
-                    }
-                }}
-                <span class="pl-dots" class:on=theirs aria-hidden="true"><i></i><i></i><i></i></span>
-            </div>
+            <PlayerLine name=if me { "You" } else { "Stockfish" }
+                rating=Signal::derive(move || (!me).then(|| level_parts(elo.get()).0))
+                colour=colour
+                taken=Signal::derive(move || positions.with(|ps| moves.with(|ms| taken(ps, ms, colour.get()))))
+                turn=Signal::derive(move || over.get().is_none() && to_move() == me)
+                extra=move || view! { <span class="pl-dots" class:on=theirs aria-hidden="true"><i></i><i></i><i></i></span> }/>
         }
     };
 

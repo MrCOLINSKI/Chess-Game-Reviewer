@@ -137,7 +137,6 @@ pub fn Home() -> impl IntoView {
                 <button class="link-btn" on:click=move |_| { crate::services::assets::prefetch_book(); show_pgn.update(|v| *v = !*v) }>
                     {move || if show_pgn.get() { "Hide PGN box" } else { "Or paste a PGN instead" }}
                 </button>
-                <a class="link-btn" href="#/play">"Play Stockfish"</a>
             </div>
             <Show when=move || show_pgn.get()>
                 <div class="pgn-box">

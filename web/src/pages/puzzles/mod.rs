@@ -69,6 +69,9 @@ pub fn daily_done() -> Option<bool> {
     (day.parse::<u32>().ok()? == crate::pages::learn::local_day()).then_some(ok == "1")
 }
 
+/// Results shown on the rating card.
+const RECENT: usize = 12;
+
 #[component]
 pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
     // Theme filter ("" for all), kept between visits.
@@ -92,6 +95,8 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
     let played = RwSignal::new(stored("puz_played", 0u32));
     let streak = RwSignal::new(stored("puz_streak", 0u32));
     let delta = RwSignal::new(None::<i32>);
+    // The latest rated results of this session, oldest first: '1' solved, '0' not.
+    let recent = RwSignal::new(util::session_get("pz_recent").unwrap_or_default());
     // The daily puzzle opened again after it was done today: shown finished.
     let revisit = RwSignal::new(false);
     // The rating change made by this attempt (cleared on Retry and Again).
@@ -210,6 +215,13 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         played.update(|p| *p += 1);
         delta.set(Some(d));
         fresh.set(Some(d));
+        recent.update(|r| {
+            r.push(if won { '1' } else { '0' });
+            if r.len() > RECENT {
+                r.remove(0);
+            }
+            util::session_set("pz_recent", r);
+        });
         streak.update(|s| *s = if won { *s + 1 } else { 0 });
         util::store_set("puz_rating", &rating.get_untracked().to_string());
         util::store_set("puz_played", &played.get_untracked().to_string());
@@ -732,6 +744,15 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                                     {move || (streak.get() > 0).then(|| view! { <span class="pz-streak" title="Solved in a row"><Ico name="flame"/>{streak.get()}</span> })}
                                     <span class="pz-timer">{timer}</span>
                                 </div>
+                                {move || recent.with(|r| (!r.is_empty()).then(|| {
+                                    let won = r.matches('1').count();
+                                    view! {
+                                        <div class="pz-recent">
+                                            <span class="pz-dots" aria-hidden="true">{r.chars().map(|c| view! { <i class:won={c == '1'}></i> }).collect_view()}</span>
+                                            <span class="pz-recent-n">{format!("{won} of {} solved this session", r.len())}</span>
+                                        </div>
+                                    }
+                                }))}
                             </div>
                             })}
                             <div class="pz-toolbar" on:click:capture=one_tap>{toolbar}</div>

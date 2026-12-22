@@ -442,13 +442,16 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
                     <div class="row pz-actions">
                         {move || match mode.get() {
                             Mode::Watch => view! {
+                                <button class="btn primary op-learn" on:click=move |_| go(Route::BookLesson(index, false))><Ico name="book"/>"Learn it step by step"</button>
                                 <button class="btn" on:click=move |_| play_through()>{move || if autoplay.get() { view! { <Ico name="pause"/>"Pause" }.into_any() } else { view! { <Ico name="play"/>"Play through" }.into_any() }}</button>
-                                <button class="btn primary" on:click=move |_| go(Route::BookLesson(index, false))><Ico name="book"/>"Guided lesson"</button>
-                                <button class="btn" on:click=move |_| start_practice()>{move || format!("Quick practice as {}", side_label())}</button>
-                                <button class="btn" on:click=move |_| side.update(|s| *s = !*s)>"Switch side"</button>
-                                {move || { let p = ply.get(); (p > 0 && p < n).then(|| view! {
-                                    <button class="btn" on:click=move |_| practice_from(p)>{format!("Practise from move {}", p / 2 + 1)}</button>
-                                }) }}
+                                <button class="btn" on:click=move |_| { let p = ply.get_untracked(); if p > 1 && p < n { practice_from(p) } else { start_practice() } }>{move || { let p = ply.get(); if p > 1 && p < n { format!("Practise from move {}", p / 2 + 1) } else { "Practise from memory".to_string() } }}</button>
+                                <div class="op-side"><span class="muted small">"Your side"</span>
+                                    <span class="site-pick" role="group" aria-label="Your side">
+                                        {[(Color::White, "White"), (Color::Black, "Black")].into_iter().map(|(c, l)| view! {
+                                            <button type="button" class="site-opt" class:active=move || side.get() == c aria-pressed=move || (side.get() == c).to_string() on:click=move |_| side.set(c)>{l}</button>
+                                        }).collect_view()}
+                                    </span>
+                                </div>
                             }.into_any(),
                             Mode::Practice if ply.get() >= n => view! {
                                 <button class="btn" on:click=move |_| practice_from(from.get_untracked())>"Again"</button>

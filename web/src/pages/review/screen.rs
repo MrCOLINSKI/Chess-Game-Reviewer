@@ -1,6 +1,7 @@
 //! The review screen: board, eval bar and graph, move list, accuracies and controls.
 use super::line::{line_strip, LineState};
 use super::*;
+use crate::ui::player::PlayerLine;
 
 /// Where the panel sits under the board, the comment above it (see style.css).
 const ONE_COLUMN: &str = "(max-width: 759px), (orientation: portrait) and (max-width: 1100px)";
@@ -534,13 +535,6 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             });
         }
     };
-    let retry_button = move || {
-        can_retry.get().then(|| {
-            view! {
-                <button class="btn primary retry-open" on:click=open_retry><Ico name="restart"/>{move || format!("{retry_label} ({})", mistakes.get())}</button>
-            }
-        })
-    };
     // Built once; only the numbers change as the analysis goes.
     let accs = Memo::new(move |_| rev.with(|r| (r.white.accuracy, r.black.accuracy)));
     let counts = Memo::new(move |_| {
@@ -586,7 +580,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                     }
                 };
                 view! {
-                    <div class="key-moments">
+                    <div class="card key-moments">
                         <h2 class="km-head">"Key moments"</h2>
                         <ul class="km-list"><For each=move || moments.get() key=|m| *m children=item/></ul>
                     </div>
@@ -643,8 +637,6 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 {side("black-side", "black", &black, false)}
             </div>
             <div class="counts">{rows}</div>
-            {key_moments}
-            {retry_button}
             {move || (kept.get() > 0).then(|| view! {
                 <a class="kept-note" href="#/puzzles/mistakes">
                     {format!("{} saved to Your mistakes", if kept.get() == 1 { "1 position".to_string() } else { format!("{} positions", kept.get()) })}
@@ -670,16 +662,49 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         }
     };
 
-    let (white_label, black_label) = (data.white.label(), data.black.label());
-    let top_name = {
-        let (w, b) = (white_label.clone(), black_label.clone());
-        move || if flipped.get() { w.clone() } else { b.clone() }
-    };
-    let bottom_name = move || {
-        if flipped.get() {
-            black_label.clone()
-        } else {
-            white_label.clone()
+    // Each player's line by the board: name, taken pieces, and their accuracy once it's in.
+    let line_game = StoredValue::new((data.white.clone(), data.black.clone(), game.clone()));
+    let player_line = move |top: bool| {
+        let colour = Memo::new(move |_| {
+            if top == flipped.get() {
+                Color::White
+            } else {
+                Color::Black
+            }
+        });
+        let who = move |f: fn(&Player) -> Option<String>| {
+            Signal::derive(move || {
+                line_game
+                    .with_value(|(w, b, _)| f(if colour.get() == Color::White { w } else { b }))
+            })
+        };
+        let name = who(|p| Some(p.name.clone()));
+        let taken = Memo::new(move |_| {
+            let i = ply.get();
+            line_game.with_value(|(_, _, g)| {
+                let ms: Vec<_> = g.moves[..i].iter().map(|m| m.mv).collect();
+                review_core::play::taken(&g.positions[..=i], &ms, colour.get())
+            })
+        });
+        let turn =
+            move || line_game.with_value(|(_, _, g)| g.positions[ply.get()].turn() == colour.get());
+        let acc = move || {
+            let a = accs.with(|a| {
+                if colour.get() == Color::White {
+                    a.0
+                } else {
+                    a.1
+                }
+            });
+            a.filter(|_| complete.get()).map(|a| {
+                view! { <span class="pl-acc" title="Accuracy"><b>{format!("{a:.1}")}</b><span class="muted">"accuracy"</span></span> }
+            })
+        };
+        view! {
+            <PlayerLine name=Signal::derive(move || name.get().unwrap_or_default())
+                rating=who(|p| p.rating.map(|r| r.to_string()))
+                colour=colour taken=taken turn=Signal::derive(turn)
+                extra=move || view! { {acc} }/>
         }
     };
 
@@ -709,7 +734,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 }
             }
         </Show>
-        <section class="review" class:hidden=move || retrying.get() class:has-now=has_opening>
+        <section class="review" class:complete=complete class:hidden=move || retrying.get() class:has-now=has_opening>
             <div class="review-head">
                 <button class="btn ghost" on:click=move |_| crate::app::back_to(back.clone())><Ico name="back"/>"Back"</button>
                 <div class="rh-title">
@@ -740,7 +765,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                         })}
                     </div>
                     <Show when=move || !can_retry.get() fallback=move || view! {
-                        <button class="btn primary sm rh-retry" on:click=open_retry><Ico name="restart"/>{move || format!("{retry_label} ({})", mistakes.get())}</button>
+                        <button class="btn primary sm rh-retry retry-open" on:click=open_retry><Ico name="restart"/>{move || format!("{retry_label} ({})", mistakes.get())}</button>
                     }>
                     <div class="progress" class:done=move || refined.get() == progress.get().1
                         role="progressbar" aria-label="Analysis progress" aria-valuemin="0" aria-valuemax="100"
@@ -769,7 +794,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
 
             <div class="review-grid">
                 <div class="board-col">
-                    <div class="pname">{top_name}</div>
+                    {player_line(true)}
                     <div class="board-wrap">
                         <div class="evalbar" class:white-top=move || flipped.get() class:white-ahead=move || { white_pct.get() >= 50.0 } title="Evaluation"
                             role="img" aria-label=move || cur_eval.get().map(|s| format!("Evaluation {}", s.label())).unwrap_or_else(|| "Evaluation not ready".into())>
@@ -778,7 +803,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                         </div>
                         <div class="board" inner_html=board_html on:pointerdown=swipe_down on:pointerup=swipe_up on:pointercancel=swipe_cancel></div>
                     </div>
-                    <div class="pname">{bottom_name}</div>
+                    {player_line(false)}
                     <div class="controls" role="group" aria-label="Move through the game">
                         <button class="btn icon" title="Start (Home)" aria-label="First move" on:click=move |_| goto(0) inner_html=ICON_FIRST></button>
                         <button class="btn icon" title="Previous (←)" aria-label="Previous move" on:click=move |_| step(-1) inner_html=ICON_PREV></button>
@@ -804,6 +829,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                             <div class="g-cur" style:left=graph_cursor></div>
                         </div>
                     </div>
+                    {key_moments}
                     <div class="card movelist" node_ref=list_ref role="group" aria-label="Moves">{moves_view}</div>
                     <div class="card summary">{summary}</div>
                 </div>

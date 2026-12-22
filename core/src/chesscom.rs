@@ -160,6 +160,8 @@ pub struct GameSummary {
     pub reviewable: bool,
     /// Full moves played (counted once when parsed).
     pub moves: usize,
+    /// The opening the site gives the game.
+    pub opening: Option<String>,
 }
 
 impl GameSummary {
@@ -270,6 +272,61 @@ pub fn parse_games(json: &str, username: &str) -> Result<Vec<GameSummary>, Strin
 }
 
 /// Games as list rows from `username`'s side; newest first.
+/// The opening in a PGN's headers: Lichess's `Opening`, or the name in chess.com's `ECOUrl`
+/// (which has no apostrophes; the common ones are put back).
+fn opening_name(pgn: &str) -> Option<String> {
+    let tag = |t: &str| {
+        let v = pgn.split_once(&format!("[{t} \""))?.1.split('"').next()?;
+        (!v.is_empty() && v != "?").then_some(v)
+    };
+    if let Some(o) = tag("Opening") {
+        return Some(o.to_string());
+    }
+    let name = crate::book::name_from_eco_url(tag("ECOUrl")?)?;
+    // The link of a game without an opening: "Undefined".
+    if name == "Undefined" {
+        return None;
+    }
+    let name = name.replacen("Ruy Lopez Opening", "Ruy Lopez", 1);
+    let mut out = String::new();
+    // The colon goes after the first word that ends an opening's own name.
+    let mut colon = name.starts_with("Ruy Lopez ");
+    let words: Vec<&str> = name.split(' ').collect();
+    for (i, w) in words.iter().enumerate() {
+        out.push_str(match *w {
+            "Queens" => "Queen\u{2019}s",
+            "Kings" => "King\u{2019}s",
+            "Bishops" => "Bishop\u{2019}s",
+            "Petrovs" => "Petrov\u{2019}s",
+            "Alekhines" => "Alekhine\u{2019}s",
+            "Birds" => "Bird\u{2019}s",
+            w => w,
+        });
+        let Some(next) = words.get(i + 1) else { break };
+        let ends = matches!(
+            *w,
+            "Defense" | "Opening" | "Game" | "System" | "Accepted" | "Declined"
+        );
+        if (colon && i == 1) || (!colon && ends) {
+            out.push(':');
+            colon = true;
+        }
+        let hyphen = matches!((*w, *next), ("Caro", "Kann") | ("Semi", "Slav"))
+            || (matches!(*w, "Nimzo" | "Bogo") && *next == "Indian");
+        out.push(if hyphen { '-' } else { ' ' });
+    }
+    Some(out)
+}
+
+/// Games won, drawn and lost.
+pub fn record<'a>(games: impl Iterator<Item = &'a GameSummary>) -> (usize, usize, usize) {
+    games.fold((0, 0, 0), |(w, d, l), g| match g.outcome {
+        Outcome::Win => (w + 1, d, l),
+        Outcome::Draw => (w, d + 1, l),
+        Outcome::Loss => (w, d, l + 1),
+    })
+}
+
 pub fn summarize(games: Vec<ApiGame>, username: &str) -> Vec<GameSummary> {
     let user = clean_username(username);
     let mut out: Vec<GameSummary> = games
@@ -286,12 +343,14 @@ pub fn summarize(games: Vec<ApiGame>, username: &str) -> Vec<GameSummary> {
                 && !g.pgn.is_empty();
             let moves = crate::pgn::move_count(&g.pgn);
             let reviewable = reviewable && moves > 0;
+            let opening = opening_name(&g.pgn);
             GameSummary {
                 game: g,
                 user_is_white,
                 outcome,
                 reviewable,
                 moves,
+                opening,
             }
         })
         .collect();
@@ -342,6 +401,41 @@ pub fn parse_profile(json: &str) -> Option<Profile> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn openings_from_headers() {
+        let eco = |u: &str| opening_name(&format!("[ECOUrl \"{u}\"]\n\n1. e4 e5"));
+        assert_eq!(
+            eco("https://www.chess.com/openings/Queens-Gambit-Declined-3.Nc3-Nf6").as_deref(),
+            Some("Queen\u{2019}s Gambit Declined")
+        );
+        for (slug, name) in [
+            (
+                "Caro-Kann-Defense-Advance-Variation",
+                "Caro-Kann Defense: Advance Variation",
+            ),
+            (
+                "Ruy-Lopez-Opening-Berlin-Defense",
+                "Ruy Lopez: Berlin Defense",
+            ),
+            (
+                "Italian-Game-Two-Knights-Defense",
+                "Italian Game: Two Knights Defense",
+            ),
+            ("Kings-Gambit", "King\u{2019}s Gambit"),
+        ] {
+            assert_eq!(
+                eco(&format!("https://www.chess.com/openings/{slug}")).as_deref(),
+                Some(name)
+            );
+        }
+        assert_eq!(eco("https://www.chess.com/openings/Undefined"), None);
+        assert_eq!(
+            opening_name("[ECO \"C50\"]\n[Opening \"Italian Game\"]\n").as_deref(),
+            Some("Italian Game")
+        );
+        assert_eq!(opening_name("[Opening \"?\"]\n1. e4"), None);
+    }
 
     #[test]
     fn username_cleanup() {
