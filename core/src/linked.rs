@@ -15,6 +15,17 @@ pub struct Linked {
     pub lichess: Link,
 }
 
+impl Link {
+    /// This link changed to `name` (empty: unlinked) at `now`. Always later than the change it
+    /// replaces, even if that one was made while a device's clock ran ahead.
+    pub fn change(&self, name: &str, now: f64) -> Link {
+        Link {
+            name: name.trim().to_string(),
+            at: now.max(self.at + 1.0),
+        }
+    }
+}
+
 impl Linked {
     pub fn parse(s: &str) -> Linked {
         let mut out = Linked::default();
@@ -97,6 +108,14 @@ mod tests {
             m.accounts(),
             vec![(false, "MrColinski".into()), (true, "colin".into())]
         );
+        // Linked while the clock was ahead, unlinked once it was right: still unlinked.
+        let gone = Linked {
+            chesscom: a.chesscom.change("", 40.0),
+            ..a.clone()
+        };
+        assert_eq!(Linked::merge(&a, &gone).chesscom.name, "");
+        assert_eq!(a.chesscom.change(" New ", 500.0).at, 500.0);
+        assert_eq!(a.chesscom.change(" New ", 500.0).name, "New");
         // An unlink made later wins.
         let c = Linked::parse("chesscom=@200");
         assert_eq!(Linked::merge(&a, &c).chesscom.name, "");

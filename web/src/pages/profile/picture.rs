@@ -1,6 +1,6 @@
 //! The profile picture: shrinking and saving it, and the round avatar shown in the top bar
 //! and on the profile page.
-use super::sync::{authed, ctx, send, session, status_error, with_json, Sync, PIC};
+use super::sync::{authed, ctx, keep_picture, send, session, status_error, with_json, Sync};
 use crate::util;
 use gloo_net::http::Request;
 use leptos::prelude::*;
@@ -75,11 +75,10 @@ pub(super) async fn set_picture(s: Sync, pic: Option<String>) -> Result<(), Stri
     .await
     {
         Ok((200, _)) => {
-            match &pic {
-                Some(p) => util::store_set(PIC, p),
-                None => util::store_remove(PIC),
+            if sess.is_current() {
+                keep_picture(pic.as_deref());
+                s.picture.set(pic);
             }
-            s.picture.set(pic);
             Ok(())
         }
         Ok((429, _)) => {

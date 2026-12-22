@@ -3,7 +3,7 @@
 use crate::util;
 use gloo_net::http::{Request, RequestBuilder};
 use leptos::prelude::*;
-use review_core::sync::{merge, Progress, KEYS};
+use review_core::sync::{fix_future, merge, worth_saving, Progress, KEYS};
 use std::cell::Cell;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
@@ -40,6 +40,14 @@ pub(super) fn session() -> Option<Session> {
         name: name.into(),
         token: token.into(),
     })
+}
+
+impl Session {
+    /// Whether this is still the sign-in on this device: a reply can arrive after signing out,
+    /// or after someone else signed in, and must not touch their session.
+    pub(super) fn is_current(&self) -> bool {
+        session().is_some_and(|s| s.token == self.token)
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -115,9 +123,26 @@ pub fn start() {
     });
 }
 
+/// The session on this device, with the page brought in line when another tab signed in or out.
+fn follow(s: Sync) -> Option<Session> {
+    let now = session();
+    let name = now.as_ref().map(|n| n.name.clone());
+    if s.who.get_untracked() != name {
+        s.status.set(Status::Idle);
+        s.picture
+            .set(util::store_get(PIC).filter(|_| name.is_some()));
+        s.since.set(None);
+        s.who.set(name);
+        if now.is_some() {
+            leptos::task::spawn_local(load_account(s));
+        }
+    }
+    now
+}
+
 /// Syncs now unless a sync is already running or nobody is signed in.
 pub fn sync_now(s: Sync) {
-    let Some(sess) = session() else { return };
+    let Some(sess) = follow(s) else { return };
     if BUSY.replace(true) {
         AGAIN.set(true);
         return;
@@ -128,8 +153,13 @@ pub fn sync_now(s: Sync) {
     leptos::task::spawn_local(async move {
         let r = sync(&sess).await;
         BUSY.set(false);
-        let again = AGAIN.replace(false) && r.is_ok();
+        let mut again = AGAIN.replace(false) && r.is_ok();
         match r {
+            // Signed out, or someone else signed in, meanwhile: not their result.
+            _ if !sess.is_current() => {
+                s.status.set(Status::Idle);
+                again = session().is_some();
+            }
             Ok(changed) => {
                 s.status.set(Status::Synced(js_sys::Date::now()));
                 if changed {
@@ -139,12 +169,14 @@ pub fn sync_now(s: Sync) {
             Err(Error::SignedOut) => {
                 forget(s);
                 s.status.set(Status::Failed(
-                    "You were signed out (the profile was deleted, or the session expired).".into(),
+                    "You were signed out (the profile was deleted, or the sign-in expired). Your progress is still on this device.".into(),
                 ));
             }
             Err(e) => s.status.set(Status::Failed(e.to_string())),
         }
         if again {
+            // The server's store takes one save a second per profile.
+            crate::services::assets::sleep(1_500).await;
             sync_now(s);
         }
     });
@@ -158,6 +190,11 @@ pub(super) enum Error {
     Taken,
     TooMany,
     Locked,
+    TooManySignIns,
+    /// The browser won't keep anything for the site.
+    Storage,
+    /// Deleting with a sign-in that no longer counts.
+    NotDeleted,
     TooBig,
     /// The server's daily limit on saves for one profile.
     Busy,
@@ -174,6 +211,13 @@ impl std::fmt::Display for Error {
             Error::Taken => "That username is taken.",
             Error::TooMany => "Too many new profiles from this network. Try again in an hour.",
             Error::Locked => "Too many wrong passwords. Try again in 15 minutes.",
+            Error::TooManySignIns => "Too many sign-ins from this network. Try again in 15 minutes.",
+            Error::Storage => {
+                "This browser isn\u{2019}t letting the site save anything (private browsing, or site data blocked), so it can\u{2019}t keep you signed in."
+            }
+            Error::NotDeleted => {
+                "Your sign-in is no longer valid. If the profile still exists, sign in again to delete it."
+            }
             Error::TooBig => "Your progress is too large to sync.",
             Error::Busy => {
                 "Saved on this device. Syncing has paused for today: try again tomorrow."
@@ -204,7 +248,7 @@ pub(super) async fn send(
     let call = async move {
         let res = req.send().await.map_err(|_| Error::Offline)?;
         let code = res.status();
-        let body = res.text().await.unwrap_or_default();
+        let body = res.text().await.map_err(|_| Error::Offline)?;
         match serde_json::from_str(&body) {
             Ok(v) => Ok((code, v)),
             // The server always answers in JSON: a page instead means no profile server.
@@ -246,33 +290,38 @@ async fn sync(s: &Session) -> Result<bool, Error> {
     if code != 200 {
         return Err(status_error(code));
     }
-    let (mut rev, mut remote) = parse_progress(&v);
+    let (mut rev, mut remote, day) = parse_progress(&v);
     let mut changed = false;
     // A 409 means another device saved in between: merge with that and try again.
     for _ in 0..4 {
         let local = local_progress();
-        let merged = merge(&local, &remote);
+        let (mut mine, mut theirs) = (local.clone(), remote.clone());
+        if let Some(day) = day {
+            fix_future(&mut mine, day);
+            fix_future(&mut theirs, day);
+        }
+        let merged = merge(&mine, &theirs);
         for (k, val) in &merged {
             if local.get(k) != Some(val) {
-                util::store_set(k, val);
-                changed = true;
+                changed |= util::store_set(k, val);
             }
         }
-        if merged == remote {
+        if !worth_saving(&merged, &remote) {
             return Ok(changed);
         }
         let body = serde_json::json!({ "rev": rev, "data": merged });
         let (code, v) = send(with_json(authed(Request::put("/api/progress"), s), &body)).await?;
         match code {
             200 => return Ok(changed),
-            409 => (rev, remote) = parse_progress(&v),
+            409 => (rev, remote, _) = parse_progress(&v),
             c => return Err(status_error(c)),
         }
     }
     Err(Error::Server)
 }
 
-fn parse_progress(v: &serde_json::Value) -> (u64, Progress) {
+/// (revision, progress, today by the server's clock) from a reply.
+fn parse_progress(v: &serde_json::Value) -> (u64, Progress, Option<u32>) {
     let rev = v["rev"].as_u64().unwrap_or(0);
     let data = v["data"]
         .as_object()
@@ -283,7 +332,8 @@ fn parse_progress(v: &serde_json::Value) -> (u64, Progress) {
                 .collect()
         })
         .unwrap_or_default();
-    (rev, data)
+    let day = v["day"].as_u64().and_then(|d| d.try_into().ok());
+    (rev, data, day)
 }
 
 /// PBKDF2-SHA256(password, "hindsight-v1:" + name), 32 bytes as hex.
@@ -321,16 +371,24 @@ fn forget(s: Sync) {
     s.since.set(None);
 }
 
+/// Keeps a copy of the picture on this device (only a copy: no room is made for it).
+pub(super) fn keep_picture(pic: Option<&str>) {
+    util::store_remove(PIC);
+    if let Some(p) = pic {
+        util::store_try_set(PIC, p);
+    }
+}
+
 /// Picture, sign-up date and display name from the server.
 async fn load_account(s: Sync) {
     let Some(sess) = session() else { return };
     let Ok((200, v)) = send(authed(Request::get("/api/account"), &sess).build()).await else {
         return;
     };
-    match v["picture"].as_str() {
-        Some(p) => util::store_set(PIC, p),
-        None => util::store_remove(PIC),
+    if !sess.is_current() {
+        return;
     }
+    keep_picture(v["picture"].as_str());
     s.picture.set(v["picture"].as_str().map(String::from));
     if let Some(t) = v["created"].as_f64() {
         util::store_set(SINCE, &t.to_string());
@@ -370,13 +428,21 @@ pub(super) async fn enter(
         (401, _) => return Err(Error::Wrong),
         (409, _) => return Err(Error::Taken),
         (429, Some("locked")) => return Err(Error::Locked),
-        (429, _) => return Err(Error::TooMany),
+        (429, _) if create => return Err(Error::TooMany),
+        (429, _) => return Err(Error::TooManySignIns),
         (c, _) => return Err(status_error(c)),
     }
     let (Some(name), Some(token)) = (v["name"].as_str(), v["token"].as_str()) else {
         return Err(Error::Server);
     };
-    util::store_set(STORE, &format!("{name}\t{token}"));
+    let sess = Session {
+        name: name.into(),
+        token: token.into(),
+    };
+    if !util::store_set(STORE, &format!("{name}\t{token}")) {
+        let _ = send(authed(Request::post("/api/account/logout"), &sess).build()).await;
+        return Err(Error::Storage);
+    }
     s.who.set(Some(name.to_string()));
     LAST.set(f64::NEG_INFINITY);
     sync_now(s);
@@ -385,7 +451,22 @@ pub(super) async fn enter(
 }
 
 pub(super) async fn leave(s: Sync, delete: bool) -> Result<(), Error> {
-    let Some(sess) = session() else { return Ok(()) };
+    let Some(sess) = session() else {
+        // Signed out in another tab already.
+        forget(s);
+        s.status.set(Status::Idle);
+        return if delete {
+            Err(Error::NotDeleted)
+        } else {
+            Ok(())
+        };
+    };
+    if !delete {
+        // What was done since the last sync goes to the profile first, if that's quick.
+        let last = Box::pin(sync(&sess));
+        let wait = Box::pin(crate::services::assets::sleep(4_000));
+        futures::future::select(last, wait).await;
+    }
     let req = if delete {
         authed(Request::delete("/api/account"), &sess)
     } else {
@@ -395,9 +476,14 @@ pub(super) async fn leave(s: Sync, delete: bool) -> Result<(), Error> {
     // Deleting must reach the server. Signing out works offline too: the token is dropped
     // from this device, so nobody here can use it again.
     if delete {
-        let (code, _) = sent?;
-        if code != 200 && code != 401 {
-            return Err(status_error(code));
+        match sent? {
+            (200, _) => {}
+            (401, _) => {
+                forget(s);
+                s.status.set(Status::Idle);
+                return Err(Error::NotDeleted);
+            }
+            (c, _) => return Err(status_error(c)),
         }
     }
     forget(s);

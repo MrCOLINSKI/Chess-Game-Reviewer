@@ -183,9 +183,14 @@ pub fn add(deck: &mut Vec<Card>, new: Vec<Card>) -> usize {
     }
     let added = deck.len() - before;
     if deck.len() > KEEP {
-        // Drop the best-known (highest level), the oldest among them, the earliest first.
+        // Drop the best-known (highest level), the oldest among them. Then by id, never by
+        // place in the list: two synced devices must drop the same card, or each would keep
+        // handing back the one the other dropped.
         let mut order: Vec<usize> = (0..deck.len()).collect();
-        order.sort_by_key(|&i| (Reverse(deck[i].mem.level), deck[i].day, i));
+        order.sort_by(|&i, &j| {
+            let key = |c: &Card| (Reverse(c.mem.level), c.day);
+            (key(&deck[i]), &deck[i].id).cmp(&(key(&deck[j]), &deck[j].id))
+        });
         let mut drop = vec![false; deck.len()];
         for &i in &order[..deck.len() - KEEP] {
             drop[i] = true;
@@ -200,15 +205,15 @@ pub fn add(deck: &mut Vec<Card>, new: Vec<Card>) -> usize {
 }
 
 /// Two devices' decks combined: every card from either, each with the state from its most
-/// recent try (then the higher level).
+/// recent try (then the higher level, then the later due day).
 pub fn merge(local: &[Card], remote: &[Card]) -> Vec<Card> {
     let mut out: Vec<Card> = Vec::new();
     let mut at: HashMap<&str, usize> = HashMap::new();
     for c in remote.iter().chain(local) {
         match at.get(c.id.as_str()) {
             Some(&i) => {
-                let key = |m: Memory| (m.drilled_on(), m.level);
-                if key(c.mem) >= key(out[i].mem) {
+                let key = |m: Memory| (m.drilled_on(), m.level, m.due);
+                if key(c.mem) > key(out[i].mem) {
                     out[i].mem = c.mem;
                 }
             }
@@ -331,6 +336,24 @@ mod tests {
         let m = merge(&a, &b);
         assert_eq!(m.len(), 3);
         assert_eq!(m.iter().find(|c| c.id == "x").unwrap().mem.level, 2);
+    }
+
+    #[test]
+    fn full_decks_settle_on_the_same_cards() {
+        // More cards than are kept, all from one day, half of them on each device.
+        let of = |r: std::ops::Range<usize>| -> Vec<Card> {
+            r.map(|i| card(&format!("g{i:03}"), 0, 100, 100)).collect()
+        };
+        let (a, b) = (of(0..KEEP), of(40..KEEP + 40));
+        let on_a = merge(&a, &b);
+        let on_b = merge(&b, &on_a);
+        assert_eq!(on_a.len(), KEEP);
+        // Neither device has anything left to send.
+        assert_eq!(on_b, on_a);
+        assert_eq!(merge(&on_a, &on_b), on_b);
+        // The same new card saved on two different days: one of them wins on both.
+        let (x, y) = (vec![card("x", 0, 100, 100)], vec![card("x", 0, 103, 103)]);
+        assert_eq!(merge(&x, &y)[0].mem, merge(&y, &x)[0].mem);
     }
 
     #[test]

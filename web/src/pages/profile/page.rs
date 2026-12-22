@@ -148,6 +148,10 @@ pub fn Account() -> impl IntoView {
                 <form class="acct-form" on:submit=move |ev| { ev.prevent_default(); submit(); }>
                     <span class="acct-pic"><Avatar class="big"/></span>
                     <h1>{move || if create.get() { "Create a profile" } else { "Sign in" }}</h1>
+                    {move || match s.status.get() {
+                        Status::Failed(e) => Some(view! { <p class="err" role="status">{e}</p> }),
+                        _ => None,
+                    }}
                     <p class="muted">"Keep your courses, openings and puzzle rating on every device."</p>
                     <label>"Username"
                         <input type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24" aria-describedby="acct-hint"
