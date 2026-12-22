@@ -6,7 +6,7 @@ use super::texts::{feed, next_target, step_bubble};
 use super::{chapter_key, due_picked, session_left};
 use crate::app::{go, Route};
 use crate::services::engine::{level_label, DEFAULT_LEVEL, LEVELS as ELOS};
-use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::ui::board::{board_svg, choose_move, piece_id_at, targets, BoardState, PlayBoard};
 use crate::ui::icons::Ico;
 use crate::ui::sound;
 use leptos::prelude::*;
@@ -170,12 +170,22 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                 Some(f) if f == sq => selected.set(None),
                 Some(_) if own => selected.set(Some(sq)),
                 Some(from) => {
-                    if let Some(mv) = move_between(&pos, from, sq, None) {
-                        selected.set(None);
+                    // A promotion asks which piece; the pick comes later, so check the
+                    // game is still where it was.
+                    let t = token.get_untracked();
+                    let played = choose_move(&pos, from, sq, move |mv| {
+                        if token.try_get_untracked() != Some(t)
+                            || phase.try_get_untracked() != Some(Phase::Play)
+                        {
+                            return;
+                        }
                         push(mv);
                         if !check_over(&game_pos()) {
                             engine_turn();
                         }
+                    });
+                    if played {
+                        selected.set(None);
                     }
                 }
                 None if own => selected.set(Some(sq)),
