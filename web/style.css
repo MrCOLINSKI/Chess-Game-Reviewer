@@ -32,8 +32,6 @@
   --class-mix: 55%;
   /* text on solid win/loss/draw badges */
   --badge-ink: #ffffff;
-  /* move-count numbers get their raw class colour inline; darken it on paper so it reads (AA) */
-  --cnum-ink: brightness(.56);
   --primary: var(--accent);
   --on-primary: #ffffff;
   --nav-on-bg: var(--accent-soft);
@@ -64,7 +62,6 @@
   --ink-mix: #fff;
   --class-mix: 78%;
   --badge-ink: #141413;
-  --cnum-ink: brightness(1.15);
   --primary: #e9e7e1;
   --on-primary: #151514;
   --nav-on-bg: #292826;
@@ -94,7 +91,6 @@
     --ink-mix: #fff;
     --class-mix: 78%;
     --badge-ink: #141413;
-    --cnum-ink: brightness(1.15);
     --primary: #e9e7e1;
     --on-primary: #151514;
     --nav-on-bg: #292826;
@@ -522,10 +518,35 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .counts { display: flex; flex-direction: column; max-width: 300px; margin: 0 auto; }
 .crow { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; padding: 2px 0; }
 .crow.zero { opacity: .88; }
-.cnum { text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; filter: var(--cnum-ink); }
+.cnum { text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--c); color: color-mix(in srgb, var(--c) var(--class-mix), var(--ink-mix)); }
 /* fixed-width icon + name block, centred: icons line up in one column */
 .cname { display: grid; grid-template-columns: 20px 92px; align-items: center; justify-content: center; column-gap: 10px; font-size: 13.5px; font-weight: 500; text-align: left; }
 .cico { width: 20px; height: 20px; }
+/* key moments: the notable moves, a tap away */
+.key-moments { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.km-head { margin: 0 0 8px; font-size: 13px; font-weight: 650; color: var(--muted); }
+.km-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.km { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; }
+.km.current { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+@media (hover: hover) { .km:hover { background: var(--surface-2); } }
+.km-ico { flex: none; width: 18px; height: 18px; }
+.km-ico img { display: block; width: 100%; height: 100%; }
+/* under the board: what a bad move cost, and its lines */
+.eline { margin: 8px 0 0 34px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--c, var(--accent)); border-radius: var(--r-ctl); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.eline-why { margin: 0; flex: 1 1 200px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.eline-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.eline-btn svg { width: 14px; height: 14px; }
+.eline.on { border-left-color: var(--accent); flex-direction: column; align-items: stretch; }
+.eline-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.eline-title { font-weight: 650; font-size: 14px; }
+.eline-moves { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 32px; }
+.eline-mv { padding: 4px 8px; border: none; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.eline-mv.start { color: var(--muted); }
+.eline-mv.current { background: var(--accent); color: var(--on-accent); }
+.eline-mv.current .eline-no { color: inherit; }
+@media (hover: hover) { .eline-mv:not(.current):hover { background: var(--surface-2); } }
+.eline-no { color: var(--muted); font-weight: 500; margin-right: 3px; }
+@media (max-width: 600px) { .eline { margin-left: 0; } }
 
 @media (max-width: 900px) {
   .home-top { grid-template-columns: 1fr; gap: 28px; padding-top: 28px; }
@@ -561,6 +582,8 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 /* touch screens: comfortable tap targets */
 @media (pointer: coarse) {
   .mv { min-height: 44px; }
+  .km, .eline-mv { min-height: 40px; }
+  .eline-btn { min-height: 44px; }
   .btn.ghost, .select, .rh-tools .btn, .chip { min-height: 44px; }
 }
 
