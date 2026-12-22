@@ -193,7 +193,13 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                 Some(p) => home::player_named(site, &p.username),
                 None => {}
             }
-            let _ = profile.try_set(p);
+            let shown = p.as_ref().map(|p| p.username.clone());
+            // Still on this page: the tab title takes the player's own spelling.
+            if profile.try_set(p).is_none() {
+                if let (Some(name), Some(d)) = (shown, util::window().document()) {
+                    d.set_title(&format!("{name}'s games \u{b7} Hindsight"));
+                }
+            }
         });
         // Get the engine and opening book ready while the user picks a game.
         engine::sf_warmup();
