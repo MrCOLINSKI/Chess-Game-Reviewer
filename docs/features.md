@@ -5,7 +5,7 @@
 Enter a chess.com or Lichess username (or paste a Lichess game link), pick a game, get a full engine review:
 move labels (Brilliant, Great, Best, Excellent, Good, Book, Forced, Inaccuracy, Mistake, Miss, Blunder),
 accuracy per player, eval bar + graph, best-move arrows, opening name. Paste-a-PGN works too.
-Move classes use expected points scaled to each player's rating (the same eval swing costs a 2200 more than an 800). The curve's steepness per rating (`score::rating_scale`) and the loss bands (3/6/12/25 win-chance points) are fitted to chess.com's own labels: 16 fully labelled games around 800 and 1,005 games at 2400+. Book lasts as long as the game stays on a named opening line that masters play (5+ games) or in positions reached in 8+ master games (247k games between 2000+ players from Lichess's broadcast database, CC0; `core/data/master_book.bin`, built by `tools book_stats`): that matches 91% of chess.com's Book moves (up from 67%), and 91% of our Book calls are chess.com's too. Opening names still follow every named line. A Miss is letting go of a winning position the opponent's error handed you without falling into a clearly lost one.
+Move classes use expected points scaled to each player's rating (the same eval swing costs a 2200 more than an 800). The curve's steepness per rating (`score::rating_scale`) and the loss bands (3/6/12/25 win-chance points) are fitted to chess.com's own labels: 16 fully labelled games around 800 and 1,005 games at 2400+. Book lasts as long as the game stays on a named opening line that masters play (5+ games) or in positions reached in 8+ master games (247k games between 2000+ players from Lichess's broadcast database, CC0; `core/data/master_book.bin`, built by `tools book_stats`): that matches 91% of chess.com's Book moves (up from 67%), and 91% of our Book calls are chess.com's too. Opening names still follow every named line. A Miss is letting go of a chance (about level or better) that the opponent's error or miss handed you, without falling into a clearly lost position. Forced mates have their own rule (`review::mate_slip`), because the win-chance curve is flat when a side is far ahead: letting your own mate in 3 or less go is a Miss, allowing one is at least a Mistake, and mates in 4 to 8 make it at least Good.
 Brilliant (`core/src/brilliant.rs`): the move must leave a knight, bishop, rook or queen to be taken
 for at least two pawns more than it took itself, measured with a real exchange evaluation (legal
 moves only, so pins count), must not be played out of check or promote, must not lose more than
@@ -20,7 +20,7 @@ Great (`core/src/great.rs`) is a second small model on best moves: gap to the se
 (rating-scaled and plain), how good the position is, recapture/capture/check, legal-move count and
 whether the mover's last move was an error. Same data: Great precision 54% → 65%, recall 48% → 57%;
 A non-best move that loses under 0.3 points on the plain curve counts as Best (chess.com's deeper
-search often prefers it). Overall class agreement: 62.8% on strong games, 59.7% on ~800-rated games.
+search often prefers it). Overall class agreement: 64.2% on the 299 held-out strong games with every position analysed (17,433 moves; 62.9% before the mate and wider Miss rules), 61.0% on the 16 ~800-rated games (1,278 moves; 59.7% before).
 Lichess games come from its public export API (`core/src/lichess.rs` maps them onto the chess.com models):
 "Latest games" (last 100), then any month back to the account's creation; routes `#/lu/<user>` and `#/lr/…`.
 

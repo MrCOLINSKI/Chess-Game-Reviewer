@@ -9,7 +9,7 @@
 //! `cargo run -p tools --release --bin calibrate -- games.json out.jsonl [depth] [threads]`
 use review_core::cache;
 use review_core::pgn::{parse, Game};
-use review_core::review::{review, terminal_eval, PosEval};
+use review_core::review::{game_eval, review, PosEval};
 use review_core::score::Score;
 use review_core::uci::collect;
 use shakmaty::{CastlingMode, Color, EnPassantMode, Position};
@@ -65,10 +65,10 @@ impl Engine {
             }
         }
     }
-    /// The same search the app runs for a position (see web/src/engine.rs `analyze`).
+    /// The same search the app runs for a position (see web/src/services/engine.rs `analyze`).
     fn analyze(&mut self, game: &Game, ply: usize, depth: u32) -> Option<PosEval> {
         let pos = &game.positions[ply];
-        if let Some(t) = terminal_eval(pos) {
+        if let Some(t) = game_eval(game, ply) {
             return Some(t);
         }
         let fen = shakmaty::fen::Fen::from_position(pos, EnPassantMode::Legal);
@@ -86,7 +86,7 @@ impl Engine {
         Some(PosEval {
             score: Score::from_uci(first.score, turn),
             best: r.bestmove.or_else(|| first.pv.first().cloned()),
-            second: r.lines.get(1).map(|l| Score::from_uci(l.score, turn)),
+            second: r.second.map(|s| Score::from_uci(s, turn)),
         })
     }
 }

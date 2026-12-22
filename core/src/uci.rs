@@ -67,6 +67,10 @@ pub fn parse_bestmove(line: &str) -> Option<Option<String>> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EngineResult {
     pub lines: Vec<InfoLine>,
+    /// Score of the second-best line, also when a cut-off search left it one depth from the
+    /// best line (`lines` drops it then). None means there was no second line, not that it
+    /// is unknown: a review would take that for an only move.
+    pub second: Option<RawScore>,
     pub bestmove: Option<String>,
 }
 
@@ -97,6 +101,10 @@ pub fn collect(output: &[String]) -> EngineResult {
     // Keep a contiguous prefix: line 2 is meaningless without line 1, and a
     // line left shallower by a cut-off search isn't comparable to line 1.
     let top = slots.first().cloned().flatten().map(|l| l.depth);
+    res.second = top.and_then(|t| {
+        let l = slots.get(1)?.as_ref()?;
+        (l.depth.abs_diff(t) <= 1).then_some(l.score)
+    });
     res.lines = slots
         .into_iter()
         .map_while(|s| s)
@@ -234,6 +242,8 @@ mod tests {
         // Search cut off after line 1 reached depth 2: the depth-1 line 2 is dropped.
         assert_eq!(r.lines.len(), 1);
         assert_eq!(r.lines[0].pv[0], "g1f3");
+        // Its score still says there was a second move.
+        assert_eq!(r.second, Some(RawScore::Cp(5)));
         assert_eq!(r.bestmove.as_deref(), Some("g1f3"));
 
         let mut full = out.clone();
@@ -241,6 +251,7 @@ mod tests {
         let r = collect(&full);
         assert_eq!(r.lines.len(), 2);
         assert_eq!(r.lines[1].pv[0], "d2d4");
+        assert_eq!(r.second, Some(RawScore::Cp(15)));
 
         // A huge multipv index doesn't allocate or count.
         full.push("info depth 2 multipv 4000000000 score cp 1 pv a2a3".into());

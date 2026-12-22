@@ -14,12 +14,16 @@ pub struct PosEval {
     pub second: Option<Score>,
 }
 
-/// Win-chance loss (percentage points) separating Excellent | Good | Inaccuracy | Mistake | Blunder.
-/// Fitted with `rating_scale` to chess.com's labels at ~800 and 2400+ (`brilliant_bench classes`).
 /// Plain-curve loss below which a move counts as Best (fitted, see brilliant_bench `classes`).
 pub const BEST_SLACK: f64 = 0.3;
 
+/// Win-chance loss (percentage points) separating Excellent | Good | Inaccuracy | Mistake | Blunder.
+/// Fitted with `rating_scale` to chess.com's labels at ~800 and 2400+ (`brilliant_bench classes`).
 pub const LOSS_THRESHOLDS: [u32; 4] = [3, 6, 12, 25];
+
+/// Expected points the opponent's error must leave the mover for a Miss: about level or
+/// better (fitted, see brilliant_bench `classes`).
+const MISS_MIN_BEFORE: f64 = 40.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Class {
@@ -94,7 +98,7 @@ impl Class {
             Class::Forced => "The only legal move".into(),
             Class::Inaccuracy => format!("Costs {good}\u{2013}{inacc}%"),
             Class::Mistake => format!("Costs {inacc}\u{2013}{mist}%"),
-            Class::Miss => "Didn\u{2019}t punish the opponent\u{2019}s error".into(),
+            Class::Miss => "Didn\u{2019}t punish an error, or let a forced mate go".into(),
             Class::Blunder => format!("Costs {mist}% or more"),
         }
     }
@@ -189,6 +193,28 @@ pub fn uci_to_move(pos: &Chess, uci: &str) -> Option<Move> {
     UciMove::from_ascii(uci.as_bytes()).ok()?.to_move(pos).ok()
 }
 
+/// Why a move is a Miss, as its comment says it (unless it let a forced mate go).
+const MISS_WHY: &str = "it doesn\u{2019}t punish the error";
+
+/// The mildest grade for a move that turns a position without a forced mate into being mated,
+/// or lets the mover's own forced mate go. The win-chance curve is nearly flat when a side is
+/// far ahead, so walking into mate in 1 from -7 would otherwise cost next to nothing.
+/// Chess.com's labels split sharply by the mate's length (`brilliant_bench classes`): up to 3
+/// moves it is a Mistake (allowed) or a Miss (let go), up to 8 mostly Good.
+pub fn mate_slip(before: Score, after: Score, mover: Color) -> Option<Class> {
+    let mate = |s: Score| match s {
+        Score::Mate { white_wins, moves } => Some((white_wins == (mover == Color::White), moves)),
+        Score::Cp(_) => None,
+    };
+    match (mate(before), mate(after)) {
+        (Some((true, _)), Some((true, _))) | (Some((false, _)), _) => None,
+        (Some((true, 0..=3)), _) => Some(Class::Miss),
+        (_, Some((false, 0..=3))) => Some(Class::Mistake),
+        (Some((true, 4..=8)), _) | (_, Some((false, 4..=8))) => Some(Class::Good),
+        _ => None,
+    }
+}
+
 /// `wp_after`: the mover's winning chances after the move, 0-100.
 fn comment_for(class: Class, san: &str, best: Option<&str>, wp_after: f64) -> String {
     let alt = |s: &str| match best {
@@ -210,9 +236,7 @@ fn comment_for(class: Class, san: &str, best: Option<&str>, wp_after: f64) -> St
         Class::Forced => format!("{san} was forced."),
         Class::Inaccuracy => alt(&format!("{san} is an inaccuracy.")),
         Class::Mistake => alt(&format!("{san} is a mistake.")),
-        Class::Miss => alt(&format!(
-            "{san} is a miss: it doesn\u{2019}t punish the error."
-        )),
+        Class::Miss => alt(&format!("{san} is a miss: {MISS_WHY}.")),
         Class::Blunder => alt(&format!("{san} is a blunder.")),
     }
 }
@@ -308,11 +332,23 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
                 Class::Blunder
             };
 
-            // Miss: the opponent's error handed you a winning position and you let it go.
-            // Falling into a clearly lost position instead stays a Mistake/Blunder.
+            // (Classes are ordered mildest first from Best to Blunder.)
+            if !is_best {
+                c = match mate_slip(eb.score, ea.score, color) {
+                    Some(Class::Miss) => Class::Miss,
+                    Some(floor) => c.max(floor),
+                    None => c,
+                };
+            }
+
+            // Miss: the opponent's error (a Miss is one too) gave you a chance and you let it
+            // go. Falling into a clearly lost position instead stays a Mistake/Blunder.
             if matches!(c, Class::Mistake | Class::Blunder)
-                && matches!(prev_class, Some(Class::Mistake | Class::Blunder))
-                && wp_before >= 65.0
+                && matches!(
+                    prev_class,
+                    Some(Class::Mistake | Class::Blunder | Class::Miss)
+                )
+                && wp_before >= MISS_MIN_BEFORE
                 && wp_after >= 20.0
             {
                 c = Class::Miss;
@@ -367,7 +403,10 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         let best_san = best_move
             .filter(|_| class.shows_hint())
             .map(|m| SanPlus::from_move_and_play_unchecked(&mut before.clone(), m).to_string());
-        let comment = comment_for(class, &pm.san, best_san.as_deref(), wp_after);
+        let mut comment = comment_for(class, &pm.san, best_san.as_deref(), wp_after);
+        if class == Class::Miss && mate_slip(eb.score, ea.score, color) == Some(Class::Miss) {
+            comment = comment.replace(MISS_WHY, "it lets a forced mate go");
+        }
         moves.push(Some(MoveReview {
             ply: i + 1,
             color,
@@ -505,6 +544,33 @@ mod tests {
     }
 
     #[test]
+    fn rough_evals_never_reach_a_grade() {
+        // Whatever a position that isn't searched deeply says, no grade or accuracy moves.
+        for pgn in [
+            "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 Qh4",
+            "1. e4 e5 2. Qh5 Ke7 3. Qxe5#",
+            "[FEN \"k7/8/8/8/8/8/1r6/K7 w - - 0 1\"]\n\n1. Kxb2 Kb7 2. Kb3 Kb6",
+        ] {
+            let g = parse(pgn).unwrap();
+            let deep = needs_deep_eval(&g);
+            let run = |rough: i32| {
+                let evals: Vec<_> = (0..g.positions.len())
+                    .map(|i| ev(if deep[i] { 40 * i as i32 } else { rough }, "a1a1"))
+                    .collect();
+                let r = review(&g, &evals);
+                let m: Vec<_> = r
+                    .moves
+                    .iter()
+                    .flatten()
+                    .map(|m| (m.class, m.accuracy))
+                    .collect();
+                (m, r.white.accuracy, r.black.accuracy)
+            };
+            assert_eq!(run(-900), run(900));
+        }
+    }
+
+    #[test]
     fn accuracy_curve() {
         assert!(move_accuracy(0.0) > 99.9);
         assert!(move_accuracy(100.0) == 0.0);
@@ -562,8 +628,83 @@ mod tests {
             ev(0, "e2e4"),
         ];
         let m = review(&g, &evals).moves[0].clone().unwrap();
-        assert_eq!(m.class, Class::Blunder);
-        assert_eq!(m.comment, "d6 is a blunder. Best was Qh4#.");
+        assert_eq!(m.class, Class::Miss);
+        assert_eq!(
+            m.comment,
+            "d6 is a miss: it lets a forced mate go. Best was Qh4#."
+        );
+    }
+
+    #[test]
+    fn mates_in_lopsided_positions() {
+        let mate = |white_wins, moves| Score::Mate { white_wins, moves };
+        let (w, b) = (Color::White, Color::Black);
+        // Allowing a quick mate is a mistake however lost the position was.
+        assert_eq!(
+            mate_slip(Score::Cp(-900), mate(false, 1), w),
+            Some(Class::Mistake)
+        );
+        assert_eq!(
+            mate_slip(Score::Cp(900), mate(true, 3), b),
+            Some(Class::Mistake)
+        );
+        assert_eq!(
+            mate_slip(Score::Cp(-900), mate(false, 6), w),
+            Some(Class::Good)
+        );
+        assert_eq!(mate_slip(Score::Cp(-900), mate(false, 12), w), None);
+        // Letting your own go.
+        assert_eq!(
+            mate_slip(mate(true, 2), Score::Cp(900), w),
+            Some(Class::Miss)
+        );
+        assert_eq!(
+            mate_slip(mate(false, 5), Score::Cp(-900), b),
+            Some(Class::Good)
+        );
+        // Still mating, or mated either way.
+        assert_eq!(mate_slip(mate(true, 1), mate(true, 4), w), None);
+        assert_eq!(mate_slip(mate(false, 5), mate(false, 1), w), None);
+        assert_eq!(mate_slip(mate(true, 1), mate(true, 0), w), None);
+
+        // In a review: Black, lost at +9, walks into mate in 1.
+        let g = parse("[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]\n\n1. e4 Kd7 2. Kd2 *").unwrap();
+        let evals = vec![
+            ev(900, "e2e4"),
+            ev(900, "e8f7"),
+            Some(PosEval {
+                score: mate(true, 1),
+                best: Some("e1f2".into()),
+                second: None,
+            }),
+            ev(900, "d7e6"),
+        ];
+        let c: Vec<_> = review(&g, &evals)
+            .moves
+            .into_iter()
+            .map(|m| m.unwrap().class)
+            .collect();
+        assert_eq!(c, [Class::Best, Class::Mistake, Class::Miss]);
+    }
+
+    #[test]
+    fn miss_after_a_miss() {
+        // Both sides in turn let a chance go: the second one is a miss too.
+        let g =
+            parse("[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]\n\n1. e4 Kd7 2. Kd2 Kd6 *").unwrap();
+        let evals = vec![
+            ev(0, "e2e4"),
+            ev(0, "e8f7"),
+            ev(600, "e1f2"),
+            ev(-150, "d7e6"),
+            ev(100, "d2d3"),
+        ];
+        let c: Vec<_> = review(&g, &evals)
+            .moves
+            .into_iter()
+            .map(|m| m.unwrap().class)
+            .collect();
+        assert_eq!(c, [Class::Best, Class::Blunder, Class::Miss, Class::Miss]);
     }
 
     #[test]
