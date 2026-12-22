@@ -38,7 +38,7 @@ fn games_url(name: &str, extra: &str) -> String {
 }
 
 /// Unix milliseconds at 00:00 UTC on the first of the month.
-fn month_start_ms(year: u32, month: u32) -> i64 {
+pub fn month_start_ms(year: u32, month: u32) -> i64 {
     // Days from 1970-01-01 to year-month-01 (Howard Hinnant's days_from_civil).
     let (y, m) = (year as i64 - (month <= 2) as i64, month as i64);
     let era = y.div_euclid(400);
@@ -76,6 +76,19 @@ pub fn month(name: &str, year: u32, month: u32) -> Month {
         ),
     );
     Month { year, month, url }
+}
+
+/// The part of a month played since `since_ms`: checking for new games needn't download the
+/// whole month again (Lichess streams about 20 games a second).
+pub fn month_since(name: &str, year: u32, month: u32, since_ms: i64) -> Month {
+    let mut m = self::month(name, year, month);
+    let start = month_start_ms(year, month);
+    if since_ms > start {
+        m.url = m
+            .url
+            .replace(&format!("since={start}&"), &format!("since={since_ms}&"));
+    }
+    m
 }
 
 #[derive(Debug, Deserialize, Default, Clone)]
@@ -346,6 +359,11 @@ mod tests {
         assert!(
             ms[1].url.contains("since=1733011200000") && ms[1].url.contains("until=1735689599999")
         );
+        // Checking for new games: only the end of the month, never before its start.
+        assert!(month_since("bob", 2024, 12, 1_734_000_000_000)
+            .url
+            .contains("since=1734000000000&until=1735689599999"));
+        assert_eq!(month_since("bob", 2024, 12, 5), month("bob", 2024, 12));
         let u =
             parse_user(r#"{"id":"bob","username":"Bob","createdAt":1700000000000,"title":"FM"}"#)
                 .unwrap();

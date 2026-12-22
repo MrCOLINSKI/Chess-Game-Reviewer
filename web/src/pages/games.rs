@@ -188,6 +188,40 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
             });
         });
     }
+    // Back on the page after playing: new games join the newest month's list.
+    if has_user {
+        let user = user.clone();
+        let back = window_event_listener(leptos::ev::visibilitychange, move |_| {
+            if util::window().document().is_none_or(|d| d.hidden()) {
+                return;
+            }
+            let Some(Some(m)) = selected.try_get_untracked() else {
+                return;
+            };
+            let newest = months
+                .try_with_untracked(|l| matches!(l, Some(Ok(l)) if l.first() == Some(&m)))
+                .unwrap_or(false);
+            if !newest {
+                return;
+            }
+            let user = user.clone();
+            spawn_local(async move {
+                let Ok(now) = api::games_within(site, &m, &user, 0.5).await else {
+                    return;
+                };
+                let same_month = selected.try_get_untracked().flatten().as_ref() == Some(&m);
+                let more = games
+                    .try_with_untracked(
+                        |g| matches!(g, Some(Ok(old)) if last_end(old) != last_end(&now)),
+                    )
+                    .unwrap_or(false);
+                if same_month && more && !now.is_empty() {
+                    let _ = games.try_set(Some(Ok(now)));
+                }
+            });
+        });
+        on_cleanup(move || back.remove());
+    }
     if has_user {
         let user = user.clone();
         spawn_local(async move {
@@ -473,4 +507,10 @@ fn game_row(site: Site, g: &GameSummary, user: &str, month: &Month) -> impl Into
             <span class="g-date">{short_date(g.game.end_time)}</span>
         </button>
     }
+}
+
+/// How many games a list has and when its latest one ended: different once a new one is in.
+fn last_end(games: &[GameSummary]) -> (usize, i64) {
+    let last = games.iter().map(|g| g.game.end_time).max();
+    (games.len(), last.unwrap_or(0))
 }

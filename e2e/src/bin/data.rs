@@ -512,6 +512,81 @@ async fn main() -> anyhow::Result<()> {
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }
 
+    // A game finished while the site was open in the background: it shows up in the games
+    // list and in the profile on coming back, without a reload.
+    {
+        let p = run.tab(390, 844).await?;
+        let more = Arc::new(AtomicBool::new(false));
+        let ym = p
+            .eval("new Date().toISOString().slice(0, 7).replace('-', '/')")
+            .await?;
+        let ym = ym.as_str().unwrap_or("").to_string();
+        let played = more.clone();
+        p.route(move |u| {
+            let path = u.strip_prefix("https://api.chess.com/pub/player/fresh")?;
+            let game = |id: u32, pgn: &str, end: u64| {
+                serde_json::json!({
+                    "url": format!("https://www.chess.com/game/live/{id}"), "pgn": pgn,
+                    "time_control": "600", "end_time": end, "rated": true,
+                    "time_class": "rapid", "rules": "chess",
+                    "white": { "username": "fresh", "rating": 1500, "result": "win" },
+                    "black": { "username": format!("rival{id}"), "rating": 1450, "result": "resigned" },
+                })
+            };
+            Some(match path {
+                "" => Reply::json(&serde_json::json!({ "username": "fresh" })),
+                "/games/archives" => Reply::json(&serde_json::json!({
+                    "archives": [format!("https://api.chess.com/pub/player/fresh/games/{ym}")]
+                })),
+                _ => {
+                    let mut games = vec![game(1, "[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 1-0", 1_730_000_000)];
+                    if played.load(Relaxed) {
+                        games.push(game(2, "[Result \"1-0\"]\n\n1. d4 d5 2. c4 e6 3. Nc3 1-0", 1_730_100_000));
+                    }
+                    Reply::json(&serde_json::json!({ "games": games }))
+                }
+            })
+        });
+        // Two minutes pass, then the tab is looked at again.
+        let back = "(() => { const d = Date.now, by = 120000; Date.now = () => d() + by; \
+                    document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); })()";
+        p.goto(&format!("{base}#/u/fresh")).await?;
+        run.check(
+            p.wait_for(".game", "rival1", 10).await && !p.exists(".game", "rival2").await,
+            "the games so far are listed",
+        );
+        more.store(true, Relaxed);
+        p.eval(back).await?;
+        run.check(
+            p.wait_for(".game", "rival2", 10).await,
+            "back on the games list, the new game is there",
+        );
+        more.store(false, Relaxed);
+        p.hash("#/account").await?;
+        p.reload().await?;
+        p.wait(".acct-link[data-site=chesscom] input").await?;
+        p.fill(".acct-link[data-site=chesscom] input", "fresh")
+            .await?;
+        p.click(".acct-link[data-site=chesscom] button", "Link")
+            .await?;
+        run.check(
+            p.wait_for(".acct-link-status", "1 game scanned", 20).await
+                && p.exists(".acct-link-status", "checked at").await,
+            format!(
+                "the linked account is scanned ({})",
+                p.text(".acct-link-status").await
+            ),
+        );
+        more.store(true, Relaxed);
+        p.eval(back).await?;
+        run.check(
+            p.wait_for(".acct-link-status", "2 games scanned", 10).await,
+            "back on the profile, the new game is there",
+        );
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
     // Playing Stockfish: moves and replies, a reload carries on, take back, resign, and the
     // game goes straight to a review with the player's side known.
     {
@@ -533,7 +608,15 @@ async fn main() -> anyhow::Result<()> {
         );
         p.play(".play .pz-main", "d2d4", false).await?;
         wait_moves(&p, 2).await;
-        p.click(".pl-resign", "").await?;
+        p.click(".pl-resign", "Resign").await?;
+        run.check(
+            p.wait_for(".pl-resign", "Sure?", 5).await
+                && !p.text(".pl-status").await.contains("resigned"),
+            "resigning asks first",
+        );
+        // A second tap straight away would count as a double tap.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        p.click(".pl-resign", "Sure?").await?;
         p.wait_text(".pl-status", "You resigned").await?;
         p.click(".pl-review", "Review this game").await?;
         run.check(

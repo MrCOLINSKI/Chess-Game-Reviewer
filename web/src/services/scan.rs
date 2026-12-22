@@ -13,8 +13,13 @@ use review_core::played::{self, Played};
 use std::cell::Cell;
 
 const LINKED: &str = "linked";
-/// Automatic rescans at most this often (ms); the Rescan button skips the wait.
-const AUTO_EVERY_MS: f64 = 6.0 * 3600.0 * 1000.0;
+/// Checks for new games at most this often (ms) while using the site...
+const AUTO_EVERY_MS: f64 = 5.0 * 60.0 * 1000.0;
+/// ...and with the profile open, where they show. The button there skips the wait.
+const PROFILE_EVERY_MS: f64 = 60.0 * 1000.0;
+/// A check that failed (rate limit, no connection) isn't tried again by itself for this long.
+const FAILED_WAIT_MS: f64 = 60.0 * 1000.0;
+const DAY_MS: f64 = 86_400_000.0;
 /// While scanning, found games are stored (and shown) at most this often (ms): storing
 /// rewrites every game found so far, so doing it per month is quadratic in a long history.
 const SAVE_EVERY_MS: f64 = 2000.0;
@@ -73,13 +78,16 @@ fn save(site: Site, s: &Stored) {
         played::format(&s.games)
     );
     if !util::store_try_set(key(site), &text) {
-        // Storage full: keep half rather than nothing (the months are scanned again).
-        let half = s.games.len() / 2;
+        // Storage full: keep the newer half rather than nothing. The months stay done, or
+        // every check would download them all again only to run out of room again.
+        let mut games = s.games.clone();
+        games.sort_by_key(|g| g.day);
         let text = format!(
-            "{}\t{}\t\n{}",
+            "{}\t{}\t{}\n{}",
             s.name,
             s.at,
-            played::format(&s.games[half..])
+            s.months.join(","),
+            played::format(&games[games.len() / 2..])
         );
         util::store_try_set(key(site), &text);
     }
@@ -120,6 +128,14 @@ pub fn scanned_for(site: Site) -> usize {
         .map_or(0, |s| s.games.len())
 }
 
+/// When the account linked on `site` was last checked for new games (ms).
+pub fn checked_at(site: Site) -> Option<f64> {
+    let name = account(&linked(), site)?;
+    load(site)
+        .filter(|s| s.name.eq_ignore_ascii_case(&name) && s.at > 0.0)
+        .map(|s| s.at)
+}
+
 /// Every known game of the player: scanned ones plus reviewed ones (with accuracy).
 pub fn all_games() -> Vec<Played> {
     played::combine(&scanned(), &crate::pages::profile::games())
@@ -128,9 +144,11 @@ pub fn all_games() -> Vec<Played> {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Progress {
     pub site: Option<Site>,
-    /// Months done and in total for the account being scanned.
+    /// Months done and in total for the account being scanned (only those not known yet).
     pub done: usize,
     pub total: usize,
+    /// Only looking for games since the last scan.
+    pub update: bool,
     pub error: Option<String>,
 }
 
@@ -151,6 +169,8 @@ thread_local! {
     static RUNNING: Cell<bool> = const { Cell::new(false) };
     /// Bumped on link changes: a scan of an older generation stops.
     static GEN: Cell<u32> = const { Cell::new(0) };
+    /// When a scan last failed (ms).
+    static FAILED: Cell<f64> = const { Cell::new(0.0) };
 }
 
 pub fn start() {
@@ -170,6 +190,42 @@ pub fn start() {
             s.linked.set(now);
         }
         run(s, false);
+    });
+    // Back on the site, most likely after playing: look for the new games.
+    let back = window_event_listener(leptos::ev::visibilitychange, move |_| {
+        if visible() {
+            run(s, false);
+        }
+    });
+    on_cleanup(move || back.remove());
+}
+
+fn visible() -> bool {
+    util::window().document().is_some_and(|d| !d.hidden())
+}
+
+/// Looks for new games now and while the page that calls this stays open.
+pub fn watch(s: Scanner) {
+    run_older_than(s, PROFILE_EVERY_MS);
+    let timer = set_interval_with_handle(
+        move || {
+            if visible() {
+                run_older_than(s, PROFILE_EVERY_MS);
+            }
+        },
+        std::time::Duration::from_secs(60),
+    )
+    .ok();
+    let back = window_event_listener(leptos::ev::visibilitychange, move |_| {
+        if visible() {
+            run_older_than(s, PROFILE_EVERY_MS);
+        }
+    });
+    on_cleanup(move || {
+        back.remove();
+        if let Some(t) = timer {
+            t.clear();
+        }
     });
 }
 
@@ -195,6 +251,17 @@ pub fn set_link(s: Scanner, site: Site, name: &str) {
 /// Scans the linked accounts: new ones in full, the rest when last scanned a while ago
 /// (or always, with `force`). Does nothing while a scan runs.
 pub fn run(s: Scanner, force: bool) {
+    if force {
+        FAILED.set(0.0);
+    }
+    run_older_than(s, if force { 0.0 } else { AUTO_EVERY_MS });
+}
+
+fn run_older_than(s: Scanner, every_ms: f64) {
+    let force = every_ms == 0.0;
+    if js_sys::Date::now() - FAILED.get() < FAILED_WAIT_MS {
+        return;
+    }
     if RUNNING.get() {
         if force {
             // The running scan picks up from here; make it start over afterwards.
@@ -208,7 +275,7 @@ pub fn run(s: Scanner, force: bool) {
         .filter_map(|site| {
             let name = account(&l, site)?;
             let fresh = load(site).is_some_and(|st| {
-                st.name.eq_ignore_ascii_case(&name) && js_sys::Date::now() - st.at < AUTO_EVERY_MS
+                st.name.eq_ignore_ascii_case(&name) && js_sys::Date::now() - st.at < every_ms
             });
             (force || !fresh).then_some((site, name))
         })
@@ -234,6 +301,11 @@ pub fn run(s: Scanner, force: bool) {
             }
         }
         RUNNING.set(false);
+        FAILED.set(if error.is_some() {
+            js_sys::Date::now()
+        } else {
+            0.0
+        });
         s.progress.set(Progress {
             error,
             ..Progress::default()
@@ -245,8 +317,12 @@ pub fn run(s: Scanner, force: bool) {
     });
 }
 
+fn month_tag(year: u32, month: u32) -> String {
+    format!("{year}-{month}")
+}
+
 async fn scan_account(s: Scanner, site: Site, name: &str, gen: u32) -> Result<(), String> {
-    let months = crate::services::api::archives(site, name)
+    let months = crate::services::api::archives_within(site, name, 0.0)
         .await
         .map_err(|e| e.msg)?;
     let mut st = load(site)
@@ -260,7 +336,13 @@ async fn scan_account(s: Scanner, site: Site, name: &str, gen: u32) -> Result<()
     let now = js_sys::Date::new_0();
     let current = (now.get_utc_full_year(), now.get_utc_month() + 1);
     // Lichess's "Latest games" overlaps the months; the months cover everything.
-    let months: Vec<_> = months.into_iter().filter(|m| m.year != 0).collect();
+    let months: Vec<_> = months
+        .into_iter()
+        .filter(|m| m.year != 0 && !st.months.contains(&month_tag(m.year, m.month)))
+        .collect();
+    let update = st.at > 0.0 && months.len() <= 2;
+    // Games already known up to here (a day's margin on top).
+    let known = st.at - 2.0 * DAY_MS;
     let total = months.len();
     let mut saved_at = js_sys::Date::now();
     let mut unsaved = false;
@@ -282,13 +364,16 @@ async fn scan_account(s: Scanner, site: Site, name: &str, gen: u32) -> Result<()
             site: Some(site),
             done: i,
             total,
+            update,
             error: None,
         });
-        let tag = format!("{}-{}", m.year, m.month);
-        if st.months.contains(&tag) {
-            continue;
-        }
-        let games = crate::services::api::games(site, m, name).await;
+        let part =
+            (site == Site::Lichess && (m.year, m.month) == current && known > 0.0).then(|| {
+                let day = (known / DAY_MS).floor() * DAY_MS;
+                review_core::lichess::month_since(name, m.year, m.month, day as i64)
+            });
+        let games =
+            crate::services::api::games_within(site, part.as_ref().unwrap_or(m), name, 0.0).await;
         let games = match games {
             Ok(g) if GEN.get() == gen => g,
             Ok(_) => {
@@ -317,8 +402,15 @@ async fn scan_account(s: Scanner, site: Site, name: &str, gen: u32) -> Result<()
         if !found.is_empty() {
             st.games = played::combine(&st.games, &found);
         }
-        if (m.year, m.month) != current {
-            st.months.push(tag);
+        // Done for good only once it's well over: the site may add its last games late.
+        let (ny, nm) = if m.month == 12 {
+            (m.year + 1, 1)
+        } else {
+            (m.year, m.month + 1)
+        };
+        let over = review_core::lichess::month_start_ms(ny, nm) as f64 + 2.0 * DAY_MS;
+        if js_sys::Date::now() > over {
+            st.months.push(month_tag(m.year, m.month));
         }
         unsaved = true;
         if js_sys::Date::now() - saved_at >= SAVE_EVERY_MS {

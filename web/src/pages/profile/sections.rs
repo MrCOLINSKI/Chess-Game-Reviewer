@@ -8,6 +8,7 @@ use leptos::prelude::*;
 pub(super) fn linked_accounts() -> impl IntoView {
     use crate::app::Site;
     let sc = crate::services::scan::ctx();
+    crate::services::scan::watch(sc);
     let row = move |site: Site| {
         let input = RwSignal::new(String::new());
         let busy = RwSignal::new(false);
@@ -62,11 +63,17 @@ pub(super) fn linked_accounts() -> impl IntoView {
                         let status = move || {
                             sc.found.track();
                             let p = sc.progress.get();
-                            if p.site == Some(site) && p.total > 0 {
+                            if p.site == Some(site) && p.update {
+                                "Checking for new games\u{2026}".to_string()
+                            } else if p.site == Some(site) && p.total > 0 {
                                 format!("Scanning games\u{2026} {} of {} months", p.done, p.total)
                             } else {
                                 let n = crate::services::scan::scanned_for(site);
-                                plural(n, "game scanned", "games scanned")
+                                let n = plural(n, "game scanned", "games scanned");
+                                match crate::services::scan::checked_at(site) {
+                                    Some(at) => format!("{n} \u{b7} checked {}", clock(at)),
+                                    None => n,
+                                }
                             }
                         };
                         view! {
@@ -101,10 +108,25 @@ pub(super) fn linked_accounts() -> impl IntoView {
                 <p class="muted small acct-links-note">
                     "Openings are read from every game you\u{2019}ve played with the opening book. Review a game for its accuracy too. "
                     <button class="link-btn" disabled=scanning
-                        on:click=move |_| crate::services::scan::run(sc, true)>"Rescan now"</button>
+                        on:click=move |_| crate::services::scan::run(sc, true)>"Check for new games"</button>
                 </p>
             })}
         </div>
+    }
+}
+
+/// A time as the player's clock shows it: "at 14:05" today, else "yesterday" or "3 days ago".
+fn clock(ms: f64) -> String {
+    let then = js_sys::Date::new(&ms.into());
+    let day = |d: &js_sys::Date| (d.get_full_year(), d.get_month(), d.get_date());
+    if day(&then) == day(&js_sys::Date::new_0()) {
+        return format!("at {:02}:{:02}", then.get_hours(), then.get_minutes());
+    }
+    let days = ((js_sys::Date::now() - ms) / 86_400_000.0).floor();
+    if days < 1.0 {
+        "yesterday".into()
+    } else {
+        plural(days as usize, "day ago", "days ago")
     }
 }
 

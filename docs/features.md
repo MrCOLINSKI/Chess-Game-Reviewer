@@ -76,4 +76,5 @@ Everything runs in the browser; the only server part is the optional profile syn
 - **Linked accounts:** link a chess.com and/or Lichess account on the profile page (synced).
   Every game in it is scanned for its opening with the opening book (`web/src/services/scan.rs`, no
   engine, so a month takes seconds) and the profile shows your favourite openings as White and
-  as Black. Scans are kept per device and only fetch new months afterwards.
+  as Black. Scans are kept per device; afterwards only the newest month is checked for new games: every
+  minute with the profile open, and when you come back to the site (at most every 5 minutes).

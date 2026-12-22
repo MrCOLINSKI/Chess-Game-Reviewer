@@ -146,7 +146,10 @@ async fn get_text(site: Site, url: &str, ttl: Ttl) -> Result<Rc<str>, FetchError
     let pending = PENDING.with(|p| {
         p.borrow_mut()
             .entry(url.to_string())
-            .or_insert_with(|| fetch(site, url.to_string()).boxed_local().shared())
+            .or_insert_with(|| {
+                let recheck = matches!(ttl, Ttl::Minutes(_));
+                fetch(site, url.to_string(), recheck).boxed_local().shared()
+            })
             .clone()
     });
     let result = pending.await;
@@ -154,7 +157,9 @@ async fn get_text(site: Site, url: &str, ttl: Ttl) -> Result<Rc<str>, FetchError
     result
 }
 
-async fn fetch(site: Site, url: String) -> Result<Rc<str>, FetchError> {
+/// `recheck`: for data that changes, asks the site whether the browser's own copy is still
+/// good instead of trusting it (a small answer when nothing changed), so new games show.
+async fn fetch(site: Site, url: String, recheck: bool) -> Result<Rc<str>, FetchError> {
     let name = site.name();
     let unreachable = || {
         FetchError::Other(format!(
@@ -171,6 +176,9 @@ async fn fetch(site: Site, url: String) -> Result<Rc<str>, FetchError> {
             .filter_map(|kv| kv.split_once('='))
             .collect::<Vec<_>>(),
     );
+    if recheck {
+        req = req.cache(web_sys::RequestCache::NoCache);
+    }
     if site == Site::Lichess {
         // Game lists stream one JSON game a line; a single game is plain JSON
         // (without this it would come back as PGN).
@@ -294,12 +302,17 @@ pub fn prefetch_newest(site: Site, user: &str) {
         Site::Lichess => lichess::latest(&name).url,
     };
     leptos::task::spawn_local(async move {
-        let _ = get_text(site, &url, Ttl::Minutes(2.0)).await;
+        let _ = get_text(site, &url, Ttl::Minutes(1.0)).await;
     });
 }
 
 /// The months a player has games in, newest first (Lichess: "Latest games" first).
 pub async fn archives(site: Site, user: &str) -> Result<Vec<Month>, ApiError> {
+    archives_within(site, user, 5.0).await
+}
+
+/// [`archives`], no older than `minutes`.
+pub async fn archives_within(site: Site, user: &str, minutes: f64) -> Result<Vec<Month>, ApiError> {
     let name = chesscom::clean_username(user);
     if name.is_empty() {
         return Err(ApiError::fatal(format!(
@@ -331,7 +344,7 @@ pub async fn archives(site: Site, user: &str) -> Result<Vec<Month>, ApiError> {
         };
     }
     // New months appear over time; refresh the list now and then.
-    match get_text(site, &chesscom::archives_url(&name), Ttl::Minutes(30.0)).await {
+    match get_text(site, &chesscom::archives_url(&name), Ttl::Minutes(minutes)).await {
         Ok(t) => chesscom::parse_archives(&t)
             .inspect(|months| {
                 if let Some(m) = months.first() {
@@ -351,6 +364,16 @@ pub async fn games(
     month: &Month,
     user: &str,
 ) -> Result<Arc<Vec<GameSummary>>, ApiError> {
+    games_within(site, month, user, 1.0).await
+}
+
+/// [`games`], with a month still being played no older than `minutes`.
+pub async fn games_within(
+    site: Site,
+    month: &Month,
+    user: &str,
+    minutes: f64,
+) -> Result<Arc<Vec<GameSummary>>, ApiError> {
     // Past months never change; the current one (and Lichess's latest games) gets
     // new games, so keep it briefly. Archives are by UTC month; near midnight on the
     // 1st the local month can differ, so either counts as current.
@@ -359,7 +382,7 @@ pub async fn games(
         || (month.year == now.get_utc_full_year() && month.month == now.get_utc_month() + 1)
         || (month.year == now.get_full_year() && month.month == now.get_month() + 1);
     let ttl = if is_current {
-        Ttl::Minutes(2.0)
+        Ttl::Minutes(minutes)
     } else {
         Ttl::Forever
     };

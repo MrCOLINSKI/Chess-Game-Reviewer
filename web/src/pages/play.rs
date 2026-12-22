@@ -289,6 +289,28 @@ pub fn Play() -> impl IntoView {
         save();
     };
 
+    // Resigning takes a second tap, so a stray one doesn't end the game: the moves played
+    // when it was first tapped, until the offer lapses.
+    let asked = RwSignal::new(None::<usize>);
+    let asking = move || asked.get() == Some(moves.with(Vec::len));
+    let ask_resign = move |ev| {
+        if asked.get_untracked() == Some(moves.with_untracked(Vec::len)) {
+            asked.set(None);
+            resign(ev);
+            return;
+        }
+        let now = moves.with_untracked(Vec::len);
+        asked.set(Some(now));
+        set_timeout(
+            move || {
+                if asked.try_get_untracked() == Some(Some(now)) {
+                    asked.set(None);
+                }
+            },
+            Duration::from_secs(4),
+        );
+    };
+
     // Before the player's first move there's nothing to resign: back to the settings.
     let fresh = move || moves.with(Vec::len) <= usize::from(side.get() == Color::Black);
     let abort = move || {
@@ -565,8 +587,8 @@ pub fn Play() -> impl IntoView {
                         <div class="pz-toolbar">
                             <button class="pz-tool" on:click=takeback disabled=move || moves.with(Vec::is_empty) || (moves.with(Vec::len) == 1 && side.get() == Color::Black)>
                                 <span class="pz-tool-ico"><Ico name="restart"/></span>"Take back"</button>
-                            <button class="pz-tool pl-resign" on:click=move |ev| if fresh() { abort() } else { resign(ev) }>
-                                <span class="pz-tool-ico" inner_html=crate::ui::icons::ui("cross")></span>{move || if fresh() { "Cancel" } else { "Resign" }}</button>
+                            <button class="pz-tool pl-resign" on:click=move |ev| if fresh() { abort() } else { ask_resign(ev) }>
+                                <span class="pz-tool-ico" inner_html=crate::ui::icons::ui("cross")></span>{move || if fresh() { "Cancel" } else if asking() { "Sure?" } else { "Resign" }}</button>
                         </div>
                     }.into_any()
                 }}
