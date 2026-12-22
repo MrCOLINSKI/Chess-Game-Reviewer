@@ -221,7 +221,7 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                     view! {
                         <div class="empty">
                             <div class="empty-ico" inner_html=crate::ui::icons::piece("bk")></div>
-                            <p>{e.msg}</p>
+                            <p role="alert">{e.msg}</p>
                             <div class="row center">
                                 <button class="btn" on:click=look>{format!("Look on {}", other.name())}</button>
                                 <button class="btn primary" on:click=move |_| crate::app::back_to(Route::Home)>"Search again"</button>

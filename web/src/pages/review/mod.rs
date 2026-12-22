@@ -137,7 +137,7 @@ pub fn PgnReview() -> impl IntoView {
             view! { <crate::services::assets::WithBook><ReviewScreen data=data.clone() back=back.clone()/></crate::services::assets::WithBook> }.into_any()
         }
         _ => view! {
-            <div class="empty"><div class="empty-ico" inner_html=crate::ui::icons::piece("wp")></div><p>"No PGN loaded. Paste one on the home page."</p>
+            <div class="empty"><h1 class="visually-hidden">"Game review"</h1><div class="empty-ico" inner_html=crate::ui::icons::piece("wp")></div><p>"No PGN loaded. Paste one on the home page."</p>
             <button class="btn primary" on:click=move |_| go(Route::Home)>"Go home"</button></div>
         }
         .into_any(),

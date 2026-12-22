@@ -150,15 +150,15 @@ pub fn Account() -> impl IntoView {
                     <h1>{move || if create.get() { "Create a profile" } else { "Sign in" }}</h1>
                     <p class="muted">"Keep your courses, openings and puzzle rating on every device."</p>
                     <label>"Username"
-                        <input type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24"
+                        <input type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24" aria-describedby="acct-hint"
                             prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/>
                     </label>
                     <label>"Password"
-                        <input type="password" minlength="8"
+                        <input type="password" minlength="8" aria-describedby="acct-hint"
                             autocomplete=move || if create.get() { "new-password" } else { "current-password" }
                             prop:value=move || pass.get() on:input=move |ev| pass.set(event_target_value(&ev))/>
                     </label>
-                    <p class="form-hint show">{move || if create.get() {
+                    <p class="form-hint show" id="acct-hint">{move || if create.get() {
                         "3\u{2013}24 letters, numbers, - or _. Password at least 8 characters. There\u{2019}s no email, so write the password down: it can\u{2019}t be reset."
                     } else { "" }}</p>
                     <button type="submit" class="btn primary acct-submit" disabled=move || busy.get() || !ok()>

@@ -389,7 +389,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
             <div class="review-head">
                 <button class="btn ghost" on:click=move |_| crate::app::back_to(back.clone())><Ico name="back"/>{back_label}</button>
                 <div class="review-title">
-                    <h2>{move || is_learned.get().then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/><span class="visually-hidden">"Learned: "</span></span> })}{title}</h2>
+                    <h1>{move || is_learned.get().then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/><span class="visually-hidden">"Learned: "</span></span> })}{title}</h1>
                     <div class="muted small">{format!("{eco} · {} · {}", numbered(&line.moves), depth_label(named, n - named))}</div>
                     {desc.map(|b| view! { <p class="op-desc">{b}</p> })}
                 </div>

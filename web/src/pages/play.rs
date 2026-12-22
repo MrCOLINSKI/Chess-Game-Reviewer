@@ -522,6 +522,7 @@ pub fn Play() -> impl IntoView {
         let bot = move || format!("Stockfish \u{b7} {}", level_label(elo.get()));
         view! {
             <div class="panel pl-panel">
+                <h1 class="visually-hidden">"Play Stockfish"</h1>
                 <div class="pl-players">
                     <span class="pl-bot">{bot}</span>
                     <span class="muted small">{move || if side.get() == Color::White { "You have White" } else { "You have Black" }}</span>
