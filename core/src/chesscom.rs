@@ -28,11 +28,15 @@ pub fn clean_username(input: &str) -> String {
         .unwrap_or("")
         .trim_end_matches('/');
     let t = if t.contains('/') {
-        // Only profile URLs (chess.com ".../member/<name>", ".../player/<name>";
+        // Only profile URLs (chess.com ".../member/<name>", ".../player/<name>" and the
+        // player's game archive, ".../games/archive/<name>";
         // Lichess ".../@/<name>") carry a username.
         let parts: Vec<&str> = t.split('/').collect();
         match parts.iter().position(|p| {
-            p.eq_ignore_ascii_case("member") || p.eq_ignore_ascii_case("player") || *p == "@"
+            ["member", "player", "archive"]
+                .iter()
+                .any(|k| p.eq_ignore_ascii_case(k))
+                || *p == "@"
         }) {
             Some(i) => parts.get(i + 1).copied().unwrap_or(""),
             None => "",
@@ -183,13 +187,17 @@ impl GameSummary {
     }
     /// Why the game can't be reviewed: "No moves played" / "Crazyhouse isn't supported".
     pub fn unsupported_reason(&self) -> String {
-        if self.moves == 0 {
+        let rules = self.game.rules.as_str();
+        // A variant says so even when the site sends no moves for it.
+        if matches!(rules, "" | "chess" | "chess960") {
             return "No moves played".into();
         }
-        let name = if self.game.rules.is_empty() {
-            "Variant".into()
-        } else {
-            capitalize(&self.game.rules)
+        // Both sites run the words together ("kingofthehill", "kingOfTheHill").
+        let name = match rules.to_ascii_lowercase().as_str() {
+            "kingofthehill" => "King of the Hill".into(),
+            "threecheck" => "Three-check".into(),
+            "racingkings" => "Racing Kings".into(),
+            _ => capitalize(rules),
         };
         format!("{name} isn\u{2019}t supported")
     }
@@ -347,6 +355,11 @@ mod tests {
             clean_username("https://www.chess.com/member/testuser?tab=games"),
             "testuser"
         );
+        assert_eq!(
+            clean_username("https://www.chess.com/games/archive/Some_User?gameType=live"),
+            "some_user"
+        );
+        assert_eq!(clean_username("https://www.chess.com/games/archive"), "");
         assert_eq!(clean_username("https://www.chess.com/game/live/1001"), "");
         assert_eq!(clean_username("Hikaru Nakamura"), "");
         assert_eq!(clean_username("test%20user"), "");
@@ -439,6 +452,21 @@ mod tests {
             "Crazyhouse isn\u{2019}t supported"
         );
         assert_eq!(g[1].moves, 1);
+        let reason = |rules: &str, pgn: &str| {
+            let mut s = g[1].clone();
+            s.game.rules = rules.into();
+            s.game.pgn = pgn.into();
+            summarize(vec![s.game], "alice")[0].unsupported_reason()
+        };
+        assert_eq!(reason("chess", ""), "No moves played");
+        assert_eq!(
+            reason("kingOfTheHill", "1. e4"),
+            "King of the Hill isn\u{2019}t supported"
+        );
+        assert_eq!(
+            reason("threecheck", ""),
+            "Three-check isn\u{2019}t supported"
+        );
     }
 
     #[test]

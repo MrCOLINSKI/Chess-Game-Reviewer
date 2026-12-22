@@ -92,7 +92,13 @@ fn tag_pair(t: &str) -> Option<((String, String), &str)> {
     if key.is_empty() {
         return None;
     }
-    let (val, rest) = if let Some(q) = rest.strip_prefix('"') {
+    // Curly quotes come from a phone's keyboard or a word processor.
+    const CURLY: [char; 3] = ['\u{201c}', '\u{201d}', '\u{201e}'];
+    let (val, rest) = if let Some(q) = rest.strip_prefix(CURLY) {
+        let end = q.find(['"', '\u{201c}', '\u{201d}'])?;
+        let after = q[end..].trim_start_matches(['"', '\u{201c}', '\u{201d}']);
+        (q[..end].to_string(), after.trim_start())
+    } else if let Some(q) = rest.strip_prefix('"') {
         let mut val = String::new();
         let mut chars = q.char_indices();
         let end = loop {
@@ -285,21 +291,41 @@ fn is_glyph(t: &str) -> bool {
                     | '\u{2265}'
                     | '='
                     | '+'
+                    | '#'
                     | '-'
                     | '/'
             )
         })
 }
 
+/// A token in plain PGN characters: moves copied from a web page or typed on a phone can
+/// have long dashes ("O\u{2013}O", "1\u{2013}0"), a multiplication sign for a capture and
+/// invisible marks in them.
+fn plain(tok: &str) -> String {
+    tok.chars()
+        .filter_map(|c| match c {
+            '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}' | '\u{fe0e}' | '\u{fe0f}' => None,
+            '\u{2010}'..='\u{2015}' | '\u{2212}' => Some('-'),
+            '\u{d7}' => Some('x'),
+            c => Some(c),
+        })
+        .collect()
+}
+
 /// A movetext token as a move (if it holds one) and the result marker it ends the game
 /// with (if any).
 fn clean_token(tok: &str) -> (Option<String>, Option<&'static str>) {
     // A NAG may be glued to its move: "e4$1".
-    let tok = tok.split('$').next().unwrap_or("");
+    let tok = plain(tok.split('$').next().unwrap_or(""));
+    let tok = tok.as_str();
     if let Some(r) = RESULTS.iter().find(|r| **r == tok) {
         return (None, Some(r));
     }
     if tok.is_empty() || tok.eq_ignore_ascii_case("e.p.") {
+        return (None, None);
+    }
+    // A move number without its dot ("1 e4 e5 2 Nf3"); "00" and "000" are castling.
+    if tok.chars().all(|c| c.is_ascii_digit()) && !matches!(tok, "00" | "000") {
         return (None, None);
     }
     // Leading move number: "12." "12..." "12...e5" "1.e4" "12…e5". Only digits
@@ -511,7 +537,11 @@ pub fn parse(pgn: &str) -> Result<Game, PgnError> {
             CastlingMode::Standard
         }
         Some("chess960") | Some("chess 960") | Some("fischerandom") => CastlingMode::Chess960,
-        Some(other) => return Err(PgnError::UnsupportedVariant(other.to_string())),
+        Some(_) => {
+            return Err(PgnError::UnsupportedVariant(
+                hv("Variant").unwrap_or_default(),
+            ))
+        }
     };
     let start: Chess = match hv("FEN") {
         Some(fen) if !fen.trim().is_empty() => {
@@ -749,7 +779,7 @@ mod tests {
         assert!(e.to_string().ends_with("at move 2"), "{e}");
         assert!(matches!(
             parse("[Variant \"Crazyhouse\"]\n1. e4").unwrap_err(),
-            PgnError::UnsupportedVariant(_)
+            PgnError::UnsupportedVariant(v) if v == "Crazyhouse"
         ));
         assert!(matches!(
             parse("[FEN \"garbage\"]\n1. e4").unwrap_err(),
@@ -805,6 +835,33 @@ mod tests {
             sans("[FEN \"8/P7/8/8/8/8/8/k6K w - - 0 1\"]\n\n1. a8/Q+"),
             ["a8=Q+"]
         );
+    }
+
+    #[test]
+    fn typographic_characters() {
+        // Curly quotes, long dashes and invisible marks, as phones and web pages write them.
+        let g = parse("[White \u{201c}Ann\u{201d}]\n[Variant \u{201c}Standard\u{201d}]\n[FEN \u{201c}4k3/8/8/8/8/8/4P3/4K2R w K - 0 1\u{201d}]\n\n1. O\u{2013}O Kd7 1\u{2013}0").unwrap();
+        assert_eq!(g.header("White"), Some("Ann"));
+        assert_eq!(g.moves[0].san, "O-O");
+        assert_eq!(g.result(), "1-0");
+        let g = parse(
+            "1. e4 d5 2. e4\u{d7}d5 Q\u{d7}d5\u{200b} 3. \u{2658}\u{fe0e}c3 \u{bd}\u{2013}\u{bd}",
+        )
+        .unwrap();
+        assert_eq!(g.moves.len(), 5);
+        assert_eq!(g.result(), "1/2-1/2");
+        // Quotes of either kind inside the other are part of the value.
+        let g = parse("[Event \"The \u{201c}Open\u{201d}\"]\n1. e4").unwrap();
+        assert_eq!(g.header("Event"), Some("The \u{201c}Open\u{201d}"));
+    }
+
+    #[test]
+    fn move_numbers_without_dots() {
+        assert_eq!(
+            san_tokens("1 e4 e5 2 Nf3 Nc6 10 00 000"),
+            ["e4", "e5", "Nf3", "Nc6", "00", "000"]
+        );
+        assert_eq!(parse("1 f3 e5 2 g4 Qh4 # 0-1").unwrap().result(), "0-1");
     }
 
     #[test]

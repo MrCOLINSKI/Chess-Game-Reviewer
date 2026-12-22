@@ -2,7 +2,7 @@
 mod play;
 mod svg;
 use leptos::prelude::*;
-pub use play::{choose_move, PlayBoard};
+pub use play::{choose_move, double_tap_guard, PlayBoard};
 use review_core::review::Class;
 use shakmaty::{Chess, Color, Position, Role};
 use std::fmt::Write;

@@ -3,7 +3,8 @@
 use crate::app::{go, Route};
 use crate::services::engine::{level_label, DEFAULT_LEVEL, FULL, LEVELS};
 use crate::ui::board::{
-    board_svg, choose_move, piece_id_at, premove_targets, targets, BoardState, PlayBoard,
+    board_svg, choose_move, double_tap_guard, piece_id_at, premove_targets, targets, BoardState,
+    PlayBoard,
 };
 use crate::ui::icons::Ico;
 use crate::ui::sound;
@@ -124,11 +125,20 @@ pub fn Play() -> impl IntoView {
         let san = SanPlus::from_move(pos.clone(), m).to_string();
         sound::play_move(&pos, &m);
         let Ok(next) = pos.play(m) else { return };
+        // A piece picked up for a premove that has just been taken is let go.
+        if selected.get_untracked().is_some_and(|s| {
+            next.board().color_at(shakmaty::Square::new(s.into())) != Some(side.get_untracked())
+        }) {
+            selected.set(None);
+        }
         positions.update(|v| v.push(next));
         moves.update(|v| v.push(m));
         sans.update(|v| v.push(san));
         if let Some(e) = positions.with_untracked(|p| ending(p)) {
             let won = (e.result == "1-0") == (side.get_untracked() == Color::White);
+            // Nothing left to premove.
+            selected.set(None);
+            premove.set(None);
             over.set(Some(Over::Ended(e)));
             if e.result != "1/2-1/2" && won {
                 set_timeout(|| sound::play("solved"), Duration::from_millis(180));
@@ -528,10 +538,11 @@ pub fn Play() -> impl IntoView {
         });
     });
 
+    let one_tap = double_tap_guard();
     let game_panel = move || {
         let bot = move || format!("Stockfish \u{b7} {}", level_label(elo.get()));
         view! {
-            <div class="panel pl-panel">
+            <div class="panel pl-panel" on:click:capture=one_tap>
                 <h1 class="visually-hidden">"Play Stockfish"</h1>
                 <div class="pl-players">
                     <span class="pl-bot">{bot}</span>

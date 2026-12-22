@@ -286,7 +286,6 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                     }.into_any()
                 }
                 Some(Ok(ms)) => {
-                    let sel = selected.get_untracked().map(|m| month_key(&m)).unwrap_or_default();
                     let on_month = on_month.clone();
                     let user_list = user_list.clone();
                     view! {
@@ -294,7 +293,9 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                             <select class="select" on:change=on_month aria-label="Month">
                                 {ms.iter().map(|m| {
                                     let v = month_key(m);
-                                    let is_sel = v == sel;
+                                    // Follows the list: an empty newest month falls back to the one before.
+                                    let key = v.clone();
+                                    let is_sel = move || selected.with(|s| s.as_ref().is_some_and(|m| month_key(m) == key));
                                     view! { <option value=v selected=is_sel>{m.label()}</option> }
                                 }).collect_view()}
                             </select>
@@ -453,7 +454,9 @@ fn game_row(site: Site, g: &GameSummary, user: &str, month: &Month) -> impl Into
     let row_title = title.clone();
     let player = |p: &review_core::chesscom::Player, color: &'static str, me: bool| {
         view! {
-            <span class="g-pl" class:me=me><span class=format!("sq {color}")></span><span class="g-name">{p.username.clone()}</span><span class="rt">{format!("({})", p.rating)}</span></span>
+            <span class="g-pl" class:me=me><span class=format!("sq {color}")></span><span class="g-name">{p.username.clone()}</span>
+                // The computer and anonymous players have no rating.
+                {(p.rating > 0).then(|| view! { <span class="rt">{format!("({})", p.rating)}</span> })}</span>
         }
     };
     view! {
