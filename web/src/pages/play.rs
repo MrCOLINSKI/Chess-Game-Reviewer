@@ -59,6 +59,8 @@ impl Over {
 
 #[component]
 pub fn Play() -> impl IntoView {
+    // The engine downloads while a strength and colour are picked (or a saved game resumes).
+    crate::services::engine::sf_warmup();
     let elo = RwSignal::new(
         util::store_get("play_elo")
             .and_then(|v| v.parse().ok())

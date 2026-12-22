@@ -47,12 +47,30 @@ fn is_current(gen: u32) -> bool {
     GENERATION.load(Ordering::SeqCst) == gen
 }
 
+/// Starts the review's engines once the opening book is in. The screen waits for the book;
+/// the engine download is several times bigger and needed later, so on a slow connection
+/// the two downloading together would hold the board back without the engines being ready
+/// any sooner.
+fn warm_engines_after_book() {
+    if review_core::book::is_loaded() {
+        engine::sf_warmup_review();
+        return;
+    }
+    let alive = StoredValue::new(());
+    spawn_local(async move {
+        let _ = crate::services::assets::opening_book().await;
+        // Not for a page that has already gone.
+        if alive.try_get_value().is_some() {
+            engine::sf_warmup_review();
+        }
+    });
+}
+
 /// Loads a chess.com or Lichess game by route params, then shows the review.
 #[component]
 pub fn SiteReview(site: Site, user: String, year: u32, month: u32, id: String) -> impl IntoView {
     let user = clean_username(&user);
-    // The engines load while the game does.
-    engine::sf_warmup_review();
+    warm_engines_after_book();
     let state = RwSignal::new(None::<Result<ReviewData, api::ApiError>>);
     let retry = RwSignal::new(0u32);
     {
@@ -103,8 +121,7 @@ pub fn SiteReview(site: Site, user: String, year: u32, month: u32, id: String) -
 pub fn PgnReview() -> impl IntoView {
     match util::session_get("pgn").as_deref().map(pgn::parse) {
         Some(Ok(game)) => {
-            // The engines load while the opening book does.
-            engine::sf_warmup_review();
+            warm_engines_after_book();
             let player = |name: &str, elo: &str, fallback: &str| Player {
                 name: game.known_header(name).unwrap_or(fallback).to_string(),
                 rating: game.header(elo).and_then(|v| v.parse().ok()),
