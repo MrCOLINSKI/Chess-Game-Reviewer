@@ -404,7 +404,7 @@ async fn main() -> anyhow::Result<()> {
         );
         let head = p.text(".op-explorer-head, .openings .muted.small").await;
         run.check(
-            p.exists(".muted.small", "1 practised").await,
+            p.exists(".muted.small", "1 opening practised").await,
             format!("two move orders of one opening count once ({head})"),
         );
         p.click(".crs-review", "to review today").await?;
