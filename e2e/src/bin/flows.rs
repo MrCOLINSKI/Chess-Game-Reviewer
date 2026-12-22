@@ -228,6 +228,103 @@ async fn main() -> anyhow::Result<()> {
                 && p.text(".mv.current").await.contains("Bxd1"),
             "going back returns to the same move",
         );
+        // The move already on the board closes the line too.
+        p.click(".eline-btn", "Better line").await?;
+        p.wait(".eline.on").await?;
+        p.click(".mv.current", "").await?;
+        run.check(
+            p.until_js(5, "!document.querySelector('.eline.on')").await,
+            "tapping the current move goes back to the game",
+        );
+        // A key moment far down the page brings the board back into view.
+        p.eval("window.scrollTo(0, document.body.scrollHeight)")
+            .await?;
+        p.click(".km", "Bxd1").await?;
+        run.check(
+            p.until_js(
+                5,
+                "document.querySelector('.review .board').getBoundingClientRect().top >= 40",
+            )
+            .await,
+            "a key moment shows the board",
+        );
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
+    // A line opened while the review is still going doesn't wait for it to finish.
+    {
+        const PGN: &str = "1. e4 e5 2. f4 exf4 3. Bc4 Qh4+ 4. Kf1 b5 5. Bxb5 Nf6 6. Nf3 Qh6 7. d3 Nh5 8. Nh4 Qg5 9. Nf5 c6 10. g4 Nf6 11. Rg1 cxb5 12. h4 Qg6 13. h5 Qg5 14. Qf3 Ng8 15. Bxf4 Qf6 16. Nc3 Bc5 17. Nd5 Qxb2 18. Bd6 Bxg1 19. e5 Qxa1+ 20. Ke2 Na6 21. Nxg7+ Kd8 22. Qf6+ Nxf6 23. Be7# 1-0";
+        let p = run.tab(1280, 860).await?;
+        p.init_script(&format!(
+            "localStorage.setItem('depth', '18'); sessionStorage.setItem('pgn', {})",
+            e2e::js_str(PGN)
+        ))
+        .await?;
+        p.goto(&format!("{base}#/pgn")).await?;
+        p.wait_for(".km", "", 60).await;
+        // The last mistake or blunder: the review gets to it last.
+        p.eval("[...document.querySelectorAll('.km')].filter(k => /Blunder|Mistake|Miss/.test(k.title)).pop()?.click()")
+            .await?;
+        p.wait(".eline-btn").await?;
+        p.eval("document.querySelector('.eline-btn').click()")
+            .await?;
+        run.check(
+            p.until(30, || async { p.count(".eline-mv:not(.start)").await >= 3 })
+                .await
+                && p.exists(".ptext", "Refining").await,
+            format!(
+                "a line comes ahead of the rest of the review ({})",
+                p.text(".ptext").await
+            ),
+        );
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
+    // Retrying a mistake on a phone held sideways: the task sits beside the board, and each
+    // promotion is judged for the piece picked.
+    {
+        const PGN: &str = "[White \"You\"]\n[SetUp \"1\"]\n[FEN \"7k/1P4pp/8/8/8/2n5/6PP/6K1 w - - 0 40\"]\n\n40. b8=N Nb5 41. h3 *";
+        let p = run.tab(844, 390).await?;
+        p.init_script(&format!(
+            "sessionStorage.setItem('pgn', {})",
+            e2e::js_str(PGN)
+        ))
+        .await?;
+        p.goto(&format!("{base}#/pgn")).await?;
+        p.wait_for(".retry-open", "", 60).await;
+        p.click(".retry-open", "").await?;
+        run.check(
+            p.wait_for(".pz-bubble", "You played 40. b8=N, a blunder.", 5)
+                .await,
+            format!("the move is named ({})", p.text(".pz-bubble").await),
+        );
+        run.check(
+            p.until_js(5, "(() => { const b = document.querySelector('.retry .pz-bubble').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; })()")
+                .await,
+            "the task is on screen beside the board",
+        );
+        for (piece, says) in [
+            ("Knight", "the game move"),
+            ("Bishop", "Not quite"),
+            ("Rook", "Best move|Good move"),
+        ] {
+            p.play(".retry", "b7b8", false).await?;
+            p.wait(".promo-pick").await?;
+            p.click(&format!(".promo-pick[aria-label={piece}]"), "")
+                .await?;
+            let ok = p
+                .until(20, || async {
+                    let t = p.text(".pz-bubble").await;
+                    says.split('|').any(|s| t.contains(s))
+                })
+                .await;
+            run.check(ok, format!("{piece}: {}", p.text(".pz-bubble").await));
+            if piece != "Rook" {
+                p.click(".pz-retry", "").await?;
+            }
+        }
         let errors = p.errors();
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }

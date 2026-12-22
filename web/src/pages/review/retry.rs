@@ -1,13 +1,14 @@
 //! "Retry your mistakes": positions where a player went wrong come back as puzzles, right
 //! after a review or later from "Your mistakes". Any move the engine rates as good as a
 //! "Good" move counts.
+use super::{by_keyboard, focus_soon};
 use crate::services::engine;
 use crate::ui::board::{board_svg, choose_move, piece_id_at, targets, BoardState, PlayBoard};
 use crate::ui::icons::Ico;
 use crate::ui::sound;
 use leptos::prelude::*;
 use review_core::pgn::{move_squares, Game};
-use review_core::retry::good_enough;
+use review_core::retry::{good_enough, rating, worth_a_second_look};
 use review_core::review::{uci_to_move, PosEval, Review};
 use review_core::score::Score;
 use shakmaty::{san::San, Chess, Color, Move, Position};
@@ -30,6 +31,8 @@ pub struct Spot {
     /// The engine's best move and the position's evaluation, when known.
     pub best: Option<Move>,
     pub score: Option<Score>,
+    /// The player's rating, when known: a try is judged as the review graded the game.
+    pub rating: Option<u32>,
     /// "mistake", "blunder"...
     pub grade: String,
     /// "23." or "23...".
@@ -62,14 +65,23 @@ pub fn game_spots(
                 played_san: game.moves[p - 1].san.clone(),
                 best,
                 score: e.map(|e| e.score),
+                rating: rating(game, pos.turn()),
                 grade: review
                     .moves
                     .get(p - 1)
                     .and_then(|m| m.as_ref())
                     .map(|m| m.class.name().to_lowercase())
                     .unwrap_or_default(),
-                move_no: format!("{}{}", p.div_ceil(2), if p % 2 == 1 { "." } else { "..." }),
-                who: match (own, p % 2 == 1) {
+                move_no: format!(
+                    "{}{}",
+                    pos.fullmoves(),
+                    if pos.turn() == Color::White {
+                        "."
+                    } else {
+                        "..."
+                    }
+                ),
+                who: match (own, pos.turn() == Color::White) {
                     (true, _) => "You",
                     (false, true) => "White",
                     (false, false) => "Black",
@@ -84,6 +96,8 @@ pub fn game_spots(
 #[derive(Clone, Copy, PartialEq)]
 enum St {
     YourMove,
+    /// The engine didn't answer: the same position, still waiting for a move.
+    Failed,
     Checking,
     /// Found it: the engine's own move (true) or another good one.
     Right(bool),
@@ -94,6 +108,13 @@ enum St {
     Shown,
     /// Every position done.
     Finished,
+}
+
+impl St {
+    /// Waiting for a move on the board.
+    fn waiting(self) -> bool {
+        matches!(self, St::YourMove | St::Failed)
+    }
 }
 
 #[component]
@@ -194,18 +215,40 @@ pub fn RetryMistakes(
             let t = token.get_value();
             let mover = pos.turn();
             leptos::task::spawn_local(async move {
-                let r = engine::analyze_position(&after, CHECK_DEPTH, CHECK_MS).await;
+                let check = |p: Chess| async move {
+                    engine::analyze_position(&p, CHECK_DEPTH, CHECK_MS)
+                        .await
+                        .map(|e| e.score)
+                };
+                let mut best_score = best_score;
+                let mut r = check(after).await;
+                // Not good enough against the review's (often deeper) evaluation: compare it
+                // with the engine's own move searched just as deep, before calling it wrong.
+                if let (Ok(s), Some(best)) = (&r, sp.best) {
+                    if token.try_get_value() == Some(t)
+                        && !good_enough(best_score, *s, mover, sp.rating)
+                        && worth_a_second_look(best_score, *s, mover, sp.rating)
+                    {
+                        let mut p = pos.clone();
+                        p.play_unchecked(best);
+                        match check(p).await {
+                            Ok(b) if good_enough(b, *s, mover, sp.rating) => best_score = b,
+                            Ok(_) => {}
+                            Err(e) => r = Err(e),
+                        }
+                    }
+                }
                 if token.try_get_value() != Some(t) {
                     return;
                 }
                 match r {
-                    Ok(e) if good_enough(best_score, e.score, mover) => {
+                    Ok(s) if good_enough(best_score, s, mover, sp.rating) => {
                         st.set(St::Right(false));
                         record(true);
                         sound::play("solved");
                     }
-                    Ok(e) => {
-                        let loss = review_core::retry::loss(best_score, e.score, mover);
+                    Ok(s) => {
+                        let loss = review_core::retry::loss(best_score, s, mover);
                         st.set(St::Wrong(loss));
                         record(false);
                         sound::play("wrong");
@@ -213,7 +256,7 @@ pub fn RetryMistakes(
                     // The engine failed: let them try again rather than call it wrong.
                     Err(_) => {
                         tried.set(None);
-                        st.set(St::YourMove);
+                        st.set(St::Failed);
                     }
                 }
             });
@@ -229,7 +272,7 @@ pub fn RetryMistakes(
             let play_tried = play_tried.clone();
             let played = choose_move(&pos, from, to, move |m| {
                 if idx.try_get_untracked() == Some(i)
-                    && st.try_get_untracked() == Some(St::YourMove)
+                    && st.try_get_untracked().is_some_and(St::waiting)
                 {
                     let _ = selected.try_set(None);
                     play_tried(m);
@@ -244,7 +287,7 @@ pub fn RetryMistakes(
     let on_square = {
         let spot_now = spot_now.clone();
         move |sq: u8| {
-            if st.get_untracked() != St::YourMove {
+            if !st.get_untracked().waiting() {
                 return;
             }
             let pos = spot_now().pos;
@@ -290,6 +333,18 @@ pub fn RetryMistakes(
         found.set(vec![None; total]);
         idx.set(0);
         again();
+    };
+
+    // Each button gives way to what comes next: from the keyboard, focus goes on to it (the
+    // board when there's a move to find).
+    let refocus = move |ev: &leptos::ev::MouseEvent| {
+        if by_keyboard(ev) {
+            focus_soon(match st.get_untracked() {
+                St::Finished => ".retry-done",
+                St::Shown => ".retry .pz-next",
+                _ => ".retry .board-hit",
+            });
+        }
     };
 
     let board = {
@@ -361,6 +416,11 @@ pub fn RetryMistakes(
                     ),
                     "",
                 ),
+                St::Failed => (
+                    "The engine didn\u{2019}t answer".into(),
+                    "Your move wasn\u{2019}t checked. Try it again.".into(),
+                    "",
+                ),
                 St::Checking => ("Checking your move\u{2026}".into(), String::new(), ""),
                 St::Right(true) => (
                     "Best move".into(),
@@ -379,7 +439,7 @@ pub fn RetryMistakes(
                 ),
                 St::Wrong(loss) => (
                     "Not quite".into(),
-                    format!("That still gives away about {loss:.0}% winning chances."),
+                    format!("That still lowers your winning chances by about {loss:.0}%."),
                     "bad",
                 ),
                 St::Same => (
@@ -412,17 +472,17 @@ pub fn RetryMistakes(
     let toolbar = move || {
         let last = idx.get() + 1 >= total;
         match st.get() {
-            St::YourMove => view! {
-                <button class="pz-tool" on:click=move |_| show()><span class="pz-tool-ico"><Ico name="eye"/></span>"Show best move"</button>
-                <button class="pz-tool" on:click=move |_| { record(false); next() }><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip"</button>
+            St::YourMove | St::Failed => view! {
+                <button class="pz-tool" on:click=move |ev| { show(); refocus(&ev) }><span class="pz-tool-ico"><Ico name="eye"/></span>"Show best move"</button>
+                <button class="pz-tool" on:click=move |ev| { record(false); next(); refocus(&ev) }><span class="pz-tool-ico"><Ico name="skip"/></span>"Skip"</button>
             }.into_any(),
             St::Checking => view! { <div class="spinner"></div> }.into_any(),
             St::Wrong(_) | St::Same => view! {
-                <button class="pz-tool" on:click=move |_| show()><span class="pz-tool-ico"><Ico name="eye"/></span>"Show best move"</button>
-                <button class="btn pz-retry" on:click=move |_| again()><Ico name="restart"/>"Try again"</button>
+                <button class="pz-tool" on:click=move |ev| { show(); refocus(&ev) }><span class="pz-tool-ico"><Ico name="eye"/></span>"Show best move"</button>
+                <button class="btn pz-retry" on:click=move |ev| { again(); refocus(&ev) }><Ico name="restart"/>"Try again"</button>
             }.into_any(),
             _ => view! {
-                <button class="btn primary pz-next" on:click=move |_| next()>{if last { "See results" } else { "Next mistake" }}</button>
+                <button class="btn primary pz-next" on:click=move |ev| { next(); refocus(&ev) }>{if last { "See results" } else { "Next mistake" }}</button>
             }.into_any(),
         }
     };
@@ -440,17 +500,21 @@ pub fn RetryMistakes(
                 let f = found.get();
                 let n = f.iter().filter(|x| **x == Some(true)).count();
                 view! {
-                    <div class="retry-done card">
+                    <div class="retry-done card" tabindex="-1">
                         <p class="retry-score">{format!("{n} of {total}")}</p>
                         <p class="muted">{if n == total {
                             "Found a better move every time, first try."
+                        } else if total == 1 {
+                            "found on the first try. It\u{2019}s worth another look."
                         } else if n == 0 {
                             "found on the first try. They\u{2019}re worth another look."
+                        } else if n + 1 == total {
+                            "found on the first try. The other is worth another look."
                         } else {
                             "found on the first try. The others are worth another look."
                         }}</p>
                         <div class="row">
-                            {again_at_end.then(|| view! { <button class="btn" on:click=move |_| restart()><Ico name="restart"/>"Again"</button> })}
+                            {again_at_end.then(|| view! { <button class="btn" on:click=move |ev| { restart(); refocus(&ev) }><Ico name="restart"/>"Again"</button> })}
                             <button class="btn primary" on:click=move |_| on_close.run(())>{back}</button>
                         </div>
                     </div>

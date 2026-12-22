@@ -91,6 +91,7 @@ fn spot(c: &Card, t: u32) -> Option<Spot> {
     Some(Spot {
         best: uci_to_move(&pos, &c.best),
         score: Some(c.score),
+        rating: None,
         grade: c.class.name().to_lowercase(),
         move_no: c.move_no(),
         who: "You",

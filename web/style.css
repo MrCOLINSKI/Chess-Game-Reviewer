@@ -1156,10 +1156,16 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 .retry-open { margin-top: 12px; width: 100%; justify-content: center; }
 .retry-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .retry-head h1 { margin: 0; order: 3; flex-basis: 100%; font-size: 22px; }
-.retry-head h1:focus { outline: none; }
+.retry-head h1:focus, .retry-done:focus { outline: none; }
 .retry-done { max-width: 420px; margin: 32px auto; text-align: center; padding: 24px; }
 .retry-score { font-family: var(--font-display); font-size: 40px; font-weight: 700; margin: 0 0 4px; }
 .retry-done .row { display: flex; gap: 10px; justify-content: center; margin-top: 16px; }
+/* Tablets upright: one column with a big board, like the review and the puzzles. */
+@media (orientation: portrait) and (min-width: 600px) and (max-width: 1100px) {
+  .retry { --w: min(100%, calc(100vh - 420px)); --w: min(100%, calc(100svh - 420px)); }
+  .retry .pz-layout { grid-template-columns: minmax(0, 1fr); }
+  .retry .retry-head, .retry .pz-main, .retry .pz-panel { width: var(--w); max-width: none; margin-left: auto; margin-right: auto; }
+}
 /* Phones held sideways: the board from the top of the page, the heading and buttons beside it. */
 @media (orientation: landscape) and (max-height: 520px) {
   section.retry { display: grid; grid-template-columns: minmax(0, calc(100vh - 84px)) minmax(0, 1fr); grid-template-columns: minmax(0, calc(100svh - 84px)) minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 16px; align-items: start; }
@@ -1167,9 +1173,10 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
   section.retry .pz-main > .play-board { grid-area: auto; grid-column: 1; grid-row: 1 / -1; }
   section.retry .retry-head { grid-column: 2; grid-row: 1; max-width: none; margin: 0 0 8px; }
   section.retry .retry-head h1 { font-size: 19px; }
-  section.retry .pz-live { grid-column: 2; grid-row: 2; min-width: 0; }
+  section.retry .pz-main > .pz-live { grid-area: auto; grid-column: 2; grid-row: 2; min-width: 0; }
   section.retry .pz-panel { grid-area: auto; grid-column: 2; grid-row: 3; margin-top: 10px; }
-  section.retry .retry-done { grid-column: 1 / -1; }
+  section.retry:has(.retry-done) { display: block; }
+  section.retry .retry-done { margin: 0 auto; padding: 16px; }
 }
 
 /* puzzle themes + daily puzzle */

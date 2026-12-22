@@ -44,6 +44,26 @@ pub(crate) const ICON_NEXT: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true
 pub(crate) const ICON_LAST: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l9 7-9 7z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>"#;
 pub(crate) const ICON_FLIP: &str = r#"<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 
+/// Whether a click came from the keyboard (Enter or Space on a button).
+fn by_keyboard(ev: &leptos::ev::MouseEvent) -> bool {
+    ev.detail() == 0
+}
+
+/// Focuses the first match once the page has redrawn: for the keyboard, when the button
+/// just pressed is replaced by something else.
+fn focus_soon(sel: &'static str) {
+    request_animation_frame(move || {
+        if let Some(e) = document()
+            .query_selector(sel)
+            .ok()
+            .flatten()
+            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = e.focus();
+        }
+    });
+}
+
 fn is_current(gen: u32) -> bool {
     GENERATION.load(Ordering::SeqCst) == gen
 }

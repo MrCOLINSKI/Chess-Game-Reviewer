@@ -5,6 +5,9 @@ use super::*;
 use shakmaty::san::SanPlus;
 use shakmaty::{Chess, Move};
 
+/// The button that closes a line.
+const BACK: &str = ".eline-back";
+
 /// Moves in a line (both sides), counting the first one.
 const LINE_PLIES: usize = 6;
 /// Per-move search time: a line takes a few seconds even on a phone.
@@ -20,6 +23,8 @@ fn explained(c: Class) -> bool {
 
 #[derive(Clone)]
 pub(super) struct Line {
+    /// The run that finds it: another line, or the same one started over, has another id.
+    pub id: u32,
     /// The game position it starts from (`game.positions[base]`).
     pub base: usize,
     /// The better line (from before the move), or what the move allowed (after it).
@@ -77,6 +82,18 @@ impl LineState {
             self.line.set(None);
         }
     }
+    /// Closes the line from the keyboard: focus goes back to the button that opened it.
+    pub fn close_to_button(&self) {
+        let better = self
+            .line
+            .try_with_untracked(|l| l.as_ref().map(|l| l.better));
+        self.close();
+        focus_soon(if better.flatten() == Some(true) {
+            ".eline-btn[data-line=better]"
+        } else {
+            ".eline-btn[data-line=allows]"
+        });
+    }
     /// Steps through the line; false when no line is shown.
     pub fn step(&self, d: isize) -> bool {
         self.line
@@ -106,7 +123,9 @@ impl LineState {
         better: bool,
         depth: u32,
     ) {
-        let token = self.run.get_value().wrapping_add(1);
+        let Some(token) = self.run.try_get_value().map(|r| r.wrapping_add(1)) else {
+            return;
+        };
         self.run.set_value(token);
         let start = game.positions[base].clone();
         let known = evals.with_untracked(|v| v.get(base).cloned().flatten());
@@ -119,6 +138,7 @@ impl LineState {
             format!("What {played} allows")
         };
         self.line.set(Some(Line {
+            id: token,
             base,
             better,
             title,
@@ -188,6 +208,36 @@ impl LineState {
             }
         });
     }
+
+    /// Keeps the line shown in step with the review: one started on the quick first pass
+    /// starts over when the deeper pass prefers another move (the comment names that one),
+    /// and closes when the game's own move turns out to be the best.
+    pub fn follow(
+        &self,
+        game: Arc<Game>,
+        evals: RwSignal<Vec<Option<PosEval>>>,
+        depth: RwSignal<u32>,
+    ) {
+        let ls = *self;
+        Effect::new(move |_| {
+            let Some((base, better, first)) = ls.line.with(|l| {
+                l.as_ref()
+                    .and_then(|l| Some((l.base, l.better, l.moves.first()?.0)))
+            }) else {
+                return;
+            };
+            let best = evals.with(|v| {
+                let e = v.get(base)?.as_ref()?;
+                review_core::review::uci_to_move(&game.positions[base], e.best.as_deref()?)
+            });
+            match best {
+                Some(b) if b == first => {}
+                Some(b) if better && b == game.moves[base].mv => ls.close(),
+                Some(_) => ls.start(&game, evals, base, better, depth.get_untracked()),
+                None => {}
+            }
+        });
+    }
 }
 
 /// "1." for White's move, "1..." for Black's, from the position it's played in.
@@ -211,8 +261,6 @@ pub(super) fn line_strip(
     user_color: Option<Color>,
     depth: RwSignal<u32>,
 ) -> impl IntoView {
-    // Lines need the standard castling rules the engine helpers use.
-    let standard = game.mode == shakmaty::CastlingMode::Standard;
     // What the strip says for the move shown: only changes when that move's grade or
     // its two evaluations do, not with every engine result.
     let why = {
@@ -239,15 +287,20 @@ pub(super) fn line_strip(
             } else {
                 format!("{who} winning chances stay at {to:.0}%")
             };
-            let played = played_uci(&game, p);
-            let better = standard && before.best.is_some() && before.best != played;
-            let allows = standard && after.best.is_some();
+            let better = before
+                .best
+                .as_ref()
+                .is_some_and(|b| *b != game.moves[p - 1].uci);
+            let allows = after.best.is_some();
             Some((p, text, better, allows))
         })
     };
+    // Built once per line: the moves are added to it, so a tap or the keyboard's place is
+    // never lost to a redraw.
+    let open = Memo::new(move |_| ls.line.with(Option::is_some));
     move || {
-        if let Some(view) = ls.line.with(|l| l.as_ref().map(|l| line_view(l, ls))) {
-            return Some(view);
+        if open.get() {
+            return Some(line_view(ls));
         }
         let (p, text, better, allows) = why.get()?;
         let (g1, g2) = (game.clone(), game.clone());
@@ -257,12 +310,18 @@ pub(super) fn line_strip(
                     <p class="eline-why">{text}</p>
                     <div class="eline-acts">
                         {better.then(|| view! {
-                            <button class="btn sm eline-btn" on:click=move |_| ls.start(&g1, evals, p - 1, true, depth.get_untracked())>
+                            <button class="btn sm eline-btn" data-line="better" on:click=move |ev| {
+                                ls.start(&g1, evals, p - 1, true, depth.get_untracked());
+                                if by_keyboard(&ev) { focus_soon(BACK) }
+                            }>
                                 <Ico name="play"/>"Better line"
                             </button>
                         })}
                         {allows.then(|| view! {
-                            <button class="btn sm eline-btn" on:click=move |_| ls.start(&g2, evals, p, false, depth.get_untracked())>
+                            <button class="btn sm eline-btn" data-line="allows" on:click=move |ev| {
+                                ls.start(&g2, evals, p, false, depth.get_untracked());
+                                if by_keyboard(&ev) { focus_soon(BACK) }
+                            }>
                                 <Ico name="play"/>"What it allows"
                             </button>
                         })}
@@ -274,43 +333,45 @@ pub(super) fn line_strip(
     }
 }
 
-/// The played move at `ply` (1-based) in UCI, to tell it apart from the engine's choice.
-fn played_uci(game: &Game, ply: usize) -> Option<String> {
-    let m = &game.moves.get(ply - 1)?.mv;
-    Some(shakmaty::uci::UciMove::from_move(*m, shakmaty::CastlingMode::Standard).to_string())
-}
-
-fn line_view(l: &Line, ls: LineState) -> AnyView {
-    let (title, label) = (l.title.clone(), l.title.clone());
-    let moves = l
-        .moves
-        .iter()
-        .enumerate()
-        .map(|(i, (_, san, _))| {
-            let pos = &l.positions[i];
-            // Numbered at the start and on each of White's moves.
-            let no = (i == 0 || pos.turn() == Color::White).then(|| number(pos));
-            let at = i + 1;
-            let current = l.at == at;
-            view! {
-                <button class="eline-mv" class:current=current aria-current=current.then_some("step") on:click=move |_| ls.goto(at)>
-                    {no.map(|n| view! { <span class="eline-no">{n}</span> })}{san.clone()}
-                </button>
-            }
+/// The line on the board: its title, its moves and the way back to the game.
+fn line_view(ls: LineState) -> AnyView {
+    let title = Memo::new(move |_| {
+        ls.line
+            .with(|l| l.as_ref().map(|l| l.title.clone()).unwrap_or_default())
+    });
+    let at = Memo::new(move |_| ls.line.with(|l| l.as_ref().map(|l| l.at)));
+    let busy = Memo::new(move |_| ls.line.with(|l| l.as_ref().is_some_and(|l| !l.done)));
+    // (line, place in it, number, move): numbered at the start and on each of White's moves.
+    let moves = move || {
+        ls.line.with(|l| {
+            let Some(l) = l else { return Vec::new() };
+            l.moves
+                .iter()
+                .zip(&l.positions)
+                .enumerate()
+                .map(|(i, ((_, san, _), pos))| {
+                    let no = (i == 0 || pos.turn() == Color::White).then(|| number(pos));
+                    (l.id, i + 1, no, san.clone())
+                })
+                .collect::<Vec<_>>()
         })
-        .collect_view();
-    let busy = !l.done;
-    let start = l.at == 0;
+    };
     view! {
-        <div class="eline on" role="group" aria-label=label>
+        <div class="eline on" role="group" aria-label=title>
             <div class="eline-head">
                 <span class="eline-title">{title}</span>
-                <button class="btn ghost sm" on:click=move |_| ls.close()>"Back to the game"</button>
+                <button class="btn ghost sm eline-back" on:click=move |ev| {
+                    if by_keyboard(&ev) { ls.close_to_button() } else { ls.close() }
+                }>"Back to the game"</button>
             </div>
             <div class="eline-moves">
-                <button class="eline-mv start" class:current=start on:click=move |_| ls.goto(0) aria-label="Start of the line">"\u{2022}"</button>
-                {moves}
-                {busy.then(|| view! { <span class="spinner sm" aria-label="Finding the line"></span> })}
+                <button class="eline-mv start" class:current=move || at.get() == Some(0) on:click=move |_| ls.goto(0) aria-label="Start of the line">"\u{2022}"</button>
+                <For each=moves key=|m| (m.0, m.1) let:m>
+                    <button class="eline-mv" class:current=move || at.get() == Some(m.1) aria-current=move || (at.get() == Some(m.1)).then_some("step") on:click=move |_| ls.goto(m.1)>
+                        {m.2.map(|n| view! { <span class="eline-no">{n}</span> })}{m.3}
+                    </button>
+                </For>
+                <Show when=move || busy.get()><span class="spinner sm" role="img" aria-label="Finding the line"></span></Show>
             </div>
         </div>
     }

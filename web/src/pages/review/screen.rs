@@ -2,6 +2,9 @@
 use super::line::{line_strip, LineState};
 use super::*;
 
+/// Where the panel sits under the board, the comment above it (see style.css).
+const ONE_COLUMN: &str = "(max-width: 759px), (orientation: portrait) and (max-width: 1100px)";
+
 #[component]
 pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let game = data.game.clone();
@@ -36,6 +39,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     let user_color = data.user_color;
     // An engine line being played out on the board instead of the game.
     let ls = LineState::new();
+    ls.follow(game.clone(), evals, depth);
 
     // Navigation shared by buttons, keyboard and clicks.
     // Sound for the move now on the board (not on first render).
@@ -85,13 +89,12 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             ply.update(|p| *p = p.saturating_add_signed(d).min(n));
         }
     };
-    // Another move of the game closes the line.
-    Effect::new(move |prev: Option<usize>| {
-        let p = ply.get();
-        if prev.is_some_and(|q| q != p) {
+    // Going to a move of the game closes the line, the one it started from included.
+    Effect::new(move |prev: Option<()>| {
+        ply.track();
+        if prev.is_some() {
             ls.close();
         }
-        p
     });
     // Sound for each move stepped to in the line.
     Effect::new(move |prev: Option<Option<(usize, bool, usize)>>| {
@@ -118,6 +121,8 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
         let (game, run) = (game.clone(), run.clone());
         Effect::new(move |_| {
             restart.track();
+            // A line belongs to the review it was opened in.
+            ls.close();
             run.store(
                 start_analysis(game.clone(), depth.get(), analysis),
                 Ordering::SeqCst,
@@ -284,6 +289,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             "Home" => goto(0),
             "End" => goto(n),
             "f" | "F" => flip(),
+            "Escape" if ls.active() => ls.close_to_button(),
             _ => return,
         }
         ev.prevent_default();
@@ -435,12 +441,12 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             .with(|m| m.as_ref().map(|m| format!("--c:{}", class_color(m.class))))
             .unwrap_or_default()
     };
-    // Phones: stepping with the comment scrolled out of sight brings it back (with the
+    // Phones and upright tablets: stepping with the comment scrolled out of sight brings it back (with the
     // board and controls right under it).
     let comment_ref = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |prev: Option<usize>| {
         let p = ply.get();
-        if prev.is_some_and(|q| q != p) && media("(max-width: 759px)") {
+        if prev.is_some_and(|q| q != p) && media(ONE_COLUMN) {
             if let Some(c) = comment_ref.get_untracked() {
                 // Above the screen or under the sticky top bar.
                 if c.get_bounding_client_rect().top() < 64.0 {
@@ -513,6 +519,8 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             .current_target()
             .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok());
         let w = crate::util::window();
+        // Its search would keep the engine from checking the first moves tried.
+        ls.close();
         opener.set_value(el.map(|e| (e, w.scroll_y().unwrap_or(0.0))));
         retrying.set(true);
         w.scroll_to_with_x_and_y(0.0, 0.0);
@@ -561,28 +569,26 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
     });
     let key_moments = {
         let game = game.clone();
+        let any = Memo::new(move |_| moments.with(|m| !m.is_empty()));
         move || {
-            let list = moments.get();
-            (!list.is_empty()).then(|| {
-                let items = list
-                    .into_iter()
-                    .map(|(i, c)| {
-                        let pos = &game.positions[i];
-                        let no = pos.fullmoves().get();
-                        let dots = if pos.turn() == Color::White { "." } else { "\u{2026}" };
-                        let label = format!("{no}{dots} {}", game.moves[i].san);
-                        let aria = format!("{label}, {}", c.name());
-                        view! {
-                            <li><button class="km" class:current=move || ply.get() == i + 1 style=format!("--c:{}", class_color(c)) aria-label=aria title=c.name() on:click=move |_| goto(i + 1)>
-                                <span class="km-ico" inner_html=class_icon(c)></span>{label}
-                            </button></li>
-                        }
-                    })
-                    .collect_view();
+            let game = game.clone();
+            any.get().then(|| {
+                let item = move |(i, c): (usize, Class)| {
+                    let pos = &game.positions[i];
+                    let no = pos.fullmoves().get();
+                    let dots = if pos.turn() == Color::White { "." } else { "\u{2026}" };
+                    let label = format!("{no}{dots} {}", game.moves[i].san);
+                    let aria = format!("{label}, {}", c.name());
+                    view! {
+                        <li><button class="km" class:current=move || ply.get() == i + 1 style=format!("--c:{}", class_color(c)) aria-label=aria title=c.name() on:click=move |_| { goto(i + 1); show_board() }>
+                            <span class="km-ico" inner_html=class_icon(c)></span>{label}
+                        </button></li>
+                    }
+                };
                 view! {
                     <div class="key-moments">
                         <h2 class="km-head">"Key moments"</h2>
-                        <ul class="km-list">{items}</ul>
+                        <ul class="km-list"><For each=move || moments.get() key=|m| *m children=item/></ul>
                     </div>
                 }
             })
@@ -822,6 +828,15 @@ fn line_name(i: usize) -> String {
                 .to_string()
         })
         .unwrap_or_else(|| "line".into())
+}
+
+/// Scrolls up to the board when it's out of sight: the key moments are far below it.
+fn show_board() {
+    let find = |sel| document().query_selector(sel).ok().flatten();
+    let hidden = find(".review .board").is_some_and(|b| b.get_bounding_client_rect().top() < 40.0);
+    if let Some(grid) = find(".review-grid").filter(|_| hidden) {
+        grid.scroll_into_view();
+    }
 }
 
 /// Whether a CSS media query matches (e.g. a touch screen, a phone-width layout).
