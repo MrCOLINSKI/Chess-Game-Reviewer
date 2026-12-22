@@ -9,9 +9,10 @@
 //!
 //! KV layout
 //!   user:<name>              {id, salt, hash, created}   id: random, new for every signup
-//!   progress:<name>          {rev, data, updated, day, writes}   data: {localStorage key: value};
-//!                            writes: saves on `day` (a daily budget, kept in the record so
-//!                            counting costs no extra write)
+//!   progress:<name>          {id, rev, data, updated, day, writes}   id: the profile's, so a
+//!                            record left behind never shows up under a name taken again;
+//!                            data: {localStorage key: value}; writes: saves on `day` (a daily
+//!                            budget, kept in the record so counting costs no extra write)
 //!   picture:<name>           data:image/... URL (small, resized in the browser)
 //!   session:<sha256(token)>  <name>\t<id>\t<day issued>   expires 180 days after issue; renewed
 //!                            when over 30 days old. Only valid for the profile with that
@@ -22,6 +23,8 @@
 //!   logins:<name>:<ip>       sign-ins from that address in the last 15 minutes
 //!   signup:<ip>              profiles created from that address in the last hour
 //!   pictures:<name>          picture changes in the last day
+//!   gone:<id>                a profile deleted in the last hour: another device still signed in
+//!                            can't put its progress back while KV's cached copies run out
 //!
 //! <ip> is the address, or its /64 network for IPv6 (one connection usually has a whole /64).
 
@@ -39,7 +42,9 @@ const MAX_FAILS: u32 = 10;
 /// Successful sign-ins per name and address in 15 minutes (each one writes a session).
 const MAX_LOGINS: u32 = 10;
 const MAX_SIGNUPS: u32 = 5;
-const MAX_DATA: usize = 64 * 1024;
+/// The most games and mistakes kept (300 and 150) can come to nearly 60 KB on their own; the
+/// rest is room for learned lines, so nobody's syncing stops for having played a lot.
+const MAX_DATA: usize = 256 * 1024;
 const MAX_PICTURE: usize = 48 * 1024;
 /// Progress saves per profile per day. A busy day of puzzles is well under this (the app
 /// saves at most every 15 s, and only after a change); it stops one profile from using up
@@ -47,6 +52,8 @@ const MAX_PICTURE: usize = 48 * 1024;
 const MAX_SAVES_PER_DAY: u32 = 1000;
 /// Picture changes per profile per day.
 const MAX_PICTURES_PER_DAY: u32 = 20;
+/// How long a deleted profile's id is remembered (KV copies elsewhere last about a minute).
+const GONE_TTL: u64 = 3600;
 
 #[derive(Serialize, Deserialize)]
 struct User {
@@ -63,6 +70,9 @@ struct User {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Stored {
+    /// The profile it belongs to (`User::id`); empty for records from before this existed.
+    #[serde(default)]
+    id: String,
     rev: u64,
     data: Map<String, Value>,
     #[serde(default)]
@@ -72,6 +82,21 @@ struct Stored {
     day: u64,
     #[serde(default)]
     writes: u32,
+}
+
+impl Stored {
+    /// Whether this record is `user`'s, not one left by an earlier profile of the same name.
+    fn belongs_to(&self, user_id: &str) -> bool {
+        self.id.is_empty() || self.id == user_id
+    }
+}
+
+/// The values to store: what was sent, plus stored keys the sender left out. An app from
+/// before a key existed doesn't know to send it back, and mustn't erase it.
+pub fn keep_missing(sent: &Map<String, Value>, stored: &Map<String, Value>) -> Map<String, Value> {
+    let mut all = stored.clone();
+    all.extend(sent.iter().map(|(k, v)| (k.clone(), v.clone())));
+    all
 }
 
 /// Saves already made today, given the record's day and count.
@@ -266,9 +291,10 @@ async fn auth(kv: &KvStore, req: &Request) -> Result<Option<(String, String, Use
     let Some(user) = user.filter(|u| same(&u.id, id)) else {
         return Ok(None);
     };
-    // Still in use: keep it going (one write a month at most).
+    // Still in use: keep it going (one write a month at most). Not renewed (the store may be
+    // out of writes for the day) is no reason to refuse it: the next use tries again.
     if needs_renewal(issued, today()) {
-        put_session(kv, &key, name, id).await?;
+        let _ = put_session(kv, &key, name, id).await;
     }
     Ok(Some((name.to_string(), key, user)))
 }
@@ -370,11 +396,19 @@ async fn login(kv: &KvStore, mut req: Request) -> Result<Response> {
     signed_in(&user, &name, &token)
 }
 
-async fn progress(kv: &KvStore, mut req: Request, name: &str) -> Result<Response> {
+async fn progress(kv: &KvStore, mut req: Request, name: &str, user: &User) -> Result<Response> {
     let key = format!("progress:{name}");
-    let stored: Stored = kv.get(&key).json().await?.unwrap_or_default();
+    let found: Option<Stored> = kv.get(&key).json().await?;
+    let found = found.filter(|s| s.belongs_to(&user.id));
+    let first = found.is_none();
+    let stored = found.unwrap_or_default();
+    // The day by the server's clock, so a device whose clock is wrong can tell.
+    let day = today();
     if req.method() == Method::Get {
-        return reply(json!({ "rev": stored.rev, "data": stored.data }), 200);
+        return reply(
+            json!({ "rev": stored.rev, "data": stored.data, "day": day }),
+            200,
+        );
     }
     let Some(b) = body(&mut req).await else {
         return fail(400, "data");
@@ -385,11 +419,12 @@ async fn progress(kv: &KvStore, mut req: Request, name: &str) -> Result<Response
     if data.iter().any(|(k, v)| k.len() > 32 || !v.is_string()) {
         return fail(400, "data");
     }
-    let day = today();
+    let data = keep_missing(data, &stored.data);
     let saves = saves_today(stored.day, stored.writes, day);
     let new = Stored {
+        id: user.id.clone(),
         rev: stored.rev + 1,
-        data: data.clone(),
+        data,
         updated: worker::Date::now().as_millis() as f64,
         day,
         writes: saves + 1,
@@ -400,17 +435,51 @@ async fn progress(kv: &KvStore, mut req: Request, name: &str) -> Result<Response
     }
     // Changed elsewhere since this device last read it: it merges and tries again.
     if b["rev"].as_u64() != Some(stored.rev) {
-        return reply(json!({ "rev": stored.rev, "data": stored.data }), 409);
+        return reply(
+            json!({ "rev": stored.rev, "data": stored.data, "day": day }),
+            409,
+        );
     }
     // Nothing new: no write.
-    if *data == stored.data {
+    if new.data == stored.data {
         return reply(json!({ "rev": stored.rev }), 200);
     }
     if saves >= MAX_SAVES_PER_DAY {
         return fail(429, "too_many");
     }
+    // Nothing stored yet: a new profile, or one just deleted on another device.
+    if first && !user.id.is_empty() && kv.get(&gone_key(&user.id)).text().await?.is_some() {
+        return fail(401, "signed_out");
+    }
     kv.put(&key, text)?.execute().await?;
     reply(json!({ "rev": new.rev }), 200)
+}
+
+fn gone_key(id: &str) -> String {
+    format!("gone:{id}")
+}
+
+/// Deletes the profile and everything stored under it. The profile itself and this sign-in go
+/// last: if a step fails, the person is still signed in and can try again.
+async fn delete_account(kv: &KvStore, name: &str, session: &str, user: &User) -> Result<Response> {
+    if !user.id.is_empty() {
+        // A precaution: failing to write it mustn't stop the deletion.
+        let _ = kv
+            .put(&gone_key(&user.id), "1")?
+            .expiration_ttl(GONE_TTL)
+            .execute()
+            .await;
+    }
+    for k in [
+        &format!("progress:{name}"),
+        &format!("picture:{name}"),
+        &format!("pictures:{name}"),
+        &format!("user:{name}"),
+        session,
+    ] {
+        kv.delete(k).await?;
+    }
+    reply(json!({}), 200)
 }
 
 async fn account(kv: &KvStore, name: &str, user: &User) -> Result<Response> {
@@ -490,20 +559,9 @@ async fn route(req: Request, env: Env) -> Result<Response> {
     };
     match (path.as_str(), method) {
         ("account", Method::Get) => account(&kv, &name, &user).await,
-        ("account", Method::Delete) => {
-            for k in [
-                format!("user:{name}"),
-                format!("progress:{name}"),
-                format!("picture:{name}"),
-                format!("pictures:{name}"),
-                session,
-            ] {
-                kv.delete(&k).await?;
-            }
-            reply(json!({}), 200)
-        }
+        ("account", Method::Delete) => delete_account(&kv, &name, &session, &user).await,
         ("account/picture", Method::Put) => set_picture(&kv, req, &name).await,
-        ("progress", Method::Get | Method::Put) => progress(&kv, req, &name).await,
+        ("progress", Method::Get | Method::Put) => progress(&kv, req, &name, &user).await,
         _ => fail(404, "not_found"),
     }
 }
@@ -548,11 +606,28 @@ fn precompressed_type(path: &str) -> Option<&'static str> {
 /// which is 10-20% smaller than what the CDN compresses on the fly, and sent as they are.
 async fn static_file(req: Request, env: Env) -> Result<Response> {
     let assets = env.assets("ASSETS")?;
+    let path = req.path();
     // Any trouble with the brotli copy falls back to the plain file: never break the site.
     if let Ok(Some(r)) = precompressed(&req, &assets).await {
         return Ok(r);
     }
-    assets.fetch_request(req).await
+    let r = assets.fetch_request(req).await?;
+    // A file this deploy doesn't have comes back as the app's page (single-page fallback), under
+    // caching rules meant for the file: a browser would keep a page as that script for a year
+    // and the app would never start there again. Happens while a deploy spreads.
+    let html = r
+        .headers()
+        .get("content-type")?
+        .is_some_and(|t| t.starts_with("text/html"));
+    if html && precompressed_type(&path).is_some() {
+        let mut missing = Response::error("Not found", 404)?;
+        missing.headers_mut().set("cache-control", "no-store")?;
+        missing
+            .headers_mut()
+            .set("x-content-type-options", "nosniff")?;
+        return Ok(missing);
+    }
+    Ok(r)
 }
 
 async fn precompressed(req: &Request, assets: &worker::Fetcher) -> Result<Option<Response>> {
@@ -666,6 +741,30 @@ mod tests {
         assert_eq!(saves_today(0, 0, 20_000), 0);
         let old: Stored = serde_json::from_str(r#"{"rev":3,"data":{},"updated":1}"#).unwrap();
         assert_eq!((old.day, old.writes), (0, 0));
+    }
+
+    #[test]
+    fn records_belong_to_one_profile() {
+        let of = |id: &str| Stored {
+            id: id.into(),
+            ..Stored::default()
+        };
+        assert!(of("ab12").belongs_to("ab12"));
+        assert!(!of("ab12").belongs_to("cd34"));
+        // From before records had an id.
+        assert!(of("").belongs_to("ab12") && of("").belongs_to(""));
+    }
+
+    #[test]
+    fn older_apps_dont_erase_newer_keys() {
+        let map = |v: Value| v.as_object().unwrap().clone();
+        let stored = map(json!({ "puz_played": "3", "puz_daily": "20000:1" }));
+        let sent = map(json!({ "puz_played": "4", "crs_last": "italian/0" }));
+        assert_eq!(
+            keep_missing(&sent, &stored),
+            map(json!({ "puz_played": "4", "puz_daily": "20000:1", "crs_last": "italian/0" }))
+        );
+        assert_eq!(keep_missing(&sent, &Map::new()), sent);
     }
 
     #[test]
