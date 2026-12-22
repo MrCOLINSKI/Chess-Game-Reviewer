@@ -87,6 +87,49 @@ pub fn choose_move(pos: &Chess, from: u8, to: u8, play: impl FnOnce(Move) + 'sta
     }
 }
 
+/// For buttons that take each other's place (Solution, then Next puzzle): the second tap of
+/// a double tap that lands on the button that has just replaced the one tapped is dropped.
+/// Goes on their container as `on:click:capture`. Buttons are told apart by their text (the
+/// element itself is often reused), or by `data-tap` where the text changes on one button.
+pub fn double_tap_guard() -> impl Fn(leptos::ev::MouseEvent) + Copy + 'static {
+    use wasm_bindgen::JsCast;
+    const WITHIN_MS: f64 = 400.0;
+    const WITHIN_PX: f64 = 20.0;
+    // The button last clicked, where and when.
+    let last = StoredValue::new(None::<(String, f64, f64, f64)>);
+    move |ev| {
+        let Some(button) = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .and_then(|e| e.closest("button").ok().flatten())
+        else {
+            return;
+        };
+        let name = button
+            .get_attribute("data-tap")
+            .or_else(|| button.text_content())
+            .unwrap_or_default();
+        let (x, y, now) = (
+            ev.client_x() as f64,
+            ev.client_y() as f64,
+            js_sys::Date::now(),
+        );
+        let replaced = last
+            .try_with_value(|l| {
+                l.as_ref().is_some_and(|(before, lx, ly, at)| {
+                    *before != name && now - at < WITHIN_MS && (x - lx).hypot(y - ly) < WITHIN_PX
+                })
+            })
+            .unwrap_or(false);
+        if replaced {
+            ev.stop_propagation();
+            ev.prevent_default();
+        } else {
+            last.try_set_value(Some((name, x, y, now)));
+        }
+    }
+}
+
 /// Moves focus to the next (or previous) piece in the promotion picker, whose only
 /// children are the pieces.
 fn step_pick(ev: &leptos::ev::KeyboardEvent, forward: bool) {
@@ -415,7 +458,9 @@ pub fn PlayBoard(
                 (Role::Knight, 'n', "Knight"),
             ];
             view! {
-                <div class="promo-veil" on:pointerdown=move |ev: PointerEvent| { ev.prevent_default(); close(None) }></div>
+                // Closes on the click, not the press: gone any sooner, the rest of the tap
+                // would press whatever is under it (Skip, Resign).
+                <div class="promo-veil" on:click=move |_| close(None)></div>
                 <div class="promo" role="dialog" aria-label="Promote to"
                     on:keydown=move |ev: KeyboardEvent| match ev.key().as_str() {
                         "Escape" => { ev.prevent_default(); close(None) }

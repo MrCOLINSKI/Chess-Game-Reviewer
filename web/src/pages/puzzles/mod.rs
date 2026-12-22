@@ -2,7 +2,9 @@
 mod data;
 pub mod mine;
 mod run;
-use crate::ui::board::{board_svg, choose_move, piece_id_at, targets, BoardState, PlayBoard};
+use crate::ui::board::{
+    board_svg, choose_move, double_tap_guard, piece_id_at, targets, BoardState, PlayBoard,
+};
 use crate::ui::icons::Ico;
 use crate::ui::sound;
 use crate::util;
@@ -650,6 +652,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
     };
 
     let more = move |_| crate::app::go(crate::app::Route::Puzzles);
+    let one_tap = double_tap_guard();
     let toolbar = move || {
         match status.get() {
         Status::Wrong if daily => view! {
@@ -674,7 +677,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         }
         .into_any(),
         _ => view! {
-            <button class="pz-tool" disabled={move || status.get() != Status::YourMove || hint.get() >= 2} on:click=move |_| use_hint()>
+            <button class="pz-tool" data-tap="hint" disabled={move || status.get() != Status::YourMove || hint.get() >= 2} on:click=move |_| use_hint()>
                 <span class="pz-tool-ico" inner_html=crate::ui::icons::ui("bulb")></span>
                 {move || match hint.get() { 0 => "Hint", 1 => "Show move", _ => "Hint used" }}
             </button>
@@ -731,7 +734,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                                 </div>
                             </div>
                             })}
-                            <div class="pz-toolbar">{toolbar}</div>
+                            <div class="pz-toolbar" on:click:capture=one_tap>{toolbar}</div>
                             {info}
                             {(!daily).then(|| view! {
                                 <label class="pz-theme">
