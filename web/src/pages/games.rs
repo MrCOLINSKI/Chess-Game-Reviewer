@@ -139,6 +139,10 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                     let pick = requested.clone().or_else(|| list.first().cloned());
                     // A month that isn't in the archive: point the URL at the month actually shown.
                     if let (Some((_, _)), None, Some(p)) = (month, &requested, &pick) {
+                        // Not once another page has opened meanwhile.
+                        if selected.try_get_untracked().is_none() {
+                            return;
+                        }
                         util::replace_hash(
                             &Route::Games {
                                 site,
