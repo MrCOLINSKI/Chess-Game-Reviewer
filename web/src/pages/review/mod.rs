@@ -53,7 +53,7 @@ fn is_current(gen: u32) -> bool {
 /// the two downloading together would hold the board back without the engines being ready
 /// any sooner.
 fn warm_engines_after_book() {
-    if review_core::book::is_loaded() {
+    if review_core::book::can_grade() {
         engine::sf_warmup_review();
         return;
     }

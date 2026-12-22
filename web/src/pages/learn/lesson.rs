@@ -26,6 +26,10 @@ pub fn Lesson(course: usize, chapter: usize, drill: bool) -> impl IntoView {
             .into_any();
     };
     crate::util::store_set("crs_last", &chapter_key(c, chapter));
+    // The book tells a move from another opening from a wrong one.
+    leptos::task::spawn_local(async {
+        let _ = crate::services::assets::opening_book().await;
+    });
     lesson(Src::Course(course, chapter), ch, drill)
 }
 
@@ -59,6 +63,8 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
     let combo = RwSignal::new(0u32);
     let hint = RwSignal::new(false);
     let verdict = RwSignal::new(None::<(u8, bool)>);
+    // The move just tried isn't this line's, but another book line plays it: its opening.
+    let also = RwSignal::new(None::<&'static str>);
     let selected = RwSignal::new(None::<u8>);
     let lifted = RwSignal::new(None::<u8>);
     let token = RwSignal::new(0u32);
@@ -97,6 +103,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
         combo.set(0);
         hint.set(false);
         verdict.set(None);
+        also.set(None);
         selected.set(None);
         result.set(None);
         drawn.set_value(usize::MAX);
@@ -130,7 +137,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
         elo,
     };
     let game_pos = move || play.pos();
-    let check_over = move |pos: &Chess| play.check_over(pos);
+    let check_over = move || play.check_over();
     let push = move |mv: Move| play.push(mv);
     let engine_turn = move || play.engine_turn();
     let start_play = move || {
@@ -145,7 +152,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
         thinking.set(false);
         drawn.set_value(n);
         phase.set(Phase::Play);
-        if !check_over(&ch.positions[n]) && turn_of(&ch.positions[n]) != side {
+        if !check_over() && turn_of(&ch.positions[n]) != side {
             engine_turn();
         }
     };
@@ -180,7 +187,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                             return;
                         }
                         push(mv);
-                        if !check_over(&game_pos()) {
+                        if !check_over() {
                             engine_turn();
                         }
                     });
@@ -211,6 +218,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                     return;
                 };
                 selected.set(None);
+                also.set(None);
                 if mv == expected {
                     if ph == Phase::Drill
                         && wrong_here.get_untracked() == 0
@@ -223,6 +231,10 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                     wrong_here.set(0);
                     ply.set(p + 1);
                     reply(x);
+                } else if let Some(name) = review_core::teach::other_book_move(pos, mv) {
+                    // Right in another line: say so, and it isn't a mistake.
+                    verdict.set(None);
+                    also.set(Some(name));
                 } else {
                     if ph == Phase::Drill
                         && wrong_here.get_untracked() == 0
@@ -320,7 +332,7 @@ pub(super) fn lesson(src: Src, ch: &'static Chapter, drill: bool) -> AnyView {
                 streak_now.get(),
             );
         }
-        step_bubble(ch, p, ph, verdict.get().is_some(), hint.get())
+        step_bubble(ch, p, ph, verdict.get().is_some(), hint.get(), also.get())
     };
 
     let next_target = move || next_target(src, reviewing, picked);

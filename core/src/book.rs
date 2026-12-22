@@ -6,8 +6,12 @@
 //! its WebAssembly, where it would be a third of the download, and fetches it instead: it
 //! hands the text over with [`set_data`] before showing anything that needs the book.
 use crate::pgn::replay;
-use shakmaty::{san::San, zobrist::Zobrist64, CastlingMode, Chess, Color, EnPassantMode, Position};
-use std::collections::{HashMap, HashSet};
+use shakmaty::{
+    san::{San, SanPlus},
+    zobrist::Zobrist64,
+    CastlingMode, Chess, Color, EnPassantMode, Position,
+};
+use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
 
@@ -67,10 +71,12 @@ pub fn encode_master(extra: Vec<u32>, rare: Vec<u32>) -> Vec<u8> {
     out
 }
 
-fn decode_master(bytes: &[u8]) -> Master {
+/// None when the bytes aren't the file (an HTML error page, say): its positions are spread
+/// over every 32-bit value, so the last `extra` one is always large.
+fn decode_master(bytes: &[u8]) -> Option<Master> {
     let mut it = bytes.iter().copied();
-    let n = get_varint(&mut it).unwrap_or(0) as usize;
-    let mut lists = [Vec::with_capacity(n), Vec::new()];
+    let n = get_varint(&mut it)? as usize;
+    let mut lists = [Vec::with_capacity(n.min(bytes.len())), Vec::new()];
     let (mut cur, mut i) = (0u32, 0usize);
     while let Some(gap) = get_varint(&mut it) {
         if i == n {
@@ -81,18 +87,36 @@ fn decode_master(bytes: &[u8]) -> Master {
         i += 1;
     }
     let [extra, rare] = lists;
-    Master { extra, rare }
+    let whole = extra.len() == n && extra.last().is_some_and(|&t| t > u32::MAX / 2);
+    whole.then_some(Master { extra, rare })
 }
 
-/// Supplies `data/master_book.bin`. The first copy stays.
-pub fn set_master(bytes: &[u8]) {
-    let _ = MASTER.set(decode_master(bytes));
+/// Supplies `data/master_book.bin`. Returns false, keeping nothing, when the bytes aren't
+/// that file. The first copy stays.
+pub fn set_master(bytes: &[u8]) -> bool {
+    let Some(m) = decode_master(bytes) else {
+        return false;
+    };
+    let _ = MASTER.set(m);
+    true
+}
+
+/// Whether everything a review grades with is there: the lines and the master-game
+/// positions. The openings pages only need the lines ([`is_loaded`]).
+pub fn can_grade() -> bool {
+    is_loaded() && master_loaded()
+}
+
+fn master_loaded() -> bool {
+    cfg!(not(target_arch = "wasm32")) || MASTER.get().is_some()
 }
 
 fn master() -> &'static Master {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        MASTER.get_or_init(|| decode_master(include_bytes!("../data/master_book.bin")))
+        MASTER.get_or_init(|| {
+            decode_master(include_bytes!("../data/master_book.bin")).expect("bundled file")
+        })
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -117,7 +141,8 @@ pub fn set_data(text: String) -> bool {
     true
 }
 
-/// Whether the opening data is there (always, in native builds).
+/// Whether the lines are there (always, in native builds). Not enough to grade a review:
+/// see [`can_grade`].
 pub fn is_loaded() -> bool {
     data().is_some()
 }
@@ -172,8 +197,16 @@ impl Hasher for KeyHasher {
 
 type ByKey = BuildHasherDefault<KeyHasher>;
 
+/// The named lines going through a position.
+#[derive(Clone, Copy)]
+struct Through {
+    count: u32,
+    /// The shortest of them (index into [`lines`]).
+    main: u32,
+}
+
 pub struct Book {
-    known: HashSet<u64, ByKey>,
+    known: HashMap<u64, Through, ByKey>,
     named: HashMap<u64, Opening, ByKey>,
 }
 
@@ -196,30 +229,41 @@ impl Book {
         let mut order: Vec<usize> = (0..lines.len()).collect();
         order.sort_unstable_by(|&a, &b| lines[a].moves.cmp(&lines[b].moves));
         let start = Chess::default();
-        let mut known = HashSet::with_capacity_and_hasher(16_384, ByKey::default());
+        let mut known: HashMap<u64, Through, ByKey> =
+            HashMap::with_capacity_and_hasher(16_384, ByKey::default());
         let mut end_key: Vec<Option<u64>> = vec![None; lines.len()];
-        // The previous line's moves, with the position after each.
-        let mut path: Vec<(&str, Chess)> = Vec::new();
+        // The previous line's moves, with the position after each and its key.
+        let mut path: Vec<(&str, Chess, u64)> = Vec::new();
         for &i in &order {
             let moves = &lines[i].moves;
             let shared = path
                 .iter()
                 .zip(moves)
-                .take_while(|((a, _), b)| a == *b)
+                .take_while(|((a, _, _), b)| a == *b)
                 .count();
             path.truncate(shared);
             let mut complete = true;
             for &san in &moves[shared..] {
-                let pos = path.last().map_or(&start, |(_, p)| p);
+                let pos = path.last().map_or(&start, |(_, p, _)| p);
                 let Some(next) = play_san(pos, san) else {
                     complete = false;
                     break;
                 };
-                known.insert(key(&next));
-                path.push((san, next));
+                let k = key(&next);
+                path.push((san, next, k));
+            }
+            for (_, _, k) in &path {
+                let t = known.entry(*k).or_insert(Through {
+                    count: 0,
+                    main: i as u32,
+                });
+                t.count += 1;
+                if (moves.len(), i) < (lines[t.main as usize].moves.len(), t.main as usize) {
+                    t.main = i as u32;
+                }
             }
             if complete {
-                end_key[i] = Some(key(path.last().map_or(&start, |(_, p)| p)));
+                end_key[i] = Some(path.last().map_or_else(|| key(&start), |(_, _, k)| *k));
             }
         }
         // A position takes the name of the first line (in ECO order) that ends there.
@@ -241,7 +285,7 @@ impl Book {
         static EMPTY: OnceLock<Book> = OnceLock::new();
         if !is_loaded() {
             return EMPTY.get_or_init(|| Book {
-                known: HashSet::default(),
+                known: HashMap::default(),
                 named: HashMap::default(),
             });
         }
@@ -254,24 +298,46 @@ impl Book {
         let k = key(pos);
         let top = (k >> 32) as u32;
         let m = master();
-        (self.known.contains(&k) && m.rare.binary_search(&top).is_err())
+        (self.known.contains_key(&k) && m.rare.binary_search(&top).is_err())
             || m.extra.binary_search(&top).is_ok()
     }
 
     /// On a named line or often reached in master games: how far opening names follow a game.
     pub fn reaches(&self, pos: &Chess) -> bool {
         let k = key(pos);
-        self.known.contains(&k) || master().extra.binary_search(&((k >> 32) as u32)).is_ok()
+        self.known.contains_key(&k) || master().extra.binary_search(&((k >> 32) as u32)).is_ok()
     }
 
     /// Only the named lines and their continuations (what the opening trainer teaches).
     pub fn on_line(&self, pos: &Chess) -> bool {
-        self.known.contains(&key(pos))
+        self.known.contains_key(&key(pos))
+    }
+
+    /// The moves the named lines play in `pos`, whatever order of moves led there: the move,
+    /// the shortest line that plays it (index into [`lines`]), and how many do. Those with
+    /// the most lines come first.
+    pub fn moves_at(&self, pos: &Chess) -> Vec<(SanPlus, usize, usize)> {
+        let mut out: Vec<(SanPlus, usize, usize)> = pos
+            .legal_moves()
+            .into_iter()
+            .filter_map(|m| {
+                let mut next = pos.clone();
+                next.play_unchecked(m);
+                let t = self.known.get(&key(&next))?;
+                Some((
+                    SanPlus::from_move(pos.clone(), m),
+                    t.main as usize,
+                    t.count as usize,
+                ))
+            })
+            .collect();
+        out.sort_by_key(|&(_, line, n)| (std::cmp::Reverse(n), line));
+        out
     }
 
     /// Keys of every named-line position.
     pub fn line_keys(&self) -> impl Iterator<Item = u64> + '_ {
-        self.known.iter().copied()
+        self.known.keys().copied()
     }
 
     pub fn name(&self, pos: &Chess) -> Option<&Opening> {
@@ -314,6 +380,9 @@ pub struct Line {
     /// For a name several lines share ("Caro-Kann Defense" is seven): the moves that tell
     /// this one apart, e.g. "2. Nc3 d5". None for a unique name and for the group's root.
     pub detail: Option<String>,
+    /// Whether White played the last named move of the shortest line with this name, which
+    /// is the move the name is for.
+    named_by_white: bool,
 }
 
 /// The SAN moves of a book column ("1. e4 c5 2. Nf3" or "Nf3 d6"), move numbers dropped.
@@ -353,8 +422,8 @@ impl Line {
         sans(self.engine_text).collect()
     }
     /// The side the line is named for, judged from the most specific part of the name:
-    /// defences and counterattacks are Black's; an attack or gambit belongs to whoever
-    /// played the line's last move; otherwise the family decides.
+    /// defences and counterattacks are Black's; attacks are White's but for a few; a gambit
+    /// belongs to whoever played the move it is named for; otherwise the family decides.
     pub fn side(&self) -> Color {
         let black_word = |s: &str| {
             [
@@ -370,8 +439,15 @@ impl Line {
         let last = self.name.rsplit([':', ',']).next().unwrap_or(self.name);
         if black_word(last) {
             Color::Black
-        } else if last.contains("Attack") || last.contains("Gambit") {
-            if self.moves.len() % 2 == 1 {
+        } else if last.contains("Attack") {
+            let blacks = ["Marshall Attack", "Wing Attack", "Botvinnik Attack"];
+            if !self.named_by_white && blacks.iter().any(|a| last.contains(a)) {
+                Color::Black
+            } else {
+                Color::White
+            }
+        } else if last.contains("Gambit") {
+            if self.named_by_white {
                 Color::White
             } else {
                 Color::Black
@@ -414,10 +490,13 @@ fn parse_lines(data: &'static str) -> Vec<Line> {
         .lines()
         .filter_map(|l| {
             let mut p = l.split('\t');
+            let (eco, name) = (p.next()?, p.next()?);
+            let moves: Vec<&str> = sans(p.next()?).collect();
             Some(Line {
-                eco: p.next()?,
-                name: p.next()?,
-                moves: sans(p.next()?).collect(),
+                eco,
+                name,
+                named_by_white: moves.len() % 2 == 1,
+                moves,
                 book_text: p.next().unwrap_or(""),
                 engine_text: p.next().unwrap_or(""),
                 detail: None,
@@ -430,7 +509,9 @@ fn parse_lines(data: &'static str) -> Vec<Line> {
     }
     for idx in groups.values().filter(|g| g.len() > 1) {
         let details = telling_moves(&idx.iter().map(|&i| &lines[i].moves[..]).collect::<Vec<_>>());
+        let shortest = idx.iter().map(|&i| lines[i].moves.len()).min();
         for (&i, d) in idx.iter().zip(details) {
+            lines[i].named_by_white = shortest.is_some_and(|n| n % 2 == 1);
             lines[i].detail = d;
         }
     }
@@ -606,6 +687,7 @@ pub fn name_keys() -> &'static [NameKey] {
 mod tests {
     use super::*;
     use crate::pgn::{parse, san_tokens};
+    use std::collections::HashSet;
 
     fn name_matches(name: &str, query: &str) -> bool {
         NameKey::new(name).matches(&search_key(query))
@@ -627,6 +709,35 @@ mod tests {
         assert!(all
             .iter()
             .any(|l| l.is_gambit() && l.side() == Color::White));
+    }
+
+    /// Lines are practised from the side they are named for, whoever moved last.
+    #[test]
+    fn sides_follow_the_name() {
+        let sides = |name: &str| {
+            let v: Vec<Color> = lines()
+                .iter()
+                .filter(|l| l.name == name)
+                .map(Line::side)
+                .collect();
+            assert!(!v.is_empty(), "{name}");
+            v
+        };
+        for (name, side) in [
+            (
+                "Sicilian Defense: Dragon Variation, Yugoslav Attack",
+                Color::White,
+            ),
+            ("Caro-Kann Defense: Panov Attack", Color::White),
+            ("Pirc Defense: Austrian Attack", Color::White),
+            ("Ruy Lopez: Marshall Attack", Color::Black),
+            ("Benko Gambit", Color::Black),
+            ("Italian Game: Evans Gambit", Color::White),
+            ("King's Gambit", Color::White),
+            ("Caro-Kann Defense", Color::Black),
+        ] {
+            assert!(sides(name).iter().all(|s| *s == side), "{name}");
+        }
     }
 
     /// The quick column split agrees with the PGN tokenizer on every line.
@@ -658,7 +769,7 @@ mod tests {
         }
         let b = Book::get();
         assert_eq!(b.known.len(), known.len());
-        assert!(known.iter().all(|k| b.known.contains(k)));
+        assert!(known.iter().all(|k| b.known.contains_key(k)));
         assert_eq!(b.named.len(), named.len());
         for (k, (eco, name)) in named {
             assert_eq!(b.named[&k], Opening { eco, name });
@@ -686,6 +797,33 @@ mod tests {
             .iter()
             .filter_map(|l| l.detail.as_ref())
             .all(|d| d.len() < 80));
+    }
+
+    /// The review's data is either the real file or missing, never something else.
+    #[test]
+    fn master_file_is_checked() {
+        let m = decode_master(include_bytes!("../data/master_book.bin")).unwrap();
+        assert!(m.extra.len() > 1000 && !m.rare.is_empty());
+        assert!(m.extra.is_sorted() && m.rare.is_sorted());
+        assert!(decode_master(b"").is_none());
+        let page = "<!doctype html><html><body>Not found</body></html>".repeat(40);
+        assert!(decode_master(page.as_bytes()).is_none());
+        assert!(can_grade());
+    }
+
+    /// Book moves are found by position: the Queen's Gambit from 1. c4 too.
+    #[test]
+    fn moves_at_follows_transpositions() {
+        let b = Book::get();
+        let a = parse("1. d4 d5 2. c4").unwrap();
+        let c = parse("1. c4 d5 2. d4").unwrap();
+        let at = |g: &crate::pgn::Game| b.moves_at(g.positions.last().unwrap());
+        assert_eq!(at(&a), at(&c));
+        let (top, line, n) = &at(&c)[0];
+        assert!(*n > 100, "{top} {n}");
+        assert!(lines()[*line].name.starts_with("Queen's Gambit"));
+        let end = parse("1. h4 h5 2. Rh3 Rh6").unwrap();
+        assert!(at(&end).is_empty());
     }
 
     #[test]

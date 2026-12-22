@@ -118,11 +118,16 @@ pub(super) fn blurb(name: &str) -> Option<&'static str> {
 }
 
 /// Lines practised start to finish without a mistake (indices into `lines()`).
-/// Lines practised cleanly; a line counts for every move order of the same opening.
-pub(super) fn learned() -> std::collections::HashSet<usize> {
-    let mut set: std::collections::HashSet<usize> = crate::util::store_get("op_learned")
+pub(super) fn learned_lines() -> std::collections::HashSet<usize> {
+    crate::util::store_get("op_learned")
         .map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// The same for the lists, which show each name once: practising any line counts for all
+/// those with its name.
+pub(super) fn learned() -> std::collections::HashSet<usize> {
+    let mut set = learned_lines();
     if !lines().is_empty() {
         let extra: Vec<usize> = set
             .iter()
@@ -135,7 +140,7 @@ pub(super) fn learned() -> std::collections::HashSet<usize> {
     set
 }
 
-/// Openings practised cleanly, each counted once whatever its move order (as the Openings
+/// Openings practised cleanly, each name counted once (as the Openings
 /// page counts them). Needs the opening book: None until it has loaded.
 pub fn practised_count() -> Option<usize> {
     if lines().is_empty() {
@@ -146,7 +151,7 @@ pub fn practised_count() -> Option<usize> {
 }
 
 pub fn mark_learned(i: usize) {
-    // The stored set only: other move orders count through `learned()`, not by being saved.
+    // The stored set only: lines with the same name count through `learned()`, not by being saved.
     let mut all: Vec<usize> = crate::util::store_get("op_learned")
         .map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect())
         .unwrap_or_default();
@@ -216,9 +221,9 @@ pub(super) fn numbered_starts_with(moves: &[&str], q: &str) -> bool {
     q.len() == 0
 }
 
-/// One line per opening name, and the other move orders of each name. The book often has
-/// several lines with the same name (transpositions, e.g. 17 ways into the Giuoco
-/// Pianissimo); the one kept is the shortest, so lists show each opening once.
+/// One line per opening name, and the other lines with each name. The book often gives a
+/// name to several positions (the Caro-Kann Defense is seven); the one kept is the
+/// shortest, so lists show each opening once.
 pub(super) struct Unique {
     pub(super) keep: Vec<usize>,
     pub(super) others: std::collections::HashMap<usize, Vec<usize>>,

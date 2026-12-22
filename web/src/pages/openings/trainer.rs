@@ -79,11 +79,13 @@ pub(super) fn reply(
     );
 }
 
-/// Watch mode: step `ply` forward every [`AUTOPLAY_MS`] until `end` or until paused.
-pub(super) fn tick(autoplay: RwSignal<bool>, ply: RwSignal<usize>, end: usize) {
+/// Watch mode: step `ply` forward every [`AUTOPLAY_MS`] until `end` or until paused. `run`
+/// counts the starts, so a pause and a quick restart don't leave two timers stepping.
+pub(super) fn tick(autoplay: RwSignal<bool>, run: RwSignal<u32>, ply: RwSignal<usize>, end: usize) {
+    let mine = run.get_untracked();
     set_timeout(
         move || {
-            if autoplay.try_get_untracked() != Some(true) {
+            if autoplay.try_get_untracked() != Some(true) || run.try_get_untracked() != Some(mine) {
                 return;
             }
             let p = ply.get_untracked() + 1;
@@ -95,7 +97,7 @@ pub(super) fn tick(autoplay: RwSignal<bool>, ply: RwSignal<usize>, end: usize) {
             if p == end {
                 autoplay.set(false);
             } else {
-                tick(autoplay, ply, end);
+                tick(autoplay, run, ply, end);
             }
         },
         Duration::from_millis(AUTOPLAY_MS),

@@ -123,10 +123,16 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
         }
         let keys = name_keys();
         let by_moves = q.starts_with(|c: char| c.is_ascii_digit());
-        let mut hits: Vec<usize> = unique()
-            .keep
-            .iter()
-            .map(|&i| (i, &lines()[i]))
+        // By moves or ECO code every line counts; by name each opening shows once.
+        let by_eco = lines().iter().any(|l| l.eco.eq_ignore_ascii_case(&q));
+        let pool: Vec<usize> = if by_moves || by_eco {
+            (0..lines().len()).collect()
+        } else {
+            unique().keep.clone()
+        };
+        let mut hits: Vec<usize> = pool
+            .into_iter()
+            .map(|i| (i, &lines()[i]))
             .filter(|(_, l)| fam.is_none_or(|f| l.family() == f))
             .filter(|(_, l)| !g || l.is_gambit())
             .filter(|(i, l)| {

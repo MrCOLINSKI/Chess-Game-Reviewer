@@ -225,16 +225,16 @@ pub(super) fn featured(
         .collect_view()
 }
 
-/// The same opening reached by other move orders, shortest first.
-pub(super) fn other_orders(index: usize) -> Option<impl IntoView> {
+/// The other lines with this line's name, shortest first.
+pub(super) fn same_name(index: usize) -> Option<impl IntoView> {
     unique().others.get(&index).map(|v| {
         let mut v = v.clone();
         v.sort_by_key(|&i| lines()[i].moves.len());
         let n = v.len();
         view! {
             <div class="op-related">
-                <div class="muted small">{format!("Same opening, {n} other move order{}", if n == 1 { "" } else { "s" })}</div>
-                <div class="list">{v.into_iter().take(6).map(|i| {
+                <div class="muted small">{format!("{n} more line{} called {}", if n == 1 { "" } else { "s" }, lines()[index].name)}</div>
+                <div class="list">{v.into_iter().map(|i| {
                     let l = &lines()[i];
                     let moves = numbered(&l.moves);
                     view! {
