@@ -749,7 +749,7 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                                     view! {
                                         <div class="pz-recent">
                                             <span class="pz-dots" aria-hidden="true">{r.chars().map(|c| view! { <i class:won={c == '1'}></i> }).collect_view()}</span>
-                                            <span class="pz-recent-n">{format!("{won} of {} solved this session", r.len())}</span>
+                                            <span class="pz-recent-n">{format!("{won} of the last {} solved", r.len())}</span>
                                         </div>
                                     }
                                 }))}
