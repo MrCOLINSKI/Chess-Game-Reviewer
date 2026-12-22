@@ -19,6 +19,8 @@ pub const KEYS: [&str; 11] = [
     "puz_daily",
 ];
 
+const DAY_MS: f64 = 86_400_000.0;
+
 /// Progress as key -> stored text, only `KEYS`.
 pub type Progress = BTreeMap<String, String>;
 
@@ -28,14 +30,19 @@ fn get<'a>(p: &'a Progress, k: &str) -> &'a str {
 
 /// `local` and `remote` combined:
 /// - course lines: the state from the most recent drill of each line (then the higher level);
-/// - day streak: the one from the later day (then the longer);
+/// - day streak: the one from the later day, joined with the other when no day between them
+///   was missed;
 /// - learned openings: every line learned on either side;
-/// - puzzle rating, count and streak: from the side that has played more puzzles;
-/// - last lesson opened: local's, else remote's;
+/// - puzzle rating, count and streak: from the side that has played more puzzles (then the
+///   higher rating);
+/// - last lesson opened: local's, else remote's (see [`worth_saving`]);
 /// - reviewed games: every game from either side (newest `played::KEEP`);
 /// - linked chess.com / Lichess accounts: per site, the later link or unlink;
 /// - saved mistakes: every card from either side, each with its latest try;
 /// - daily puzzle: the later day's result (that day solved first try, if either says so).
+///
+/// Apart from the last lesson, the result is the same whichever side is local, so devices that
+/// sync with each other settle instead of taking turns to overwrite.
 pub fn merge(local: &Progress, remote: &Progress) -> Progress {
     let mut out = Progress::new();
     let mut put = |k: &str, v: String| {
@@ -49,7 +56,8 @@ pub fn merge(local: &Progress, remote: &Progress) -> Progress {
         .into_iter()
         .chain(parse_memory(get(local, "crs_mem")))
     {
-        let newer = |a: Memory, b: Memory| (a.drilled_on(), a.level) >= (b.drilled_on(), b.level);
+        let key = |m: Memory| (m.drilled_on(), m.level, m.due);
+        let newer = |a: Memory, b: Memory| key(a) >= key(b);
         match lines.get(&k) {
             Some(&old) if newer(old, m) => {}
             _ => {
@@ -62,11 +70,13 @@ pub fn merge(local: &Progress, remote: &Progress) -> Progress {
         format_memory(&lines.into_iter().collect::<Vec<_>>()),
     );
 
-    let streak = |s: &str| -> Option<(u32, u32)> {
-        let (d, n) = s.split_once(':')?;
-        Some((d.parse().ok()?, n.parse().ok()?))
+    let best = match (
+        parse_streak(get(local, "crs_streak")),
+        parse_streak(get(remote, "crs_streak")),
+    ) {
+        (Some(a), Some(b)) => Some(join_streaks(a, b)),
+        (a, b) => a.or(b),
     };
-    let best = streak(get(local, "crs_streak")).max(streak(get(remote, "crs_streak")));
     put(
         "crs_streak",
         best.map(|(d, n)| format!("{d}:{n}")).unwrap_or_default(),
@@ -118,21 +128,23 @@ pub fn merge(local: &Progress, remote: &Progress) -> Progress {
         )),
     );
 
-    // "day:won" (won 1 = solved first try).
-    let daily = |s: &str| -> Option<(u32, u8)> {
-        let (d, w) = s.split_once(':')?;
-        Some((d.parse().ok()?, w.parse().ok()?))
-    };
     put(
         "puz_daily",
-        daily(get(local, "puz_daily"))
-            .max(daily(get(remote, "puz_daily")))
+        parse_daily(get(local, "puz_daily"))
+            .max(parse_daily(get(remote, "puz_daily")))
             .map(|(d, w)| format!("{d}:{w}"))
             .unwrap_or_default(),
     );
 
-    let played = |p: &Progress| get(p, "puz_played").parse::<u32>().unwrap_or(0);
-    let puzzles = if played(remote) > played(local) {
+    let num = |p: &Progress, k: &str| get(p, k).parse::<u32>().unwrap_or(0);
+    let rank = |p: &Progress| {
+        (
+            num(p, "puz_played"),
+            num(p, "puz_rating"),
+            num(p, "puz_streak"),
+        )
+    };
+    let puzzles = if rank(remote) > rank(local) {
         remote
     } else {
         local
@@ -141,6 +153,109 @@ pub fn merge(local: &Progress, remote: &Progress) -> Progress {
         put(k, get(puzzles, k).to_string());
     }
     out
+}
+
+/// Whether `merged` has anything the server's copy lacks. The last lesson opened differs from
+/// device to device; on its own it isn't worth a save, or two devices would take turns
+/// overwriting it for as long as both are open.
+pub fn worth_saving(merged: &Progress, remote: &Progress) -> bool {
+    KEYS.iter().any(|&k| {
+        get(merged, k) != get(remote, k) && (k != "crs_last" || get(remote, k).is_empty())
+    })
+}
+
+/// "last day:days in a row".
+fn parse_streak(s: &str) -> Option<(u32, u32)> {
+    let (d, n) = s.split_once(':')?;
+    Some((d.parse().ok()?, n.parse().ok()?))
+}
+
+/// "day:won" (won 1 = solved first try).
+fn parse_daily(s: &str) -> Option<(u32, u8)> {
+    let (d, w) = s.split_once(':')?;
+    Some((d.parse().ok()?, w.parse().ok()?))
+}
+
+/// Two streaks (last day, days in a row) as one: a day practised on either device counts, so
+/// they join when they overlap or follow on; otherwise the later one stands.
+fn join_streaks(a: (u32, u32), b: (u32, u32)) -> (u32, u32) {
+    let (late, early) = if a >= b { (a, b) } else { (b, a) };
+    // The day after a streak's last, and its first.
+    let end = |(d, _): (u32, u32)| d.saturating_add(1);
+    let start = |s: (u32, u32)| end(s).saturating_sub(s.1);
+    if early.1 > 0 && end(early) >= start(late) {
+        (late.0, end(late) - start(late).min(start(early)))
+    } else {
+        late
+    }
+}
+
+/// The day streak (last day, days in a row) after practising on `today`. A last day of
+/// tomorrow is a player who flew west since: the streak stands.
+pub fn streak_after((day, n): (u32, u32), today: u32) -> (u32, u32) {
+    if day == today || day.checked_sub(1) == Some(today) {
+        (day, n.max(1))
+    } else if today.checked_sub(1) == Some(day) {
+        (today, n + 1)
+    } else {
+        (today, 1)
+    }
+}
+
+/// Dates later than any time zone's today, given the server's `day`, were written while a
+/// device's clock ran ahead. Left alone they would beat everything done since (and lines
+/// wouldn't come back for years), so they count as today (a daily puzzle as yesterday's:
+/// today's is still to do).
+pub fn fix_future(p: &mut Progress, day: u32) {
+    let last = day.saturating_add(1);
+    let fix_mem = |m: &mut Memory| {
+        let on = m.drilled_on();
+        if on > last {
+            m.due = day + (m.due - on);
+        } else if m.level == 0 && m.due > last {
+            m.due = day;
+        }
+    };
+
+    let mut lines = parse_memory(get(p, "crs_mem"));
+    lines.iter_mut().for_each(|(_, m)| fix_mem(m));
+    let mut cards = crate::mistakes::parse(get(p, "mis_deck"));
+    for c in &mut cards {
+        fix_mem(&mut c.mem);
+        if c.day > last {
+            c.day = day;
+        }
+    }
+    let mut games = crate::played::parse(get(p, "games_log"));
+    for g in games.iter_mut().filter(|g| g.day > last) {
+        g.day = day;
+    }
+    let mut linked = crate::linked::Linked::parse(get(p, "linked"));
+    for l in [&mut linked.chesscom, &mut linked.lichess] {
+        // Up to the end of tomorrow; else the start of today.
+        if l.at >= (f64::from(last) + 1.0) * DAY_MS {
+            l.at = f64::from(day) * DAY_MS;
+        }
+    }
+    let mut fixed = vec![
+        ("crs_mem", format_memory(&lines)),
+        ("mis_deck", crate::mistakes::format(&cards)),
+        ("games_log", crate::played::format(&games)),
+        ("linked", linked.format()),
+    ];
+    if let Some((_, n)) = parse_streak(get(p, "crs_streak")).filter(|s| s.0 > last) {
+        fixed.push(("crs_streak", format!("{day}:{n}")));
+    }
+    if let Some((_, won)) = parse_daily(get(p, "puz_daily")).filter(|d| d.0 > last) {
+        fixed.push(("puz_daily", format!("{}:{won}", day.saturating_sub(1))));
+    }
+    for (k, v) in fixed {
+        if v.is_empty() {
+            p.remove(k);
+        } else {
+            p.insert(k.to_string(), v);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -227,10 +342,10 @@ mod tests {
         assert_eq!(m["puz_played"], "31");
         // The winning side had no streak: it isn't borrowed from the other.
         assert!(!m.contains_key("puz_streak"));
-        // A tie keeps the local side.
+        // A tie goes to the higher rating, whichever side is local.
         let c = p(&[("puz_rating", "800"), ("puz_played", "30")]);
         assert_eq!(merge(&a, &c)["puz_rating"], "1200");
-        assert_eq!(merge(&c, &a)["puz_rating"], "800");
+        assert_eq!(merge(&c, &a)["puz_rating"], "1200");
         // Unreadable counts count as none.
         let junk = p(&[("puz_rating", "2000"), ("puz_played", "lots")]);
         assert_eq!(merge(&junk, &a)["puz_rating"], "1200");
@@ -274,6 +389,106 @@ mod tests {
         assert_eq!(log[2].accuracy, Some(90));
         // Settings aren't progress: neither device's are synced.
         assert!(m.keys().all(|k| KEYS.contains(&k.as_str())));
+    }
+
+    #[test]
+    fn streaks_join_across_devices() {
+        let m = |a: &str, b: &str| {
+            let (a, b) = (p(&[("crs_streak", a)]), p(&[("crs_streak", b)]));
+            let m = merge(&a, &b);
+            assert_eq!(m, merge(&b, &a));
+            m["crs_streak"].clone()
+        };
+        // Five days on the phone, the sixth on a laptop that hadn't synced.
+        assert_eq!(m("101:5", "102:1"), "102:6");
+        // Overlapping, contained and equal streaks.
+        assert_eq!(m("101:5", "103:4"), "103:7");
+        assert_eq!(m("103:9", "102:2"), "103:9");
+        assert_eq!(m("103:3", "103:4"), "103:4");
+        // A day missed on both.
+        assert_eq!(m("100:4", "102:1"), "102:1");
+        assert_eq!(m("junk", "102:1"), "102:1");
+        // Corrupt numbers don't overflow.
+        assert_eq!(m("4294967295:4294967295", "0:0"), "4294967295:4294967295");
+    }
+
+    #[test]
+    fn streak_counts_days() {
+        assert_eq!(streak_after((0, 0), 100), (100, 1));
+        assert_eq!(streak_after((100, 3), 100), (100, 3));
+        assert_eq!(streak_after((100, 3), 101), (101, 4));
+        assert_eq!(streak_after((100, 3), 102), (102, 1));
+        // Flew west: it's yesterday again.
+        assert_eq!(streak_after((101, 4), 100), (101, 4));
+        assert_eq!(streak_after((4_000, 9), 100), (100, 1));
+    }
+
+    #[test]
+    fn two_devices_settle() {
+        let card = "g:1|8/8/8/8/8/8/8/K1k5 w - - 0 1||a1a2|a1b1|c0|6|opp|";
+        let a = p(&[
+            ("crs_mem", "a/0:1:101;b/0:0:90"),
+            ("crs_last", "a/0"),
+            ("crs_streak", "100:2"),
+            ("puz_rating", "900"),
+            ("puz_played", "5"),
+            ("games_log", "g|w|1|80|100|Italian Game"),
+            ("mis_deck", &format!("{card}100|0|100")),
+        ]);
+        let b = p(&[
+            ("crs_mem", "a/0:2:103;b/0:0:95"),
+            ("crs_last", "b/0"),
+            ("crs_streak", "100:5"),
+            ("puz_rating", "950"),
+            ("puz_played", "5"),
+            ("games_log", "g|w|1|84|100|Italian Game"),
+            ("mis_deck", &format!("{card}102|0|102")),
+        ]);
+        // A saves, B merges that and saves, A merges again: nothing more to send.
+        let server = merge(&a, &Progress::new());
+        let on_b = merge(&b, &server);
+        assert!(worth_saving(&on_b, &server));
+        let on_a = merge(&server, &on_b);
+        assert!(!worth_saving(&on_a, &on_b));
+        assert!(!worth_saving(&merge(&on_b, &on_b), &on_b));
+        // Each keeps its own last lesson; a profile without one gets it.
+        assert_eq!((&*on_a["crs_last"], &*on_b["crs_last"]), ("a/0", "b/0"));
+        assert!(worth_saving(&p(&[("crs_last", "a/0")]), &Progress::new()));
+    }
+
+    #[test]
+    fn a_clock_that_ran_ahead_is_put_right() {
+        let card = "g:1|8/8/8/8/8/8/8/K1k5 w - - 0 1||a1a2|a1b1|c0|6|opp|";
+        let mut x = p(&[
+            ("crs_mem", "a/0:2:20003;b/0:3:107"),
+            ("crs_streak", "20000:6"),
+            ("puz_daily", "20000:1"),
+            ("games_log", "g|w|1|80|20000|Italian Game"),
+            ("mis_deck", &format!("{card}20000|0|20000")),
+            ("linked", "chesscom=Ann@1728000000000"),
+            ("puz_played", "5"),
+        ]);
+        fix_future(&mut x, 100);
+        assert_eq!(x["crs_mem"], "a/0:2:103;b/0:3:107");
+        assert_eq!(x["crs_streak"], "100:6");
+        assert_eq!(x["puz_daily"], "99:1");
+        assert_eq!(x["games_log"], "g|w|1|80|100|Italian Game");
+        assert!(x["mis_deck"].ends_with("|100|0|100"));
+        assert_eq!(x["linked"], "chesscom=Ann@8640000000");
+        assert_eq!(x["puz_played"], "5");
+        // Today and tomorrow (ahead of the server's time zone) are left as they are.
+        let fine = p(&[
+            ("crs_mem", "a/0:1:102"),
+            ("crs_streak", "101:6"),
+            ("puz_daily", "101:1"),
+            ("linked", "lichess=Bo@8800000000"),
+        ]);
+        let mut y = fine.clone();
+        fix_future(&mut y, 100);
+        assert_eq!(y, fine);
+        let mut none = Progress::new();
+        fix_future(&mut none, 100);
+        assert!(none.is_empty());
     }
 
     #[test]

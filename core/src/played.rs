@@ -1,5 +1,6 @@
 //! A log of the player's own reviewed games (opening, side, result, accuracy), for the
 //! profile's favourite-opening stats. Stored as text and synced across devices.
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
 /// Most games kept (newest win).
@@ -84,17 +85,30 @@ pub fn parse(s: &str) -> Vec<Played> {
 }
 
 /// Both logs together: one entry per game (the later record), newest `KEEP`, oldest first.
+/// Ties are settled by what the records say, never by whose they are: two synced devices must
+/// agree, or each would keep undoing the other.
 pub fn merge(a: &[Played], b: &[Played]) -> Vec<Played> {
+    // The later record; of two from the same day, the one with (the higher) accuracy.
+    let newer = |x: &Played, y: &Played| {
+        (x.day, x.accuracy, &x.opening)
+            .cmp(&(y.day, y.accuracy, &y.opening))
+            .then(x.white.cmp(&y.white))
+            .then(x.score.partial_cmp(&y.score).unwrap_or(Ordering::Equal))
+            .is_ge()
+    };
     let mut by_id: BTreeMap<&str, &Played> = BTreeMap::new();
     for p in a.iter().chain(b) {
         match by_id.get(p.id.as_str()) {
-            Some(old) if old.day > p.day => {}
+            Some(old) if newer(old, p) => {}
             _ => {
                 by_id.insert(&p.id, p);
             }
         }
     }
     let mut all: Vec<Played> = by_id.into_values().cloned().collect();
+    // The oldest go when there are too many (by id within a day).
+    all.sort_by(|x, y| (x.day, &x.id).cmp(&(y.day, &y.id)));
+    all.drain(..all.len().saturating_sub(KEEP));
     // Stable: same-day games keep the order they were first listed in.
     let mut first: HashMap<&str, usize> = HashMap::new();
     for (i, p) in a.iter().chain(b).enumerate() {
@@ -102,8 +116,6 @@ pub fn merge(a: &[Played], b: &[Played]) -> Vec<Played> {
     }
     let pos = |id: &str| first.get(id).copied().unwrap_or(0);
     all.sort_by_key(|p| (p.day, pos(&p.id)));
-    let extra = all.len().saturating_sub(KEEP);
-    all.drain(..extra);
     all
 }
 
@@ -376,6 +388,22 @@ mod tests {
         let ids: Vec<&str> = m.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, ["1", "3", "2"]);
         assert_eq!(m[2].opening, "B2");
+        // Reviewed on both devices the same day: they agree on one record.
+        let (x, y) = (
+            vec![g("1", "A", true, None, Some(80), 9)],
+            vec![g("1", "A", true, None, Some(83), 9)],
+        );
+        assert_eq!(merge(&x, &y), y);
+        assert_eq!(merge(&y, &x), y);
+        // More games in one day than are kept, some on each device: they settle at once.
+        let day = |r: std::ops::Range<usize>| -> Vec<Played> {
+            r.map(|i| g(&format!("{i:03}"), "X", true, None, None, 9))
+                .collect()
+        };
+        let (x, y) = (day(0..KEEP), day(50..KEEP + 50));
+        let on_x = merge(&y, &x);
+        assert_eq!(on_x.len(), KEEP);
+        assert_eq!(merge(&on_x, &y), on_x);
         let r = record(&m, g("1", "A", true, Some(0.0), None, 5));
         assert_eq!(r.len(), 3);
         assert_eq!(r.last().unwrap().score, Some(0.0));

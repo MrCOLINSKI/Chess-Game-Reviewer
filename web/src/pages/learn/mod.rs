@@ -127,16 +127,8 @@ pub fn streak() -> u32 {
 }
 
 fn bump_streak() -> u32 {
-    let t = today();
-    let (d, n) = streak_raw();
-    let n = if d == t {
-        n
-    } else if d + 1 == t {
-        n + 1
-    } else {
-        1
-    };
-    crate::util::store_set("crs_streak", &format!("{t}:{n}"));
+    let (day, n) = review_core::sync::streak_after(streak_raw(), today());
+    crate::util::store_set("crs_streak", &format!("{day}:{n}"));
     n
 }
 
