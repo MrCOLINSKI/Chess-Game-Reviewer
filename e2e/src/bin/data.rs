@@ -36,12 +36,12 @@ async fn main() -> anyhow::Result<()> {
         p.wait(".hero h1").await?;
         run.check(data(&p).is_empty(), "home page loads no data files");
         p.hash("#/openings").await?;
-        p.wait(".op-grid").await?;
+        p.wait(".crs-grid").await?;
         p.hash("#/").await?;
         p.wait(".hero h1").await?;
         p.eval("new MutationObserver(() => { if (document.querySelector('.loading-page')) window.__spun = true; }).observe(document.body, { childList: true, subtree: true })").await?;
         p.hash("#/openings").await?;
-        p.wait(".op-grid").await?;
+        p.wait(".crs-grid").await?;
         let spun = p.eval("!!window.__spun").await?.as_bool().unwrap_or(true);
         run.check(!spun, "openings shows no spinner once the book is loaded");
         let d = data(&p);
@@ -99,7 +99,7 @@ async fn main() -> anyhow::Result<()> {
             .await?;
         p.hash("#/openings").await?;
         run.check(
-            p.wait_for(".op-grid", "", 10).await,
+            p.wait_for(".crs-grid", "", 10).await,
             "openings shows after a prefetch started just before it",
         );
     }
@@ -181,7 +181,7 @@ async fn main() -> anyhow::Result<()> {
         book_down.store(false, Relaxed);
         p.click(".empty button", "Retry").await?;
         run.check(
-            p.wait_for(".op-grid", "", 30).await,
+            p.wait_for(".crs-grid", "", 30).await,
             "book loads after Retry",
         );
         p.hash("#/puzzles").await?;
@@ -217,7 +217,7 @@ async fn main() -> anyhow::Result<()> {
         });
         p.goto(&format!("{base}#/openings")).await?;
         run.check(
-            p.wait_for(".op-grid", "", 30).await,
+            p.wait_for(".crs-grid", "", 30).await,
             "openings show before the master-game file",
         );
         // 5...Bxf6 to 7...Nd7 are Book only by that file.

@@ -399,6 +399,8 @@ async fn main() -> anyhow::Result<()> {
         p.click("a[href^=\"#/\"]", "Puzzles").await?;
         p.wait(".puzzles .board svg").await?;
         p.click("a[href^=\"#/\"]", "Openings").await?;
+        // The list it was on comes back too, not just the page.
+        p.click(".chip", "All openings").await?;
         p.wait(".op-grid").await?;
         p.hash("#/u/testuser").await?;
         p.wait(".game:not(.skeleton)").await?;

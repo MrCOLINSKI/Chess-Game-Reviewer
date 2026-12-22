@@ -10,7 +10,7 @@ const ROUTES: &[(&str, &str)] = &[
     ("#/puzzles", ".puzzles .board svg"),
     ("#/puzzles/daily", ".board svg"),
     ("#/puzzles/mistakes", "h1"),
-    ("#/openings", ".op-grid"),
+    ("#/openings", ".crs-grid"),
     ("#/openings/family/Sicilian%20Defense", ".op-group"),
     ("#/learn/review", "h1, .empty"),
     ("#/play", ".play"),
