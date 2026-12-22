@@ -31,18 +31,26 @@ pub fn score(result: &str, white: bool) -> Option<f32> {
     Some(if white { s } else { 1.0 - s })
 }
 
-/// Accuracies were on another scale (about 13 points higher) before they were matched to
-/// chess.com's. Those on today's are written with this mark; the others are converted as
-/// they're read, by a curve fitted on 1,108 players' games (1.7 points off on average).
-const TODAY: char = '~';
+/// For a short while accuracies were on another scale (matched to chess.com's, about 13
+/// points lower) and written with this mark. Those are turned back into today's as they're
+/// read, by the inverse of the curve fitted between the two on 1,108 players' games.
+const OTHER_SCALE: char = '~';
 
 fn read_accuracy(s: &str) -> Option<u8> {
-    if let Some(a) = s.strip_prefix(TODAY) {
-        return a.parse().ok();
+    let Some(a) = s.strip_prefix(OTHER_SCALE) else {
+        return s.parse().ok();
+    };
+    let a = a.parse::<u8>().ok()?.min(100);
+    if a == 100 {
+        return Some(100);
     }
-    let d = (s.parse::<u8>().ok()?.min(100) as f64 - 100.0).max(-70.0);
-    let a = 105.14 + 2.6617 * d + 0.01817 * d * d;
-    Some(a.round().clamp(0.0, 100.0) as u8)
+    // a = 105.14 + 2.6617 d + 0.01817 d^2, d = today's accuracy - 100
+    let d = (-2.6617
+        + (2.6617f64.powi(2) - 4.0 * 0.01817 * (105.14 - a as f64))
+            .max(0.0)
+            .sqrt())
+        / (2.0 * 0.01817);
+    Some((100.0 + d).round().clamp(0.0, 100.0) as u8)
 }
 
 fn clean(s: &str) -> String {
@@ -62,9 +70,7 @@ pub fn format(all: &[Played]) -> String {
                     Some(_) => "0",
                     None => "-",
                 },
-                p.accuracy
-                    .map(|a| format!("{TODAY}{a}"))
-                    .unwrap_or_default(),
+                p.accuracy.map(|a| a.to_string()).unwrap_or_default(),
                 p.day,
                 clean(&p.opening)
             )
@@ -256,16 +262,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn older_accuracies_are_converted_once() {
-        let old = |a: u8| {
+    fn accuracies_from_the_other_scale_are_converted_once() {
+        let read = |a: &str| {
             parse(&format!("g|w|1|{a}|10|Italian Game"))[0]
                 .accuracy
                 .unwrap()
         };
-        assert_eq!(old(100), 100);
-        assert_eq!(old(85), 69);
-        assert!((0..100).all(|a| old(a) <= old(a + 1)));
-        let log = parse("g|w|1|85|10|Italian Game");
+        assert_eq!((read("85"), read("100")), (85, 100));
+        assert_eq!((read("~69"), read("~100")), (85, 100));
+        assert!((0..100).all(|a| read(&format!("~{a}")) <= read(&format!("~{}", a + 1))));
+        let log = parse("g|w|1|~69|10|Italian Game");
+        assert_eq!(format(&log), "g|w|1|85|10|Italian Game");
         assert_eq!(parse(&format(&log)), log);
     }
 

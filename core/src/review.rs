@@ -185,25 +185,15 @@ pub fn game_eval(game: &Game, ply: usize) -> Option<PosEval> {
     })
 }
 
-/// A move's accuracy (0-100) from the win chance it gave away (percentage points).
-///
-/// This curve and `game_accuracy` were fitted to chess.com's own accuracy on 554 of its games,
-/// beginners to grandmasters (`tools calibrate`, Stockfish at depth 14). On games held out of
-/// the fit they are 4.0 points from it on average with no overall bias; the lichess curve
-/// with a plain average is 13.7 points off, nearly always too high.
+/// A move's accuracy (0-100) from the win chance Stockfish says it gave away (percentage
+/// points): the open lichess curve, not fitted to any site's own accuracy.
 pub fn move_accuracy(wp_loss: f64) -> f64 {
-    (245.0 * (-0.03 * wp_loss).exp() - 145.0).clamp(0.0, 100.0)
+    (103.1668 * (-0.04354 * wp_loss).exp() - 3.1669).clamp(0.0, 100.0)
 }
 
-/// A player's accuracy over a game: a power mean of their moves' accuracies, which weighs
-/// the mistakes more than a plain average does.
+/// A player's accuracy over a game: the plain average of their moves' accuracies.
 pub fn game_accuracy(moves: &[f64]) -> Option<f64> {
-    const POWER: f64 = 0.4;
-    if moves.is_empty() {
-        return None;
-    }
-    let sum: f64 = moves.iter().map(|a| a.max(1.0).powf(POWER)).sum();
-    Some((sum / moves.len() as f64).powf(1.0 / POWER))
+    (!moves.is_empty()).then(|| moves.iter().sum::<f64>() / moves.len() as f64)
 }
 
 pub fn uci_to_move(pos: &Chess, uci: &str) -> Option<Move> {
@@ -412,10 +402,8 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         };
 
         // The engine's own choice loses nothing: a drop is only the two searches disagreeing.
-        let accuracy = if matches!(
-            class,
-            Class::Book | Class::Forced | Class::Best | Class::Great | Class::Brilliant
-        ) {
+        // Everything else counts by its loss alone, whatever its grade.
+        let accuracy = if is_best || free[i].is_some() {
             100.0
         } else {
             move_accuracy(plain_loss)
@@ -594,11 +582,9 @@ mod tests {
     fn accuracy_curve() {
         assert!(move_accuracy(0.0) > 99.9);
         assert!(move_accuracy(100.0) == 0.0);
-        assert!(move_accuracy(5.0) > 60.0 && move_accuracy(5.0) < 70.0);
-        // Mistakes weigh more than in a plain average, and a clean game is 100.
+        assert!(move_accuracy(10.0) > 60.0 && move_accuracy(10.0) < 70.0);
         assert!((game_accuracy(&[100.0, 100.0]).unwrap() - 100.0).abs() < 1e-9);
-        let g = game_accuracy(&[100.0, 0.0]).unwrap();
-        assert!(g > 20.0 && g < 40.0, "{g}");
+        assert!((game_accuracy(&[100.0, 0.0]).unwrap() - 50.0).abs() < 1e-9);
         assert_eq!(game_accuracy(&[]), None);
     }
 
