@@ -5,6 +5,10 @@
 //! the engine in `STOCKFISH` (MultiPV 3, fresh hash, fixed depth), and the raw lines are
 //! cached per game, so the scoring pass can be re-run instantly.
 //!
+//! `RATINGS=ratings.csv` (`id,welo,belo`) gives the players' ratings, which the grades depend on.
+//! `SWAP_MISS_BLUNDER=1` is needed for the 77,696-move strong-player set: it has the names of
+//! those two classes the wrong way round (its "misses" start level and end lost).
+//!
 //! `cargo run -p tools --release --bin brilliant_bench -- <mode> …`, modes:
 //!   analyze  moves.csv cache/ [depth] [threads]        engine lines for every candidate
 //!   deep     moves.csv cache/ deep/ depth threads      deeper re-search near Brilliants
@@ -16,7 +20,7 @@
 //!   time     moves.csv cache/                          how long review() takes on them
 use review_core::brilliant as br;
 use review_core::pgn::{parse, Game};
-use review_core::review::{review, terminal_eval, Class, PosEval};
+use review_core::review::{game_eval, review, terminal_eval, Class, PosEval};
 use review_core::score::{RawScore, Score};
 use review_core::uci::collect;
 use shakmaty::{uci::UciMove, Chess, Position, Role};
@@ -125,12 +129,17 @@ struct Row {
 fn read_games(path: &str) -> BTreeMap<String, Vec<Row>> {
     let mut rdr = csv::Reader::from_path(path).expect("csv");
     let mut games: BTreeMap<String, Vec<Row>> = BTreeMap::new();
+    let swap = std::env::var("SWAP_MISS_BLUNDER").is_ok();
     for rec in rdr.records() {
         let r = rec.expect("row");
         games.entry(r[0].to_string()).or_default().push(Row {
             ply: r[1].parse().expect("ply"),
             uci: r[2].to_string(),
-            class: r[3].to_string(),
+            class: match &r[3] {
+                "miss" if swap => "blunder".into(),
+                "blunder" if swap => "miss".into(),
+                c => c.to_string(),
+            },
         });
     }
     for rows in games.values_mut() {
@@ -324,7 +333,7 @@ fn load_all(cache: &str, id: &str, game: &Game) -> Option<Lines> {
 fn to_evals(game: &Game, lines: &Lines) -> Vec<Option<PosEval>> {
     (0..game.positions.len())
         .map(|p| {
-            if let Some(t) = terminal_eval(&game.positions[p]) {
+            if let Some(t) = game_eval(game, p) {
                 return Some(t);
             }
             let (bm, ls) = lines[p].as_ref()?;

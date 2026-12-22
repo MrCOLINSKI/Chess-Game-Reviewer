@@ -525,6 +525,6 @@ pub async fn analyze(
     Ok(PosEval {
         score: Score::from_uci(first.score, turn),
         best: r.bestmove.or_else(|| first.pv.first().cloned()),
-        second: r.lines.get(1).map(|l| Score::from_uci(l.score, turn)),
+        second: r.second.map(|s| Score::from_uci(s, turn)),
     })
 }
