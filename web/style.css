@@ -761,6 +761,10 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .opening-page { max-width: 1120px; margin: 0 auto; }
 .opening-page h1, .opening-page h2 { margin: 0; font-size: 20px; }
 .op-controls { margin-left: 0; }
+/* The panel starts where the board ends and takes the rest of the width. */
+@media (orientation: landscape) and (min-width: 761px) {
+  .opening-page .pz-layout { grid-template-columns: minmax(0, max(340px, min(640px, calc(100vh - 300px)))) minmax(320px, 1fr); grid-template-columns: minmax(0, max(340px, min(640px, calc(100svh - 300px)))) minmax(320px, 1fr); }
+}
 .opening-page .movelist { order: 0; }
 .op-play { flex-wrap: nowrap; }
 .op-play .btn { flex: 1; min-width: 0; white-space: normal; line-height: 1.25; justify-content: center; text-align: center; }
@@ -1324,6 +1328,13 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
   .puzzles:not(.play) .pz-main > .play-board, .retry .pz-main > .play-board { grid-area: board; }
   .puzzles:not(.play) .pz-panel, .retry .pz-panel { grid-area: panel; display: flex; }
   .puzzles:not(.play) .pz-panel > *, .puzzles:not(.play) .pz-panel > .pz-toolbar { order: 0; }
+  /* An opening's page: the board and its arrows, with the name, notes and buttons beside them. */
+  .opening-page { display: grid; grid-template-columns: minmax(240px, calc(100svh - 136px)) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 16px; align-items: start; }
+  .opening-page .pz-layout { display: contents; }
+  .opening-page .review-head { grid-column: 2; grid-row: 1; }
+  .opening-page .board-col { grid-column: 1; grid-row: 1 / -1; width: auto; }
+  .opening-page .pz-board { max-width: none; min-width: 0; }
+  .opening-page .panel { grid-column: 2; grid-row: 2; }
   /* Lesson: the whole board on screen, its title, steps and coach beside it. */
   .lesson {
     display: grid; grid-template-columns: minmax(0, calc(100svh - 80px)) minmax(0, 1fr); justify-content: center; column-gap: 16px; row-gap: 8px;
