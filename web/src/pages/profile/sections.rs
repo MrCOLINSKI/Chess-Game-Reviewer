@@ -84,7 +84,7 @@ pub(super) fn linked_accounts() -> impl IntoView {
                                 {move || if busy.get() { "Checking\u{2026}" } else { "Link" }}
                             </button>
                         </form>
-                        <p class="err small">{move || err.get()}</p>
+                        <p class="err small" role="alert">{move || err.get()}</p>
                     }.into_any(),
                 }}
             </div>

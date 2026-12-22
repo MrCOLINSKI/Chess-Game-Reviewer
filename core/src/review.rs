@@ -189,14 +189,20 @@ pub fn uci_to_move(pos: &Chess, uci: &str) -> Option<Move> {
     UciMove::from_ascii(uci.as_bytes()).ok()?.to_move(pos).ok()
 }
 
-fn comment_for(class: Class, san: &str, best: Option<&str>) -> String {
+/// `wp_after`: the mover's winning chances after the move, 0-100.
+fn comment_for(class: Class, san: &str, best: Option<&str>, wp_after: f64) -> String {
     let alt = |s: &str| match best {
         Some(b) if b != san => format!("{s} Best was {b}."),
         _ => s.to_string(),
     };
+    let mate = san.ends_with('#');
     match class {
+        Class::Brilliant if mate => format!("{san} is brilliant: checkmate!"),
         Class::Brilliant => format!("{san} is brilliant!"),
-        Class::Great => format!("{san} is a great move: the only one that holds."),
+        Class::Great if mate => format!("{san} is a great move: checkmate."),
+        _ if mate && !class.shows_hint() => format!("{san} is checkmate."),
+        Class::Great if wp_after >= 70.0 => format!("{san} is a great move: it keeps the win."),
+        Class::Great => format!("{san} is a great move: it holds the position."),
         Class::Best => format!("{san} is the best move."),
         Class::Excellent => alt(&format!("{san} is excellent.")),
         Class::Good => alt(&format!("{san} is good.")),
@@ -361,7 +367,7 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         let best_san = best_move
             .filter(|_| class.shows_hint())
             .map(|m| SanPlus::from_move_and_play_unchecked(&mut before.clone(), m).to_string());
-        let comment = comment_for(class, &pm.san, best_san.as_deref());
+        let comment = comment_for(class, &pm.san, best_san.as_deref(), wp_after);
         moves.push(Some(MoveReview {
             ply: i + 1,
             color,
@@ -398,6 +404,34 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mating_and_great_comments() {
+        assert_eq!(
+            comment_for(Class::Great, "Rd8#", None, 100.0),
+            "Rd8# is a great move: checkmate."
+        );
+        assert_eq!(
+            comment_for(Class::Best, "Qh7#", None, 100.0),
+            "Qh7# is checkmate."
+        );
+        assert_eq!(
+            comment_for(Class::Brilliant, "Qxh7#", None, 100.0),
+            "Qxh7# is brilliant: checkmate!"
+        );
+        assert_eq!(
+            comment_for(Class::Great, "Nf5", None, 85.0),
+            "Nf5 is a great move: it keeps the win."
+        );
+        assert_eq!(
+            comment_for(Class::Great, "Kg1", None, 48.0),
+            "Kg1 is a great move: it holds the position."
+        );
+        assert_eq!(
+            comment_for(Class::Mistake, "Qh5", Some("Qh4#"), 30.0),
+            "Qh5 is a mistake. Best was Qh4#."
+        );
+    }
+
     use super::*;
     use crate::pgn::parse;
 

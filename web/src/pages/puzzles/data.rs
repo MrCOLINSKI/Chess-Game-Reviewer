@@ -148,8 +148,9 @@ thread_local! {
     pub(super) static FILLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// How many recently seen puzzles are kept back.
-const SEEN: usize = 200;
+/// How many recently seen puzzles are kept back: about two weeks of daily solving, so they
+/// don't come round again while unseen ones near the rating are left (about 6 KB stored).
+const SEEN: usize = 1000;
 
 /// Recently seen puzzle ids, oldest first, so they don't come back straight away (kept
 /// across visits).

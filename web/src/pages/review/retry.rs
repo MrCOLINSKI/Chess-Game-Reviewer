@@ -2,12 +2,11 @@
 //! after a review or later from "Your mistakes". Any move the engine rates as good as a
 //! "Good" move counts.
 use crate::services::engine;
-use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::ui::board::{board_svg, choose_move, piece_id_at, targets, BoardState, PlayBoard};
 use crate::ui::icons::Ico;
 use crate::ui::sound;
 use leptos::prelude::*;
 use review_core::pgn::{move_squares, Game};
-use review_core::puzzle::move_between;
 use review_core::retry::good_enough;
 use review_core::review::{uci_to_move, PosEval, Review};
 use review_core::score::Score;
@@ -164,15 +163,12 @@ pub fn RetryMistakes(
         }
     };
 
-    let try_move = {
+    // Judges a move tried at the position on screen.
+    let play_tried = {
         let spot_now = spot_now.clone();
-        move |from: u8, to: u8| {
+        move |m: Move| {
             let sp = spot_now();
             let pos = sp.pos.clone();
-            let Some(m) = move_between(&pos, from, to, None) else {
-                return;
-            };
-            selected.set(None);
             sound::play_move(&pos, &m);
             let after = pos.clone().play(m).expect("legal move");
             tried.set(Some((after.clone(), m)));
@@ -221,6 +217,27 @@ pub fn RetryMistakes(
                     }
                 }
             });
+        }
+    };
+    // A promotion asks which piece first (the pick comes later: only played if the
+    // same position is still waiting for a move).
+    let try_move = {
+        let spot_now = spot_now.clone();
+        move |from: u8, to: u8| {
+            let pos = spot_now().pos;
+            let i = idx.get_untracked();
+            let play_tried = play_tried.clone();
+            let played = choose_move(&pos, from, to, move |m| {
+                if idx.try_get_untracked() == Some(i)
+                    && st.try_get_untracked() == Some(St::YourMove)
+                {
+                    let _ = selected.try_set(None);
+                    play_tried(m);
+                }
+            });
+            if played {
+                selected.set(None);
+            }
         }
     };
 

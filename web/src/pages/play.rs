@@ -331,7 +331,15 @@ pub fn Play() -> impl IntoView {
 
     let play_mine = move |m: Move| {
         push(m);
-        set_timeout(engine_turn, Duration::from_millis(150));
+        set_timeout(
+            move || {
+                // The page may have gone in the meantime.
+                if token.try_get_untracked().is_some() {
+                    engine_turn();
+                }
+            },
+            Duration::from_millis(150),
+        );
     };
     // `ask`: let the player pick the promotion piece (premoves always make a queen).
     let try_move = move |from: u8, to: u8, ask: bool| {
@@ -368,7 +376,7 @@ pub fn Play() -> impl IntoView {
         premove.set(None);
         set_timeout(
             move || {
-                if your_turn() {
+                if token.try_get_untracked().is_some() && your_turn() {
                     try_move(from, to, false);
                 }
             },
@@ -524,6 +532,7 @@ pub fn Play() -> impl IntoView {
         let bot = move || format!("Stockfish \u{b7} {}", level_label(elo.get()));
         view! {
             <div class="panel pl-panel">
+                <h1 class="visually-hidden">"Play Stockfish"</h1>
                 <div class="pl-players">
                     <span class="pl-bot">{bot}</span>
                     <span class="muted small">{move || if side.get() == Color::White { "You have White" } else { "You have Black" }}</span>

@@ -34,6 +34,7 @@ cd web && trunk build --release && cd ..
 cargo run -p tools --release --bin serve &                    # http://127.0.0.1:8080
 cargo run -p e2e --bin smoke -- http://127.0.0.1:8080/        # search to finished review
 cargo run -p e2e --bin data  -- http://127.0.0.1:8080/        # data files, failures and Retry (SLOW=1: timeouts)
+cargo run -p e2e --bin flows -- http://127.0.0.1:8080/        # promotion, play to mate, drills, hints, history, theme
 
 # Profiles need the API too: build the worker (end of build.sh), then serve with local KV
 npx wrangler pages dev web/dist --kv PROFILES --port 8790 &
@@ -41,6 +42,8 @@ cargo run -p e2e --bin profile -- http://localhost:8790/
 ```
 
 The same commands work against the live site (`https://hindsight-chess.pages.dev/`).
+`E2E_CPU_SLOWDOWN=4` slows the page's CPU (like CI's machine) and `E2E_PROFILE_DIR=/some/dir`
+gives a run its own Chrome profile, so two runs can share a machine.
 
 ## Data tools
 

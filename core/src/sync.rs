@@ -5,7 +5,7 @@ use crate::course::{format_memory, parse_memory, Memory};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The stored values (localStorage keys) that make up a player's progress.
-pub const KEYS: [&str; 10] = [
+pub const KEYS: [&str; 11] = [
     "crs_mem",
     "crs_streak",
     "crs_last",
@@ -16,6 +16,7 @@ pub const KEYS: [&str; 10] = [
     "games_log",
     "linked",
     "mis_deck",
+    "puz_daily",
 ];
 
 /// Progress as key -> stored text, only `KEYS`.
@@ -33,7 +34,8 @@ fn get<'a>(p: &'a Progress, k: &str) -> &'a str {
 /// - last lesson opened: local's, else remote's;
 /// - reviewed games: every game from either side (newest `played::KEEP`);
 /// - linked chess.com / Lichess accounts: per site, the later link or unlink;
-/// - saved mistakes: every card from either side, each with its latest try.
+/// - saved mistakes: every card from either side, each with its latest try;
+/// - daily puzzle: the later day's result (that day solved first try, if either says so).
 pub fn merge(local: &Progress, remote: &Progress) -> Progress {
     let mut out = Progress::new();
     let mut put = |k: &str, v: String| {
@@ -116,6 +118,19 @@ pub fn merge(local: &Progress, remote: &Progress) -> Progress {
         )),
     );
 
+    // "day:won" (won 1 = solved first try).
+    let daily = |s: &str| -> Option<(u32, u8)> {
+        let (d, w) = s.split_once(':')?;
+        Some((d.parse().ok()?, w.parse().ok()?))
+    };
+    put(
+        "puz_daily",
+        daily(get(local, "puz_daily"))
+            .max(daily(get(remote, "puz_daily")))
+            .map(|(d, w)| format!("{d}:{w}"))
+            .unwrap_or_default(),
+    );
+
     let played = |p: &Progress| get(p, "puz_played").parse::<u32>().unwrap_or(0);
     let puzzles = if played(remote) > played(local) {
         remote
@@ -130,6 +145,22 @@ pub fn merge(local: &Progress, remote: &Progress) -> Progress {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn daily_puzzle_later_day_wins() {
+        let m = merge(
+            &p(&[("puz_daily", "20440:0")]),
+            &p(&[("puz_daily", "20441:0")]),
+        );
+        assert_eq!(m["puz_daily"], "20441:0");
+        let m = merge(
+            &p(&[("puz_daily", "20441:1")]),
+            &p(&[("puz_daily", "20441:0")]),
+        );
+        assert_eq!(m["puz_daily"], "20441:1");
+        let m = merge(&p(&[("puz_daily", "junk")]), &p(&[]));
+        assert!(!m.contains_key("puz_daily"));
+    }
+
     use super::*;
 
     fn p(pairs: &[(&str, &str)]) -> Progress {
