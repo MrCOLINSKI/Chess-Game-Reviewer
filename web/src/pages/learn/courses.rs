@@ -160,7 +160,6 @@ pub fn CoursePage(index: usize) -> impl IntoView {
         .map(|(i, ch)| {
             let m = memory(&chapter_key(c, i));
             let (label, cls) = status(m, t);
-            let fresh = m.is_none();
             let moves = ch.my_moves();
             view! {
                 <div class="crs-ch">
@@ -174,20 +173,47 @@ pub fn CoursePage(index: usize) -> impl IntoView {
                         <span class="op-blurb">{ch.intro.clone()}</span>
                         <span class="crs-ch-moves op-moves">{numbered(ch)}</span>
                         <span class="row crs-ch-btns">
-                            <button class="btn" class:primary=fresh on:click=move |_| go(Route::Lesson(index, i, false))>"Learn"</button>
-                            <button class="btn" class:primary=!fresh on:click=move |_| go(Route::Lesson(index, i, true))>"Play from memory"</button>
+                            <button class="btn" on:click=move |_| go(Route::Lesson(index, i, false))>"Learn"</button>
+                            <button class="btn" on:click=move |_| go(Route::Lesson(index, i, true))>"Play from memory"</button>
                         </span>
                     </div>
                 </div>
             }
         })
         .collect_view();
+    // What to do next here: a line that's due, else the first new one.
+    let mem: Vec<Option<Memory>> = (0..c.chapters.len())
+        .map(|i| memory(&chapter_key(c, i)))
+        .collect();
+    let total = mem.len();
+    let learned = mem.iter().flatten().filter(|m| m.level > 0).count();
+    let due = mem.iter().position(|m| m.is_some_and(|m| m.is_due(t)));
+    let unlearned = mem.iter().position(|m| m.is_none_or(|m| m.level == 0));
+    let next = match (due, unlearned) {
+        (Some(i), _) => Some((i, true, "Review")),
+        (None, Some(i)) if learned == 0 && mem[i].is_none() => Some((i, false, "Start with")),
+        // Seen but never played from memory: that comes next.
+        (None, Some(i)) => Some((i, mem[i].is_some(), "Continue with")),
+        (None, None) => None,
+    };
+    let next = next.map(|(i, drill, verb)| {
+        view! {
+            <button class="btn primary crs-go" on:click=move |_| go(Route::Lesson(index, i, drill))>
+                <Ico name="book"/><span>{format!("{verb} {}", c.chapters[i].name)}</span>
+            </button>
+        }
+    });
     view! {
         <section class="openings course-page">
             <button class="btn ghost back" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>"Openings"</button>
             <div class="crs-head">
                 <h1>{c.name.clone()}</h1>
                 <p class="op-desc">{c.blurb.clone()}</p>
+                <div class="crs-progress crs-head-bar">
+                    <span class="op-bar"><span style=format!("width:{}%", learned * 100 / total.max(1))></span></span>
+                    <span class="muted small">{format!("{learned} of {total} lines learned")}</span>
+                </div>
+                {next}
                 <p class="muted small">"Learn a line with the explanations, then play it from memory. Lines you play cleanly come back for review after 1, 3, 7, 16 and 35 days."</p>
             </div>
             <div class="crs-chs">{rows}</div>

@@ -788,7 +788,7 @@ async fn main() -> anyhow::Result<()> {
             unnamed == 0,
             format!("only named lines in a group ({unnamed} unnamed)"),
         );
-        p.click(".op-family-actions .btn.ghost", "Openings").await?;
+        p.click(".openings > .back", "Openings").await?;
         p.fill("input[type=search]", "Giuoco Pianissimo").await?;
         let found = "[...document.querySelectorAll('.list .op-row .op-name')].filter(e => e.textContent.trim() === 'Italian Game: Classical Variation, Giuoco Pianissimo').length";
         p.until_js(5, &format!("{found} > 0")).await;

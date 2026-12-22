@@ -7,11 +7,22 @@ use crate::ui::icons::Ico;
 use leptos::prelude::*;
 use review_core::book::{lines, Line};
 use review_core::pgn::move_squares;
-use shakmaty::Color;
+use shakmaty::{Chess, Color, Move};
 
 /// Small static board showing where a line ends.
 fn thumb(l: &Line) -> String {
     let (ps, ms) = l.play();
+    picture(l, &ps, &ms)
+}
+
+/// The position right after the opening's own moves, without the line played on from there.
+pub(super) fn thumb_named(l: &Line) -> String {
+    let (ps, ms) = l.play();
+    let n = l.moves.len().min(ms.len());
+    picture(l, &ps[..=n], &ms[..n])
+}
+
+fn picture(l: &Line, ps: &[Chess], ms: &[Move]) -> String {
     board_svg(&BoardState {
         pos: ps.last().unwrap_or(&ps[0]),
         flipped: l.side() == Color::Black,

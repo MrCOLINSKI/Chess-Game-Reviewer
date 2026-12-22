@@ -69,9 +69,6 @@ pub fn daily_done() -> Option<bool> {
     (day.parse::<u32>().ok()? == crate::pages::learn::local_day()).then_some(ok == "1")
 }
 
-/// Results shown on the rating card.
-const RECENT: usize = 12;
-
 #[component]
 pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
     // Theme filter ("" for all), kept between visits.
@@ -95,8 +92,9 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
     let played = RwSignal::new(stored("puz_played", 0u32));
     let streak = RwSignal::new(stored("puz_streak", 0u32));
     let delta = RwSignal::new(None::<i32>);
-    // The latest rated results of this session, oldest first: '1' solved, '0' not.
-    let recent = RwSignal::new(util::session_get("pz_recent").unwrap_or_default());
+    let history = RwSignal::new(parse_ratings(
+        &util::store_get("puz_line").unwrap_or_default(),
+    ));
     // The daily puzzle opened again after it was done today: shown finished.
     let revisit = RwSignal::new(false);
     // The rating change made by this attempt (cleared on Retry and Again).
@@ -211,17 +209,13 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         played.set(stored("puz_played", 0u32));
         streak.set(stored("puz_streak", 0u32));
         let d = rating_change(rating.get_untracked(), pr, won, played.get_untracked());
+        let before = rating.get_untracked();
         rating.update(|r| *r = (*r + d).max(100));
+        history.update(|h| add_rating(h, before, rating.get_untracked()));
+        util::store_set("puz_line", &format_ratings(&history.get_untracked()));
         played.update(|p| *p += 1);
         delta.set(Some(d));
         fresh.set(Some(d));
-        recent.update(|r| {
-            r.push(if won { '1' } else { '0' });
-            if r.len() > RECENT {
-                r.remove(0);
-            }
-            util::session_set("pz_recent", r);
-        });
         streak.update(|s| *s = if won { *s + 1 } else { 0 });
         util::store_set("puz_rating", &rating.get_untracked().to_string());
         util::store_set("puz_played", &played.get_untracked().to_string());
@@ -744,15 +738,6 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                                     {move || (streak.get() > 0).then(|| view! { <span class="pz-streak" title="Solved in a row"><Ico name="flame"/>{streak.get()}</span> })}
                                     <span class="pz-timer">{timer}</span>
                                 </div>
-                                {move || recent.with(|r| (!r.is_empty()).then(|| {
-                                    let won = r.matches('1').count();
-                                    view! {
-                                        <div class="pz-recent">
-                                            <span class="pz-dots" aria-hidden="true">{r.chars().map(|c| view! { <i class:won={c == '1'}></i> }).collect_view()}</span>
-                                            <span class="pz-recent-n">{format!("{won} of the last {} solved", r.len())}</span>
-                                        </div>
-                                    }
-                                }))}
                             </div>
                             })}
                             <div class="pz-toolbar" on:click:capture=one_tap>{toolbar}</div>
@@ -771,6 +756,10 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                                         }).collect_view()}
                                     </select>
                                 </label>
+                                {move || {
+                                    let now = rating.get();
+                                    history.with(|h| (h.len() >= CHART_FROM && h.last() == Some(&now)).then(|| rating_chart(h)))
+                                }}
                                 {mistakes_link()}
                                 <a class="pz-daily-link" href="#/puzzles/daily">
                                     <span>"Daily puzzle"</span>
@@ -787,6 +776,68 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+    }
+}
+
+/// Rating changes kept for the chart, and how many it takes to draw one.
+const HISTORY: usize = 60;
+const CHART_FROM: usize = 5;
+
+fn parse_ratings(s: &str) -> Vec<i32> {
+    s.split(',').filter_map(|x| x.parse().ok()).collect()
+}
+
+fn format_ratings(h: &[i32]) -> String {
+    h.iter().map(i32::to_string).collect::<Vec<_>>().join(",")
+}
+
+/// Adds the rating after a puzzle. It starts over when the rating moved some other way since
+/// (another device's progress came in), so the line never joins two different runs.
+fn add_rating(h: &mut Vec<i32>, before: i32, after: i32) {
+    if h.last() != Some(&before) {
+        *h = vec![before];
+    }
+    h.push(after);
+    if h.len() > HISTORY {
+        h.drain(..h.len() - HISTORY);
+    }
+}
+
+/// The puzzle rating over the latest puzzles.
+fn rating_chart(h: &[i32]) -> impl IntoView + use<> {
+    let (lo, hi) = (*h.iter().min().unwrap_or(&0), *h.iter().max().unwrap_or(&0));
+    // A few points up and down still looks like a few points.
+    let span = (hi - lo).max(60) as f64;
+    let mid = (hi + lo) as f64 / 2.0;
+    let at = |i: usize, r: i32| {
+        let x = i as f64 * 300.0 / (h.len() - 1).max(1) as f64;
+        (x, 32.0 - (r as f64 - mid) / span * 52.0)
+    };
+    let line = h
+        .iter()
+        .enumerate()
+        .map(|(i, &r)| {
+            let (x, y) = at(i, r);
+            format!("{}{x:.1} {y:.1}", if i == 0 { 'M' } else { 'L' })
+        })
+        .collect::<String>();
+    let area = format!("{line}L300 64L0 64Z");
+    let moved = h[h.len() - 1] - h[0];
+    let change = match moved {
+        0 => "level".to_string(),
+        m if m > 0 => format!("up {m}"),
+        m => format!("down {}", -m),
+    };
+    let n = h.len() - 1;
+    view! {
+        <figure class="pz-chart">
+            <figcaption><b>{format!("Last {n} puzzles")}</b><span class="muted">{change}</span></figcaption>
+            <svg viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label=format!("Rating between {lo} and {hi} over the last {n} puzzles")>
+                <path class="pz-chart-area" d=area></path>
+                <path class="pz-chart-line" d=line></path>
+            </svg>
+            <div class="pz-chart-ends muted small"><span>{format!("Low {lo}")}</span><span>{format!("High {hi}")}</span></div>
+        </figure>
     }
 }
 
@@ -816,4 +867,26 @@ fn daily_date(day: u32) -> String {
     let _ = js_sys::Reflect::set(&opts, &"month".into(), &"long".into());
     let _ = js_sys::Reflect::set(&opts, &"timeZone".into(), &"UTC".into());
     d.to_locale_date_string("en-GB", &opts).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rating_history() {
+        let mut h = Vec::new();
+        add_rating(&mut h, 800, 830);
+        add_rating(&mut h, 830, 815);
+        assert_eq!(h, [800, 830, 815]);
+        // The rating changed elsewhere: a new line.
+        add_rating(&mut h, 1200, 1210);
+        assert_eq!(h, [1200, 1210]);
+        assert_eq!(parse_ratings(&format_ratings(&h)), h);
+        assert_eq!(parse_ratings(""), Vec::<i32>::new());
+        for i in 0..100 {
+            add_rating(&mut h, 1210 + i, 1211 + i);
+        }
+        assert_eq!((h.len(), h[HISTORY - 1]), (HISTORY, 1310));
+    }
 }

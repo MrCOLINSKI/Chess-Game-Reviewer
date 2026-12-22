@@ -1077,18 +1077,20 @@ svg.ui .f { fill: currentColor; }
 }
 
 /* A family's openings, grouped by variation */
-.op-groups { display: grid; gap: 8px; }
-.op-group { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.op-group summary { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1.3fr) auto; gap: 12px; align-items: center; padding: 13px 16px; cursor: pointer; list-style: none; }
+.op-groups { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.op-group { flex: none; background: var(--surface); border: 0; border-top: 1px solid var(--line); }
+.op-group:first-child { border-top: 0; }
+.op-group summary { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1.3fr) 96px; gap: 12px; align-items: center; padding: 13px 16px; cursor: pointer; list-style: none; }
 .op-group summary::-webkit-details-marker { display: none; }
 .op-group summary::before { content: ""; width: 7px; height: 7px; margin-left: 3px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; }
 .op-group[open] summary::before { transform: rotate(45deg); }
 @media (hover: hover) { .op-group summary:hover, .op-group-one:hover { background: var(--surface-2); } }
-.op-group-one { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1.3fr) auto; gap: 12px; align-items: center; padding: 13px 16px; width: 100%; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.op-group-one { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1.3fr) 96px; gap: 12px; align-items: center; padding: 13px 16px; width: 100%; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
 .op-group-one .op-moves { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .op-group-name { font-weight: 700; overflow-wrap: anywhere; }
 .op-group summary .op-moves { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.op-group-n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.op-group .op-eco { text-align: right; }
+.op-group-n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .op-group-list { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
 .op-group-list .op-row { padding-left: 46px; }
 .op-related .op-order { grid-template-columns: minmax(0, 1fr) 40px; }
@@ -1448,13 +1450,6 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
 .op-side .site-pick { margin: 0; }
 .op-side { flex: 1 0 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
-/* Puzzles: this session's results */
-.pz-recent { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.pz-dots { display: flex; gap: 4px; }
-.pz-dots i { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--loss); }
-.pz-dots i.won { background: var(--win); box-shadow: none; }
-.pz-recent-n { font-size: 13px; color: var(--muted); }
-
 /* Computers and tablets on their side: the puzzle's board from the top of the page, everything
    else in one column beside it, as in Play. */
 @media (orientation: landscape) and (min-width: 761px) and (min-height: 521px) {
@@ -1469,4 +1464,37 @@ a, button, input, select, textarea, label, summary { touch-action: manipulation;
   .puzzles:not(.play) .pz-main > .play-board { grid-area: board; }
   .puzzles:not(.play) .pz-panel { grid-area: panel; }
   .puzzles.play { --pl-board: min(720px, calc(100svh - 230px)); }
+  /* Lessons the same way: title, steps, coach and moves in the column. */
+  .lesson {
+    max-width: none; display: grid; grid-template-columns: minmax(0, min(720px, calc(100svh - 150px))) 340px; justify-content: center; column-gap: 24px; row-gap: 10px;
+    grid-template-areas: "board head" "board bar" "board stages" "board bubble" "board tools" "board intro" "board feed"; grid-template-rows: repeat(6, auto) minmax(120px, 1fr);
+  }
+  .lesson .pz-layout { display: contents; }
+  .lesson .crs-lesson-head { grid-area: head; }
+  .lesson .crs-lesson-bar { grid-area: bar; margin: 0; }
+  .lesson .crs-stages { grid-area: stages; margin: 0; }
+  .lesson .crs-board-wrap { align-self: start; }
+  .crs-feed-wrap { min-height: 120px; }
 }
+
+/* Puzzles: the rating over the latest puzzles */
+.pz-chart { margin: 0; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); font-size: 13px; }
+.pz-chart figcaption, .pz-chart-ends { display: flex; justify-content: space-between; gap: 10px; }
+.pz-chart svg { display: block; width: 100%; height: 64px; margin: 6px 0 4px; }
+.pz-chart-area { fill: var(--accent-soft); }
+.pz-chart-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+
+/* A course and a family of openings: what it is, then the one thing to do next */
+.crs-head-bar { max-width: 420px; margin: 12px 0; }
+.crs-go { max-width: 100%; white-space: normal; padding: 11px 18px; font-size: 16px; text-align: left; }
+.crs-go span { min-width: 0; overflow-wrap: anywhere; }
+.openings > .back { align-self: flex-start; }
+.op-fam-head { display: flex; align-items: center; gap: 20px; }
+.op-fam-head .op-thumb { width: 150px; height: 150px; flex: none; }
+.op-fam-text .btn { max-width: 100%; white-space: normal; text-align: left; }
+.op-fam-text h1 { overflow-wrap: anywhere; }
+.op-fam-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.op-fam-text h1 { margin: 0; font-size: 26px; line-height: 1.2; }
+.op-fam-text .op-moves { margin: 0; white-space: normal; font-size: 14px; }
+@media (max-width: 520px) { .op-fam-head { gap: 14px; } .op-fam-head .op-thumb { width: 112px; height: 112px; } .op-fam-text h1 { font-size: 21px; } }
+@media (max-width: 380px) { .op-fam-head .op-thumb { width: 92px; height: 92px; } }

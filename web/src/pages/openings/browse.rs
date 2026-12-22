@@ -1,6 +1,6 @@
 //! The Openings page: search, featured lines and the family list, or one family's page.
 use super::book::{families, learned, numbered, numbered_starts_with, unique, GAMBITS};
-use super::rows::{family_groups, featured, line_row, shown};
+use super::rows::{family_groups, featured, line_row, shown, thumb_named};
 use crate::app::{go, Route};
 use crate::ui::icons::Ico;
 use leptos::prelude::*;
@@ -26,6 +26,28 @@ fn plural(done: usize) -> String {
         0 => String::new(),
         1 => "1 opening practised".into(),
         n => format!("{n} openings practised"),
+    }
+}
+
+/// A family's page starts with its main line: the position, its moves and a lesson on it.
+fn family_head(f: &'static str) -> impl IntoView {
+    // The family's own opening moves: its shortest line, as on its card in the list.
+    let main = families()
+        .iter()
+        .find(|(name, _)| *name == f)
+        .and_then(|(_, all)| all.iter().copied().min_by_key(|&i| lines()[i].moves.len()));
+    view! {
+        <button class="btn ghost back" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>"Openings"</button>
+        <div class="op-fam-head">
+            {main.map(|i| view! { <div class="op-thumb" inner_html=thumb_named(&lines()[i])></div> })}
+            <div class="op-fam-text">
+                <h1>{f}</h1>
+                {main.map(|i| view! {
+                    <p class="op-moves">{numbered(&lines()[i].moves)}</p>
+                    <button class="btn primary" on:click=move |_| go(Route::Opening(i, false))><Ico name="book"/>"Open the main line"</button>
+                })}
+            </div>
+        </div>
     }
 }
 
@@ -211,10 +233,15 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
 
     view! {
         <section class="openings">
-            <div class="pz-head op-explorer-head">
-                <h1>{family.unwrap_or("Openings")}</h1>
-                {family.is_none().then(|| view! { <div class="muted small">{plural(done_count)}</div> })}
-            </div>
+            {match family {
+                None => view! {
+                    <div class="pz-head op-explorer-head">
+                        <h1>"Openings"</h1>
+                        <div class="muted small">{plural(done_count)}</div>
+                    </div>
+                }.into_any(),
+                Some(f) => family_head(f).into_any(),
+            }}
             <div class="search op-search">
                 <span class="search-icon" aria-hidden="true"><Ico name="search"/></span>
                 <input type="search" placeholder=placeholder aria-label="Search openings"
@@ -222,7 +249,7 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
             </div>
             <div class="toolbar">
                 <div class="chips">
-                    {[(Tab::Courses, "Courses"), (Tab::All, "All openings"), (Tab::Gambits, "Gambits")].into_iter()
+                    {[(Tab::Courses, "Courses"), (Tab::All, if family.is_some() { "All lines" } else { "All openings" }), (Tab::Gambits, "Gambits")].into_iter()
                         .filter(|(t, _)| family.is_none() || *t != Tab::Courses)
                         .map(|(t, label)| {
                             let on = move || tab.get() == t || (family.is_some() && t == Tab::All && tab.get() == Tab::Courses);
@@ -230,9 +257,6 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
                         }).collect_view()}
                 </div>
                 <div class="row op-family-actions">
-                    {family.is_some().then(|| view! {
-                        <button class="btn ghost" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>"Openings"</button>
-                    })}
                     <button class="btn" on:click=move |_| drill()>"Practise a random line"</button>
                 </div>
             </div>
