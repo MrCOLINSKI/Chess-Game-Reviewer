@@ -2,7 +2,7 @@
 mod data;
 pub mod mine;
 mod run;
-use crate::ui::board::{board_svg, piece_id_at, targets, BoardState, PlayBoard};
+use crate::ui::board::{board_svg, choose_move, piece_id_at, targets, BoardState, PlayBoard};
 use crate::ui::icons::Ico;
 use crate::ui::sound;
 use crate::util;
@@ -10,7 +10,7 @@ use data::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use review_core::pgn::move_squares;
-use review_core::puzzle::{accepts, coach, move_between, rating_change, Puzzle};
+use review_core::puzzle::{accepts, coach, rating_change, Puzzle};
 use run::*;
 use shakmaty::{Color, Position};
 use std::time::Duration;
@@ -433,12 +433,9 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
         }
     });
 
-    let try_move = move |from: u8, to: u8| {
+    let play = move |m: shakmaty::Move| {
         let Some(r) = run.get_untracked() else { return };
         let (pos, _) = r.current();
-        let Some(m) = move_between(pos, from, to, r.line.get(r.step).map(|x| &x.1)) else {
-            return;
-        };
         selected.set(None);
         let to_sq = move_squares(&m).1;
         if !accepts(&r.puzzle, r.step, pos, &m) {
@@ -486,6 +483,20 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
                 status.set(Status::YourMove);
             }),
         );
+    };
+
+    // A promotion asks which piece (the puzzle may need a knight). The pick comes later:
+    // by then the puzzle may have been skipped or shown solved, or the page left.
+    let try_move = move |from: u8, to: u8| {
+        let Some(r) = run.get_untracked() else { return };
+        let t = token.get_untracked();
+        choose_move(r.current().0, from, to, move |m| {
+            if token.try_get_untracked() == Some(t)
+                && status.try_get_untracked() == Some(Status::YourMove)
+            {
+                play(m);
+            }
+        });
     };
 
     let on_square = move |sq: u8| {
