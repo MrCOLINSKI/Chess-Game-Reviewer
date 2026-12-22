@@ -30,12 +30,13 @@ jobs:
         env:
           CHROME: /usr/bin/google-chrome
         run: |
-          cargo build --profile ci -p tools --bin serve -p e2e --bin smoke --bin data
+          cargo build --profile ci -p tools --bin serve -p e2e --bin smoke --bin data --bin flows
           ./target/ci/serve 8080 web/dist &
           trap 'kill %1' EXIT
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
           ./target/ci/smoke http://127.0.0.1:8080/
           ./target/ci/data http://127.0.0.1:8080/
+          ./target/ci/flows http://127.0.0.1:8080/
       # Deploy, then check the live site serves this build. Cloudflare files a deploy under
       # whichever branch it links the commit hash to, and the same commit is often also the tip
       # of a work branch, which makes it a preview. So deploy from a copy outside the checkout

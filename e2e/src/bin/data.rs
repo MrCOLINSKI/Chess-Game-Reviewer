@@ -544,6 +544,8 @@ async fn main() -> anyhow::Result<()> {
             p.wait_for(".review", "Game vs Stockfish", 5).await,
             "with the game's details",
         );
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
     }
 
     // Review: where the game left the book, and a link to learn the line.
