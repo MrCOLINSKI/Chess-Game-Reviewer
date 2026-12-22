@@ -59,6 +59,11 @@ struct Slot {
     running: RefCell<Option<Running>>,
     /// The search under way is part of a game review (the only kind `sf_stop` stops).
     review: std::cell::Cell<bool>,
+    /// Searches someone is waiting for (a line, a retried move, Play) queued on this engine:
+    /// the review's own searches let them go first.
+    waiting: std::cell::Cell<u32>,
+    /// The review search under way was cut short for one of those: it is run again in full.
+    cut: std::cell::Cell<bool>,
 }
 
 thread_local! {
@@ -314,6 +319,41 @@ async fn boot(s: &Slot) -> Result<(), String> {
     Ok(())
 }
 
+/// Waits for the engine. A review asks for its next position the moment one ends, before
+/// anyone queued behind it gets a look in, so a review's search gives way to those first.
+async fn take_turn(s: &Slot, review: bool) -> futures::lock::MutexGuard<'_, ()> {
+    if !review {
+        s.waiting.set(s.waiting.get() + 1);
+        // A deep review search can take many seconds: it stops now and is done again.
+        if s.review.get() && !s.cut.replace(true) {
+            if let Some(r) = s.running.borrow().as_ref() {
+                post(&r.worker, "stop");
+            }
+        }
+        let turn = s.turn.lock().await;
+        s.waiting.set(s.waiting.get() - 1);
+        return turn;
+    }
+    loop {
+        let turn = s.turn.lock().await;
+        if s.waiting.get() == 0 {
+            return turn;
+        }
+        // Letting go wakes whoever is next; go to the back of the queue behind them.
+        drop(turn);
+        let mut yielded = false;
+        std::future::poll_fn(|cx| {
+            if std::mem::replace(&mut yielded, true) {
+                std::task::Poll::Ready(())
+            } else {
+                cx.waker().wake_by_ref();
+                std::task::Poll::Pending
+            }
+        })
+        .await;
+    }
+}
+
 /// Runs one search on engine `i`: sends `cmds`, returns every scored info line and the
 /// bestmove line. A crashed or silent engine is restarted on the next search.
 /// `review`: part of a game review, so `sf_stop` stops it.
@@ -324,7 +364,15 @@ async fn search(
     review: bool,
 ) -> Result<Vec<String>, String> {
     bump_activity();
-    let result = search_on(i, cmds, movetime_ms, review).await;
+    // `None`: cut short for a search someone is waiting for. Its half-done answer is thrown
+    // away, so a review's grades never depend on what else the engine was asked.
+    let result = loop {
+        match search_on(i, cmds, movetime_ms, review).await {
+            Ok(None) => {}
+            Ok(Some(lines)) => break Ok(lines),
+            Err(e) => break Err(e),
+        }
+    };
     arm_idle();
     result
 }
@@ -334,11 +382,11 @@ async fn search_on(
     cmds: &[String],
     movetime_ms: u32,
     review: bool,
-) -> Result<Vec<String>, String> {
+) -> Result<Option<Vec<String>>, String> {
     let s = slot(i);
     let asked = STOPS.with(|c| c.get());
     let stopped = || review && STOPS.with(|c| c.get()) != asked;
-    let _turn = s.turn.lock().await;
+    let _turn = take_turn(&s, review).await;
     // A search dropped midway takes the reply channel with it: start that engine afresh.
     if s.running.borrow().as_ref().is_some_and(|r| r.rx.is_none()) {
         drop(s.running.borrow_mut().take());
@@ -353,6 +401,7 @@ async fn search_on(
         (r.rx.take().ok_or("Engine busy")?, r.worker.clone())
     };
     s.review.set(review);
+    s.cut.set(false);
     for c in cmds {
         post(&worker, c);
     }
@@ -382,7 +431,10 @@ async fn search_on(
         // Throw the engine away; the next search boots a fresh one.
         Err(_) => drop(s.running.borrow_mut().take()),
     }
-    result
+    if s.cut.take() && !stopped() {
+        return result.map(|_| None);
+    }
+    result.map(Some)
 }
 
 /// Full-strength analysis of one position on engine `slot` (`review`: see `search`).
@@ -480,7 +532,8 @@ pub async fn analyze_position(
         return Ok(t);
     }
     let fen = shakmaty::fen::Fen::from_position(pos, shakmaty::EnPassantMode::Legal).to_string();
-    let out = sf_analyze(&fen, depth, movetime_ms, 1, false, 0, false).await?;
+    let chess960 = pos.castles().mode() == CastlingMode::Chess960;
+    let out = sf_analyze(&fen, depth, movetime_ms, 1, chess960, 0, false).await?;
     let r = collect(&out);
     let first = r
         .lines
