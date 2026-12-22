@@ -39,7 +39,7 @@ self.addEventListener("fetch", (e) => {
   if (isPage && (req.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html")) {
     page(e);
   } else if (FIXED.test(url.pathname)) {
-    e.respondWith(fixed(req, url));
+    e.respondWith(fixed(e, url));
   } else if (FRESH.test(url.pathname)) {
     e.respondWith(fresh(e));
   }
@@ -57,6 +57,18 @@ function usable(res) {
   return res.status === 200 && !type.startsWith("text/html");
 }
 
+// Fetches a file that never changes under its URL. A page in its place (a deploy still
+// spreading) may be sitting in the browser's own cache: asked for once more past it.
+async function get(req) {
+  const res = await fetch(req);
+  const html = (res.headers.get("Content-Type") || "").startsWith("text/html");
+  return html ? fetch(req, { cache: "reload" }) : res;
+}
+
+// The site's cache, or null when the browser won't give one (storage blocked or broken):
+// everything then comes from the network, as without this worker.
+const open = () => caches.open(CACHE).catch(() => null);
+
 // Downloads in progress, by path: the page's own request for a file waits for this one
 // instead of downloading it a second time.
 const pending = new Map();
@@ -66,7 +78,7 @@ function keep(cache, path) {
   if (!p) {
     p = (async () => {
       try {
-        const res = await fetch(path);
+        const res = await get(path);
         if (!usable(res)) throw new Error(`${path}: ${res.status}`);
         await cache.put(path, res);
       } finally {
@@ -106,7 +118,7 @@ function page(e) {
       const slow = new Promise((r) => setTimeout(r, SLOW_MS, "slow"));
       const first = await Promise.race([net.catch(() => "offline"), slow]);
       if (first instanceof Response && first.status < 500) return first;
-      const hit = await caches.match("/");
+      const hit = await caches.match("/").catch(() => null);
       if (hit) return hit;
       return first instanceof Response ? first : net;
     })(),
@@ -114,8 +126,10 @@ function page(e) {
 }
 
 // A file that never changes under its URL: the cached copy, else fetch and keep it.
-async function fixed(req, url) {
-  const cache = await caches.open(CACHE);
+async function fixed(e, url) {
+  const req = e.request;
+  const cache = await open();
+  if (!cache) return fetch(req);
   let hit = await cache.match(req);
   if (hit) return hit;
   // Already on its way into the cache (a new build's files): wait for that copy.
@@ -127,10 +141,10 @@ async function fixed(req, url) {
       if (hit) return hit;
     } catch {}
   }
-  const res = await fetch(req);
+  const res = await get(req);
   if (usable(res)) {
     const copy = res.clone();
-    (async () => {
+    const kept = (async () => {
       // An older version of a data file (other ?v=) is replaced.
       if (url.search) {
         for (const k of await cache.keys()) {
@@ -140,6 +154,7 @@ async function fixed(req, url) {
       }
       await cache.put(req, copy);
     })().catch(() => {});
+    e.waitUntil(kept);
   }
   return res;
 }
@@ -147,7 +162,8 @@ async function fixed(req, url) {
 // Icons and brand images: the network (usually the HTTP cache) first, the kept copy offline.
 async function fresh(e) {
   const req = e.request;
-  const cache = await caches.open(CACHE);
+  const cache = await open();
+  if (!cache) return fetch(req);
   try {
     const res = await fetch(req);
     if (usable(res)) e.waitUntil(cache.put(req, res.clone()).catch(() => {}));
