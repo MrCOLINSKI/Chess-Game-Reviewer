@@ -197,6 +197,41 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
+    // The review plays out the better line for a blunder, then goes back to the game.
+    {
+        const PGN: &str = "1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. h3 Bh5 6. Nxe5 Bxd1 7. Bxf7+ Ke7 8. Nd5# 1-0";
+        let p = run.tab(1280, 860).await?;
+        p.init_script(&format!(
+            "sessionStorage.setItem('pgn', {})",
+            e2e::js_str(PGN)
+        ))
+        .await?;
+        p.goto(&format!("{base}#/pgn")).await?;
+        run.check(
+            p.wait_for(".km", "Bxd1", 60).await,
+            "the summary lists the blunder as a key moment",
+        );
+        p.click(".km", "Bxd1").await?;
+        run.check(
+            p.wait_for(".eline-why", "winning chances", 5).await,
+            format!("it says what it cost ({})", p.text(".eline-why").await),
+        );
+        p.click(".eline-btn", "Better line").await?;
+        run.check(
+            p.until(20, || async { p.count(".eline-mv:not(.start)").await >= 3 })
+                .await,
+            "the better line plays out move by move",
+        );
+        p.click(".eline .btn", "Back to the game").await?;
+        run.check(
+            p.wait_for(".eline-btn", "Better line", 5).await
+                && p.text(".mv.current").await.contains("Bxd1"),
+            "going back returns to the same move",
+        );
+        let errors = p.errors();
+        run.check(errors.is_empty(), format!("no page errors {errors:?}"));
+    }
+
     // Play to the end: a saved game one move from mate (the player has Black), mate, then
     // review it.
     {

@@ -200,7 +200,7 @@ fn number(pos: &Chess) -> String {
     }
 }
 
-/// Under the board, for a move that went wrong: how much it cost, and buttons that
+/// Beside the move's comment (under the board on phones), for a move that went wrong: how much it cost, and buttons that
 /// play out the better line or what the move allowed. While a line is shown: its moves.
 pub(super) fn line_strip(
     game: Arc<Game>,
@@ -219,7 +219,7 @@ pub(super) fn line_strip(
         let game = game.clone();
         Memo::new(move |_| {
             let p = ply.get();
-            let m = cur_move.get().filter(|m| explained(m.class))?;
+            cur_move.get().filter(|m| explained(m.class))?;
             let (before, after) = evals.with(|v| (v[p - 1].clone(), v[p].clone()));
             let (before, after) = (before?, after?);
             let mover = game.positions[p - 1].turn();
@@ -242,18 +242,18 @@ pub(super) fn line_strip(
             let played = played_uci(&game, p);
             let better = standard && before.best.is_some() && before.best != played;
             let allows = standard && after.best.is_some();
-            Some((p, text, better, allows, class_color(m.class)))
+            Some((p, text, better, allows))
         })
     };
     move || {
         if let Some(view) = ls.line.with(|l| l.as_ref().map(|l| line_view(l, ls))) {
             return Some(view);
         }
-        let (p, text, better, allows, color) = why.get()?;
+        let (p, text, better, allows) = why.get()?;
         let (g1, g2) = (game.clone(), game.clone());
         Some(
             view! {
-                <div class="eline" style=format!("--c:{color}")>
+                <div class="eline">
                     <p class="eline-why">{text}</p>
                     <div class="eline-acts">
                         {better.then(|| view! {

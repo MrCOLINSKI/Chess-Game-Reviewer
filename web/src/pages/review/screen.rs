@@ -781,7 +781,6 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                         <button class="btn icon" title="Flip board (F)" aria-label="Flip board" on:click=move |_| flip() inner_html=ICON_FLIP></button>
                         <button class="btn icon wide" class:active=move || show_arrow.get() aria-pressed=move || show_arrow.get().to_string() title="Show the better move as an arrow" on:click=move |_| show_arrow.update(|a| *a = !*a)>{move || if show_arrow.get() { "Hints on" } else { "Hints off" }}</button>
                     </div>
-                    {line_strip(game_line.clone(), evals, cur_move, ply, ls, user_color, depth)}
                 </div>
 
                 <div class="panel">
@@ -792,6 +791,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                         </div>
                     })}
                     <div class="comment" node_ref=comment_ref style=comment_style aria-live="polite" aria-atomic="true">{comment_body}</div>
+                    {line_strip(game_line.clone(), evals, cur_move, ply, ls, user_color, depth)}
                     <div class="card graph" on:click=graph_click title="Click to jump" aria-hidden="true">
                         <div class="graph-inner">
                             <div class="graph-body" inner_html=graph_html></div>

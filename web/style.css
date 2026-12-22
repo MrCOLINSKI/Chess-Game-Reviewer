@@ -532,11 +532,11 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .km-ico { flex: none; width: 18px; height: 18px; }
 .km-ico img { display: block; width: 100%; height: 100%; }
 /* under the board: what a bad move cost, and its lines */
-.eline { margin: 8px 0 0 34px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--c, var(--accent)); border-radius: var(--r-ctl); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.eline { padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .eline-why { margin: 0; flex: 1 1 200px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .eline-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .eline-btn svg { width: 14px; height: 14px; }
-.eline.on { border-left-color: var(--accent); flex-direction: column; align-items: stretch; }
+.eline.on { flex-direction: column; align-items: stretch; }
 .eline-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .eline-title { font-weight: 650; font-size: 14px; }
 .eline-moves { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 32px; }
@@ -546,7 +546,6 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .eline-mv.current .eline-no { color: inherit; }
 @media (hover: hover) { .eline-mv:not(.current):hover { background: var(--surface-2); } }
 .eline-no { color: var(--muted); font-weight: 500; margin-right: 3px; }
-@media (max-width: 600px) { .eline { margin-left: 0; } }
 
 @media (max-width: 900px) {
   .home-top { grid-template-columns: 1fr; gap: 28px; padding-top: 28px; }
@@ -604,7 +603,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
   .comment .c-ico { width: 26px; height: 26px; }
   .opening-now { white-space: nowrap; min-height: 22px; }
   .board-col { order: 0; }
-  .graph, .movelist, .summary { order: 1; align-self: stretch; width: 100%; }
+  .eline, .graph, .movelist, .summary { order: 1; align-self: stretch; width: 100%; }
   /* Compact header: Back beside the title and date, then the progress; where the game
      left the book and the depth / "Open on" tools go below the summary. */
   .review { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }
@@ -635,7 +634,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
   .opening-now { order: -2; align-self: stretch; }
   .comment { order: -1; align-self: stretch; }
   .board-col { order: 0; align-self: center; width: min(100%, calc(100vh - 420px)); width: min(100%, calc(100svh - 420px)); max-width: none; }
-  .graph, .movelist, .summary { order: 1; align-self: stretch; }
+  .eline, .graph, .movelist, .summary { order: 1; align-self: stretch; }
 }
 /* Short phones (an iPhone with Safari's bars showing): the board shrinks a little so the
    comment, names, board and controls fit on the screen together. */
