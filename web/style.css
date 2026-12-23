@@ -376,7 +376,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .g-check { margin-left: auto; color: var(--muted); }
 .count { margin: 4px 2px 8px; }
 .list { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.game { display: grid; grid-template-columns: 104px minmax(0, 1fr) 84px 66px 76px 60px; gap: 14px; align-items: center; }
+.game { display: grid; grid-template-columns: 104px minmax(0, 1fr) 84px 66px 76px 76px; gap: 14px; align-items: center; }
 .game {
   text-align: left; background: transparent; border: none; border-top: 1px solid var(--line);
   padding: 11px 16px; cursor: pointer; width: 100%; color: var(--text); font: inherit;
@@ -577,7 +577,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
   .search .btn { padding: 9px 12px; }
   .legend-list { grid-template-columns: 1fr; }
   .game { grid-template-columns: 46px minmax(0, 1fr) 20px 48px; gap: 10px; padding-left: 12px; padding-right: 12px; }
-  .g-date { font-size: 12px; }
+  .g-date { font-size: 12px; white-space: normal; }
   .g-tc-txt, .g-moves, .g-mine, .g-how { display: none; }
   .g-record { grid-template-columns: auto minmax(0, 1fr); }
   .g-record > .small { grid-column: 1 / -1; }
