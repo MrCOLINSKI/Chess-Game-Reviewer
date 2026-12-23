@@ -395,6 +395,32 @@ pub async fn games_within(
     }
 }
 
+/// The list `month` again if it may have new games since `known` was loaded, else `None`.
+/// Lichess streams a list slowly and in full each time, so its newest game is asked for
+/// first; chess.com's list comes back as "not changed" without its contents.
+pub async fn new_games(
+    site: Site,
+    month: &Month,
+    user: &str,
+    known: &[GameSummary],
+) -> Result<Option<Arc<Vec<GameSummary>>>, ApiError> {
+    if site == Site::Lichess && !known.is_empty() {
+        let url = lichess::newest_url(&chesscom::clean_username(user));
+        let newest = match get_text(site, &url, Ttl::Minutes(0.0)).await {
+            Ok(t) => lichess::parse_games(&t, user).unwrap_or_default(),
+            Err(FetchError::NotFound) => return Ok(None),
+            Err(FetchError::Other(e)) => return Err(ApiError::retryable(e)),
+        };
+        if newest
+            .iter()
+            .all(|n| known.iter().any(|g| g.game.url == n.game.url))
+        {
+            return Ok(None);
+        }
+    }
+    games_within(site, month, user, 0.0).await.map(Some)
+}
+
 /// A month's games if its list is in the cache, however old: a finished game never
 /// changes, so a game opened from the list needs no second request.
 pub fn cached_games(site: Site, month: &Month, user: &str) -> Option<Arc<Vec<GameSummary>>> {

@@ -610,10 +610,25 @@ async fn main() -> anyhow::Result<()> {
             p.wait_for(".game", "rival1", 10).await && !p.exists(".game", "rival2").await,
             "the games so far are listed",
         );
+        p.click(".g-check", "Check for new games").await?;
+        run.check(
+            p.wait_for(".g-check", "Nothing new on chess.com yet", 5)
+                .await,
+            "asked with nothing new, it says so",
+        );
+        // The page stays open and nobody touches it.
+        more.store(true, Relaxed);
+        run.check(
+            p.wait_for(".game", "rival2", 30).await,
+            "a new game shows by itself while the list is open",
+        );
+        more.store(false, Relaxed);
+        p.reload().await?;
+        p.wait_for(".game", "rival1", 10).await;
         more.store(true, Relaxed);
         p.eval(back).await?;
         run.check(
-            p.wait_for(".game", "rival2", 10).await,
+            p.wait_for(".game", "rival2", 5).await,
             "back on the games list, the new game is there",
         );
         more.store(false, Relaxed);

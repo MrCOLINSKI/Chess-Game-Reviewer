@@ -373,6 +373,7 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 .title-tag { background: var(--loss); color: #fff; font-size: 12px; padding: 1px 6px; border-radius: var(--r-sm); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.g-check { margin-left: auto; color: var(--muted); }
 .count { margin: 4px 2px 8px; }
 .list { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .game { display: grid; grid-template-columns: 104px minmax(0, 1fr) 84px 66px 76px 60px; gap: 14px; align-items: center; }

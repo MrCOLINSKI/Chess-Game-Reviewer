@@ -188,40 +188,9 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
             });
         });
     }
-    // Back on the page after playing: new games join the newest month's list.
-    if has_user {
-        let user = user.clone();
-        let back = window_event_listener(leptos::ev::visibilitychange, move |_| {
-            if util::window().document().is_none_or(|d| d.hidden()) {
-                return;
-            }
-            let Some(Some(m)) = selected.try_get_untracked() else {
-                return;
-            };
-            let newest = months
-                .try_with_untracked(|l| matches!(l, Some(Ok(l)) if l.first() == Some(&m)))
-                .unwrap_or(false);
-            if !newest {
-                return;
-            }
-            let user = user.clone();
-            spawn_local(async move {
-                let Ok(now) = api::games_within(site, &m, &user, 0.5).await else {
-                    return;
-                };
-                let same_month = selected.try_get_untracked().flatten().as_ref() == Some(&m);
-                let more = games
-                    .try_with_untracked(
-                        |g| matches!(g, Some(Ok(old)) if last_end(old) != last_end(&now)),
-                    )
-                    .unwrap_or(false);
-                if same_month && more && !now.is_empty() {
-                    let _ = games.try_set(Some(Ok(now)));
-                }
-            });
-        });
-        on_cleanup(move || back.remove());
-    }
+    // New games join the newest month's list by themselves while the page is open.
+    let checked = RwSignal::new(Checked::Idle);
+    let check = watch_new_games(site, user.clone(), month, months, selected, games, checked);
     if has_user {
         let user = user.clone();
         spawn_local(async move {
@@ -346,6 +315,12 @@ pub fn Games(site: Site, user: String, month: Option<(u32, u32)>) -> impl IntoVi
                                     }
                                 }).collect_view()}
                             </div>
+                            // An older month never changes: nothing to look for.
+                            {move || follows(month, months, selected).then(|| view! {
+                                <button class="btn ghost sm g-check" on:click=move |_| check(true)>
+                                    <Ico name="restart"/><span aria-live="polite">{move || checked.get().label(site)}</span>
+                                </button>
+                            })}
                         </div>
                         <GameList site=site games=games retry=retry filter=filter user=user_list selected=selected/>
                     }.into_any()
@@ -509,6 +484,203 @@ fn game_row(site: Site, g: &GameSummary, user: &str, month: &Month) -> impl Into
             <span class="g-date">{short_date(g.game.end_time)}</span>
         </button>
     }
+}
+
+/// What the button that looks for new games says.
+#[derive(Clone, Copy, PartialEq)]
+enum Checked {
+    Idle,
+    /// Asked for with the button (the page's own checks stay quiet).
+    Checking,
+    Nothing,
+    New(usize),
+    Failed,
+}
+
+impl Checked {
+    fn label(self, site: Site) -> String {
+        match self {
+            Checked::Idle => "Check for new games".into(),
+            Checked::Checking => "Checking\u{2026}".into(),
+            Checked::Nothing => format!("Nothing new on {} yet", site.name()),
+            Checked::New(1) => "1 new game".into(),
+            Checked::New(n) => format!("{n} new games"),
+            Checked::Failed => "Couldn\u{2019}t check. Try again".into(),
+        }
+    }
+}
+
+/// Whether the page shows the player's newest games (not an older month picked from the list).
+fn follows(
+    month: Option<(u32, u32)>,
+    months: RwSignal<Option<Result<Vec<Month>, api::ApiError>>>,
+    selected: RwSignal<Option<Month>>,
+) -> bool {
+    let Some(sel) = selected.get() else {
+        return false;
+    };
+    month.is_none()
+        || months.with(|l| matches!(l, Some(Ok(l)) if l.first().is_some_and(|m| *m == sel)))
+}
+
+/// Looks for new games while the page is open: every few seconds, at once when it is looked
+/// at again, and when the returned function is called (`true`: from the button, so the
+/// answer is shown). One request at a time, none while the page is hidden.
+fn watch_new_games(
+    site: Site,
+    user: String,
+    month: Option<(u32, u32)>,
+    months: RwSignal<Option<Result<Vec<Month>, api::ApiError>>>,
+    selected: RwSignal<Option<Month>>,
+    games: RwSignal<GamesState>,
+    checked: RwSignal<Checked>,
+) -> impl Fn(bool) + Copy + Send + Sync + 'static {
+    /// How often to look at each site, a long list (a bigger answer), and after an error.
+    const LICHESS_MS: f64 = 10_000.0;
+    const CHESS_COM_MS: f64 = 20_000.0;
+    const LONG_MS: f64 = 60_000.0;
+    const LONG_LIST: usize = 400;
+    /// Coming back can fire several events at once.
+    const APART_MS: f64 = 2_000.0;
+
+    let user = StoredValue::new(user);
+    let busy = StoredValue::new(false);
+    // The last check (the page's own loading counts as one).
+    let last = StoredValue::new(js_sys::Date::now());
+    let wait = StoredValue::new(CHESS_COM_MS);
+
+    let check = move |asked: bool| {
+        // Gone, still loading, or already looking.
+        let Some(user) = user.try_get_value() else {
+            return;
+        };
+        if asked {
+            let _ = checked.try_set(Checked::Checking);
+        }
+        if busy.try_get_value() != Some(false) {
+            return;
+        }
+        let Some(Some(Ok(list))) = months.try_get_untracked() else {
+            let _ = checked.try_set(Checked::Idle);
+            return;
+        };
+        let known = match games.try_get_untracked() {
+            Some(Some(Ok(g))) => g,
+            Some(Some(Err(_))) => Arc::new(vec![]),
+            _ => {
+                let _ = checked.try_set(Checked::Idle);
+                return;
+            }
+        };
+        busy.set_value(true);
+        last.set_value(js_sys::Date::now());
+        spawn_local(async move {
+            let found = async {
+                // The first game of a month starts a new list on chess.com.
+                let now = js_sys::Date::new_0();
+                let current = (now.get_utc_full_year(), now.get_utc_month() + 1);
+                let mut newest = list.first().cloned();
+                let mut new_list = None;
+                if site == Site::ChessCom
+                    && month.is_none()
+                    && newest.as_ref().is_none_or(|m| (m.year, m.month) != current)
+                {
+                    let fresh = api::archives_within(site, &user, 0.0).await?;
+                    if fresh.first() != newest.as_ref() {
+                        newest = fresh.first().cloned();
+                        new_list = Some(fresh);
+                    }
+                }
+                let Some(m) = newest.filter(|m| month.is_none_or(|ym| ym == (m.year, m.month)))
+                else {
+                    return Ok(None);
+                };
+                let now = api::new_games(site, &m, &user, &known).await?;
+                Ok::<_, api::ApiError>(now.map(|g| (m, new_list, g)))
+            }
+            .await;
+            let _ = busy.try_set_value(false);
+            let _ = last.try_set_value(js_sys::Date::now());
+            let every = match (&found, site) {
+                (Err(_), _) => LONG_MS,
+                (_, Site::Lichess) => LICHESS_MS,
+                _ if known.len() > LONG_LIST => LONG_MS,
+                _ => CHESS_COM_MS,
+            };
+            let _ = wait.try_set_value(every);
+            let asked = checked.try_get_untracked() == Some(Checked::Checking);
+            let say = match found {
+                Err(_) if asked => Checked::Failed,
+                Ok(Some((m, new_list, now)))
+                    if !now.is_empty() && last_end(&now) != last_end(&known) =>
+                {
+                    let new = now
+                        .iter()
+                        .filter(|n| !known.iter().any(|g| g.game.url == n.game.url))
+                        .count();
+                    // The month first: the list reads it when the games change.
+                    if selected.try_get_untracked().flatten().as_ref() != Some(&m) {
+                        let _ = selected.try_set(Some(m));
+                    }
+                    let _ = games.try_set(Some(Ok(now)));
+                    if let Some(l) = new_list {
+                        let _ = months.try_set(Some(Ok(l)));
+                    }
+                    if new == 0 {
+                        Checked::Idle
+                    } else {
+                        Checked::New(new)
+                    }
+                }
+                _ if asked => Checked::Nothing,
+                _ => return,
+            };
+            let _ = checked.try_set(say);
+            set_timeout(
+                move || {
+                    if checked.try_get_untracked() == Some(say) {
+                        let _ = checked.try_set(Checked::Idle);
+                    }
+                },
+                std::time::Duration::from_secs(6),
+            );
+        });
+    };
+
+    let visible = || util::window().document().is_some_and(|d| !d.hidden());
+    let after = move |ms: f64| {
+        last.try_get_value()
+            .is_some_and(|t| js_sys::Date::now() - t >= ms)
+    };
+    let timer = set_interval_with_handle(
+        move || {
+            if visible() && after(wait.try_get_value().unwrap_or(LONG_MS)) {
+                check(false);
+            }
+        },
+        std::time::Duration::from_secs(2),
+    )
+    .ok();
+    let look = move || {
+        if visible() && after(APART_MS) {
+            check(false);
+        }
+    };
+    let shown = window_event_listener(leptos::ev::visibilitychange, move |_| look());
+    // Beside another window the page is never hidden, but it does get the focus back.
+    let focus = window_event_listener(leptos::ev::focus, move |_| look());
+    let online = window_event_listener(leptos::ev::online, move |_| look());
+    on_cleanup(move || {
+        shown.remove();
+        focus.remove();
+        online.remove();
+        if let Some(t) = timer {
+            t.clear();
+        }
+    });
+    // Opened from a copy kept in memory (coming back from a review): look right after.
+    set_timeout(look, std::time::Duration::from_millis(2_500));
+    check
 }
 
 /// How many games a list has and when its latest one ended: different once a new one is in.

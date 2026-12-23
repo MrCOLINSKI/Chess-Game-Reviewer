@@ -58,6 +58,11 @@ pub fn latest(name: &str) -> Month {
     }
 }
 
+/// The address of a player's very latest game: a small request to see if there's a new one.
+pub fn newest_url(name: &str) -> String {
+    games_url(name, "max=1")
+}
+
 pub fn month(name: &str, year: u32, month: u32) -> Month {
     if year == 0 {
         return latest(name);
