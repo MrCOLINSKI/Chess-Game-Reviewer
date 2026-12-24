@@ -1,4 +1,4 @@
-//! Move classification and accuracy (chess.com-style game review).
+//! Move classification and accuracy, from Stockfish's evaluations.
 use crate::book::Book;
 use crate::pgn::Game;
 use crate::score::Score;
@@ -14,16 +14,13 @@ pub struct PosEval {
     pub second: Option<Score>,
 }
 
-/// Plain-curve loss below which a move counts as Best (fitted, see brilliant_bench `classes`).
-pub const BEST_SLACK: f64 = 0.3;
-
 /// Win-chance loss (percentage points) separating Excellent | Good | Inaccuracy | Mistake | Blunder.
-/// Fitted with `rating_scale` to chess.com's labels at ~800 and 2400+ (`brilliant_bench classes`).
-pub const LOSS_THRESHOLDS: [u32; 4] = [3, 6, 12, 25];
+/// The last three are Lichess's open cut-offs; no grade but Brilliant is fitted to any site's labels.
+pub const LOSS_THRESHOLDS: [u32; 4] = [2, 5, 10, 15];
 
-/// Expected points the opponent's error must leave the mover for a Miss: about level or
-/// better (fitted, see brilliant_bench `classes`).
-const MISS_MIN_BEFORE: f64 = 40.0;
+/// Win chances (percent) from which a side counts as winning, and below which as losing.
+const WINNING: f64 = 65.0;
+const LOSING: f64 = 40.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Class {
@@ -203,22 +200,31 @@ pub fn uci_to_move(pos: &Chess, uci: &str) -> Option<Move> {
 /// Why a move is a Miss, as its comment says it (unless it let a forced mate go).
 const MISS_WHY: &str = "it doesn\u{2019}t punish the error";
 
-/// The mildest grade for a move that turns a position without a forced mate into being mated,
-/// or lets the mover's own forced mate go. The win-chance curve is nearly flat when a side is
-/// far ahead, so walking into mate in 1 from -7 would otherwise cost next to nothing.
-/// Chess.com's labels split sharply by the mate's length (`brilliant_bench classes`): up to 3
-/// moves it is a Mistake (allowed) or a Miss (let go), up to 8 mostly Good.
+/// The grade for a move that walks into a forced mate or lets the mover's own go. The
+/// win-chance curve is nearly flat when a side is far ahead, so it can't tell: Lichess's rule
+/// instead goes by the score on the other side of the mate, milder the more lopsided it is.
+/// A mate let go without ending up losing is a Miss.
 pub fn mate_slip(before: Score, after: Score, mover: Color) -> Option<Class> {
-    let mate = |s: Score| match s {
-        Score::Mate { white_wins, moves } => Some((white_wins == (mover == Color::White), moves)),
+    let mates = |s: Score| match s {
+        Score::Mate { white_wins, .. } => Some(white_wins == (mover == Color::White)),
         Score::Cp(_) => None,
     };
-    match (mate(before), mate(after)) {
-        (Some((true, _)), Some((true, _))) | (Some((false, _)), _) => None,
-        (Some((true, 0..=3)), _) => Some(Class::Miss),
-        (_, Some((false, 0..=3))) => Some(Class::Mistake),
-        (Some((true, 4..=8)), _) | (_, Some((false, 4..=8))) => Some(Class::Good),
-        _ => None,
+    let lead = |s: Score| match s {
+        Score::Cp(cp) if mover == Color::White => cp,
+        Score::Cp(cp) => -cp,
+        Score::Mate { .. } => 0,
+    };
+    match (mates(before), mates(after)) {
+        (Some(true), Some(true)) | (Some(false), _) | (None, None | Some(true)) => None,
+        (Some(true), Some(false)) => Some(Class::Blunder),
+        (Some(true), None) if lead(after) > 999 => Some(Class::Inaccuracy),
+        (Some(true), None) if after.win_pct_for(mover) >= LOSING => Some(Class::Miss),
+        (Some(true), None) => Some(Class::Blunder),
+        (None, Some(false)) => Some(match lead(before) {
+            ..-999 => Class::Inaccuracy,
+            -999..-700 => Class::Mistake,
+            _ => Class::Blunder,
+        }),
     }
 }
 
@@ -270,15 +276,14 @@ fn engine_free_classes(game: &Game) -> Vec<Option<Class>> {
 }
 
 /// Per position: whether a deep search can change the review. A position
-/// only feeds the grades of the move into it, the move out of it and (for a
-/// Great move) the move after that, so if all are graded without the engine,
-/// a rough eval will do.
+/// only feeds the grades of the move into it and the move out of it, so if both are
+/// graded without the engine, a rough eval will do.
 pub fn needs_deep_eval(game: &Game) -> Vec<bool> {
     let free = engine_free_classes(game);
     let graded = |i: usize| free[i].is_none();
     let n = free.len();
     (0..=n)
-        .map(|i| (i > 0 && graded(i - 1)) || (i < n && graded(i)) || (i + 1 < n && graded(i + 1)))
+        .map(|i| (i > 0 && graded(i - 1)) || (i < n && graded(i)))
         .collect()
 }
 
@@ -288,13 +293,6 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
     let n = game.moves.len();
     let mut moves: Vec<Option<MoveReview>> = Vec::with_capacity(n);
     let mut prev_class: Option<Class> = None;
-    let rating = |key| {
-        game.header(key)
-            .and_then(|r| r.trim().parse::<u32>().ok())
-            .filter(|&r| r > 0)
-    };
-    let (white_elo, black_elo) = (rating("WhiteElo"), rating("BlackElo"));
-
     #[allow(clippy::needless_range_loop)] // i indexes moves, positions and evals
     for i in 0..n {
         let before = &game.positions[i];
@@ -307,16 +305,9 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             continue;
         };
 
-        // Classes use expected points scaled to the mover's rating (accuracy stays on the plain curve).
-        let elo = if color == Color::White {
-            white_elo
-        } else {
-            black_elo
-        };
-        let wp_before = eb.score.expected_pct_for(color, elo);
-        let wp_after = ea.score.expected_pct_for(color, elo);
+        let wp_before = eb.score.win_pct_for(color);
+        let wp_after = ea.score.win_pct_for(color);
         let loss = (wp_before - wp_after).max(0.0);
-        let plain_loss = (eb.score.win_pct_for(color) - ea.score.win_pct_for(color)).max(0.0);
         let is_best = eb.best.as_deref() == Some(pm.uci.as_str());
         let best_move = eb.best.as_deref().and_then(|u| uci_to_move(before, u));
 
@@ -324,8 +315,7 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
             c
         } else {
             let [ex, good, inacc, mist] = LOSS_THRESHOLDS.map(f64::from);
-            // Chess.com's deeper engine often prefers a move ours scores a hair lower.
-            let mut c = if is_best || plain_loss < BEST_SLACK {
+            let mut c = if is_best || game.positions[i + 1].is_checkmate() {
                 Class::Best
             } else if loss < ex {
                 Class::Excellent
@@ -348,15 +338,12 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
                 };
             }
 
-            // Miss: the opponent's error (a Miss is one too) gave you a chance and you let it
-            // go. Falling into a clearly lost position instead stays a Mistake/Blunder.
+            // Miss: the opponent's error left you winning and you let it go. Ending up losing
+            // instead stays a Mistake or a Blunder.
             if matches!(c, Class::Mistake | Class::Blunder)
-                && matches!(
-                    prev_class,
-                    Some(Class::Mistake | Class::Blunder | Class::Miss)
-                )
-                && wp_before >= MISS_MIN_BEFORE
-                && wp_after >= 20.0
+                && matches!(prev_class, Some(Class::Mistake | Class::Blunder))
+                && wp_before >= WINNING
+                && wp_after >= LOSING
             {
                 c = Class::Miss;
             }
@@ -365,36 +352,16 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
                 .is_some_and(|f| f.probability() >= crate::brilliant::THRESHOLD);
             if brilliant {
                 c = Class::Brilliant;
-            } else if is_best && eb.second.is_some() {
-                let great = crate::great::Features {
-                    best: wp_before,
-                    second: eb.second.map(|s| {
-                        (
-                            s.expected_pct_for(color, elo),
-                            s.expected_pct_for(color, None),
-                        )
-                    }),
-                    best_plain: eb.score.expected_pct_for(color, None),
-                    prev: (i > 0)
-                        .then(|| evals[i - 1].as_ref())
-                        .flatten()
-                        .map(|e| e.score.expected_pct_for(color, elo)),
-                    recapture: i > 0
-                        && game.moves[i - 1].mv.is_capture()
-                        && pm.mv.is_capture()
-                        && game.moves[i - 1].mv.to() == pm.mv.to(),
-                    in_check: before.is_check(),
-                    capture: pm.mv.is_capture(),
-                    gives_check: game.positions[i + 1].is_check(),
-                    legal_moves: before.legal_moves().len(),
-                    lead: crate::brilliant::material(before, color)
-                        - crate::brilliant::material(before, !color),
-                    prev_error: matches!(
-                        prev_class,
-                        Some(Class::Mistake | Class::Blunder | Class::Miss)
-                    ),
-                };
-                if great.probability() >= crate::great::THRESHOLD {
+            } else if is_best && wp_before >= LOSING {
+                // Great: every other move would be a blunder. Taking back isn't hard to find.
+                let recapture = i > 0
+                    && game.moves[i - 1].mv.is_capture()
+                    && pm.mv.is_capture()
+                    && game.moves[i - 1].mv.to() == pm.mv.to();
+                let only_move = eb
+                    .second
+                    .is_some_and(|s| wp_before - s.win_pct_for(color) >= mist);
+                if only_move && !recapture {
                     c = Class::Great;
                 }
             }
@@ -406,7 +373,7 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
         let accuracy = if is_best || free[i].is_some() {
             100.0
         } else {
-            move_accuracy(plain_loss)
+            move_accuracy(loss)
         };
         // Written like the played move, with "+" or "#", only where the comment names it.
         let best_san = best_move
@@ -532,13 +499,30 @@ mod tests {
     }
 
     #[test]
-    fn expected_points_scale_with_rating() {
-        let s = Score::Cp(200);
-        let low = s.expected_pct_for(Color::White, Some(800));
-        let mid = s.expected_pct_for(Color::White, None);
-        let high = s.expected_pct_for(Color::White, Some(2400));
-        assert!(low < mid && mid < high, "{low} {mid} {high}");
-        assert_eq!(mid, s.win_pct_for(Color::White));
+    fn grades_ignore_the_players_rating() {
+        let run = |elo: &str| {
+            let g = parse(&format!(
+                "[WhiteElo \"{elo}\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]\n\n1. Kd2 *"
+            ))
+            .unwrap();
+            // 0.0 to each score: 1, 4, 7, 14 and 19 points of win chance.
+            [-15, -45, -80, -155, -220].map(|after| {
+                let evals = [ev(0, "e2e4"), ev(after, "e8f7")];
+                review(&g, &evals).moves[0].as_ref().unwrap().class
+            })
+        };
+        let grades = run("800");
+        assert_eq!(
+            grades,
+            [
+                Class::Excellent,
+                Class::Good,
+                Class::Inaccuracy,
+                Class::Mistake,
+                Class::Blunder
+            ]
+        );
+        assert_eq!(grades, run("2500"));
     }
 
     #[test]
@@ -547,8 +531,8 @@ mod tests {
         let d = needs_deep_eval(&g);
         assert_eq!(d.len(), 9);
         assert!(!d[0] && !d[5]);
-        // Position 6 feeds the Great check of the graded move out of position 7.
-        assert!(d[6] && d[7] && d[8]);
+        // Only the graded move, 4... Qh4, needs its two positions searched deeply.
+        assert!(!d[6] && d[7] && d[8]);
     }
 
     #[test]
@@ -650,28 +634,35 @@ mod tests {
     fn mates_in_lopsided_positions() {
         let mate = |white_wins, moves| Score::Mate { white_wins, moves };
         let (w, b) = (Color::White, Color::Black);
-        // Allowing a quick mate is a mistake however lost the position was.
+        // Allowing one: the more lost already, the milder.
         assert_eq!(
-            mate_slip(Score::Cp(-900), mate(false, 1), w),
-            Some(Class::Mistake)
+            mate_slip(Score::Cp(-1200), mate(false, 1), w),
+            Some(Class::Inaccuracy)
         );
         assert_eq!(
             mate_slip(Score::Cp(900), mate(true, 3), b),
             Some(Class::Mistake)
         );
         assert_eq!(
-            mate_slip(Score::Cp(-900), mate(false, 6), w),
-            Some(Class::Good)
+            mate_slip(Score::Cp(-300), mate(false, 6), w),
+            Some(Class::Blunder)
         );
-        assert_eq!(mate_slip(Score::Cp(-900), mate(false, 12), w), None);
-        // Letting your own go.
+        // Letting your own go: the more still winning, the milder.
         assert_eq!(
-            mate_slip(mate(true, 2), Score::Cp(900), w),
+            mate_slip(mate(true, 2), Score::Cp(1200), w),
+            Some(Class::Inaccuracy)
+        );
+        assert_eq!(
+            mate_slip(mate(false, 5), Score::Cp(-300), b),
             Some(Class::Miss)
         );
         assert_eq!(
-            mate_slip(mate(false, 5), Score::Cp(-900), b),
-            Some(Class::Good)
+            mate_slip(mate(true, 2), Score::Cp(-300), w),
+            Some(Class::Blunder)
+        );
+        assert_eq!(
+            mate_slip(mate(true, 2), mate(false, 2), w),
+            Some(Class::Blunder)
         );
         // Still mating, or mated either way.
         assert_eq!(mate_slip(mate(true, 1), mate(true, 4), w), None);
@@ -696,26 +687,6 @@ mod tests {
             .map(|m| m.unwrap().class)
             .collect();
         assert_eq!(c, [Class::Best, Class::Mistake, Class::Miss]);
-    }
-
-    #[test]
-    fn miss_after_a_miss() {
-        // Both sides in turn let a chance go: the second one is a miss too.
-        let g =
-            parse("[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]\n\n1. e4 Kd7 2. Kd2 Kd6 *").unwrap();
-        let evals = vec![
-            ev(0, "e2e4"),
-            ev(0, "e8f7"),
-            ev(600, "e1f2"),
-            ev(-150, "d7e6"),
-            ev(100, "d2d3"),
-        ];
-        let c: Vec<_> = review(&g, &evals)
-            .moves
-            .into_iter()
-            .map(|m| m.unwrap().class)
-            .collect();
-        assert_eq!(c, [Class::Best, Class::Blunder, Class::Miss, Class::Miss]);
     }
 
     #[test]

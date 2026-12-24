@@ -9,23 +9,10 @@ pub enum Score {
     Mate { white_wins: bool, moves: u32 },
 }
 
-/// Winning chances in percent for the side an eval of `cp` favours: the lichess curve,
-/// made steeper by `scale` (1.0 is the plain curve).
-fn win_curve(cp: i32, scale: f64) -> f64 {
+/// Winning chances in percent for the side an eval of `cp` favours: the lichess curve.
+fn win_curve(cp: i32) -> f64 {
     let cp = cp.clamp(-1000, 1000) as f64;
-    50.0 + 50.0 * (2.0 / (1.0 + (-0.00368208 * scale * cp).exp()) - 1.0)
-}
-
-/// Steepness of the expected-points curve for a player rating, fitted to chess.com's own
-/// labels (tools/src/bin/brilliant_bench.rs `classes`): about 0.75-0.8 around 800,
-/// the plain curve at 1500, and 2.7 for 2400+ (flat from there up to 3200).
-pub fn rating_scale(r: u32) -> f64 {
-    let r = r as f64;
-    if r <= 1500.0 {
-        (0.6 + 0.4 * r / 1500.0).max(0.75)
-    } else {
-        (1.0 + (r - 1500.0) * 1.7 / 900.0).min(2.7)
-    }
+    50.0 + 50.0 * (2.0 / (1.0 + (-0.00368208 * cp).exp()) - 1.0)
 }
 
 impl Score {
@@ -49,7 +36,7 @@ impl Score {
     /// Winning chances for White in percent (0..=100), lichess model.
     pub fn white_win_pct(self) -> f64 {
         match self {
-            Score::Cp(cp) => win_curve(cp, 1.0),
+            Score::Cp(cp) => win_curve(cp),
             Score::Mate { white_wins, .. } => {
                 if white_wins {
                     100.0
@@ -60,21 +47,7 @@ impl Score {
         }
     }
 
-    /// Expected points for `color` in percent, scaled to the player's rating: a stronger player
-    /// converts the same advantage more reliably, so a given eval swing costs them more.
-    /// 1500 (or no rating) is the plain lichess curve.
-    pub fn expected_pct_for(self, color: Color, rating: Option<u32>) -> f64 {
-        let w = match self {
-            Score::Cp(cp) => win_curve(cp, rating.map_or(1.0, rating_scale)),
-            Score::Mate { .. } => self.white_win_pct(),
-        };
-        if color == Color::White {
-            w
-        } else {
-            100.0 - w
-        }
-    }
-
+    /// Winning chances for `color` in percent.
     pub fn win_pct_for(self, color: Color) -> f64 {
         let w = self.white_win_pct();
         if color == Color::White {

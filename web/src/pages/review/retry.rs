@@ -8,7 +8,7 @@ use crate::ui::icons::Ico;
 use crate::ui::sound;
 use leptos::prelude::*;
 use review_core::pgn::{move_squares, Game};
-use review_core::retry::{good_enough, rating, worth_a_second_look};
+use review_core::retry::{good_enough, worth_a_second_look};
 use review_core::review::{uci_to_move, PosEval, Review};
 use review_core::score::Score;
 use shakmaty::{san::San, Chess, Color, Move, Position};
@@ -31,8 +31,6 @@ pub struct Spot {
     /// The engine's best move and the position's evaluation, when known.
     pub best: Option<Move>,
     pub score: Option<Score>,
-    /// The player's rating, when known: a try is judged as the review graded the game.
-    pub rating: Option<u32>,
     /// "mistake", "blunder"...
     pub grade: String,
     /// "23." or "23...".
@@ -65,7 +63,6 @@ pub fn game_spots(
                 played_san: game.moves[p - 1].san.clone(),
                 best,
                 score: e.map(|e| e.score),
-                rating: rating(game, pos.turn()),
                 grade: review
                     .moves
                     .get(p - 1)
@@ -226,13 +223,13 @@ pub fn RetryMistakes(
                 // with the engine's own move searched just as deep, before calling it wrong.
                 if let (Ok(s), Some(best)) = (&r, sp.best) {
                     if token.try_get_value() == Some(t)
-                        && !good_enough(best_score, *s, mover, sp.rating)
-                        && worth_a_second_look(best_score, *s, mover, sp.rating)
+                        && !good_enough(best_score, *s, mover)
+                        && worth_a_second_look(best_score, *s, mover)
                     {
                         let mut p = pos.clone();
                         p.play_unchecked(best);
                         match check(p).await {
-                            Ok(b) if good_enough(b, *s, mover, sp.rating) => best_score = b,
+                            Ok(b) if good_enough(b, *s, mover) => best_score = b,
                             Ok(_) => {}
                             Err(e) => r = Err(e),
                         }
@@ -242,7 +239,7 @@ pub fn RetryMistakes(
                     return;
                 }
                 match r {
-                    Ok(s) if good_enough(best_score, s, mover, sp.rating) => {
+                    Ok(s) if good_enough(best_score, s, mover) => {
                         st.set(St::Right(false));
                         record(true);
                         sound::play("solved");

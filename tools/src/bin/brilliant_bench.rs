@@ -5,7 +5,7 @@
 //! the engine in `STOCKFISH` (MultiPV 3, fresh hash, fixed depth), and the raw lines are
 //! cached per game, so the scoring pass can be re-run instantly.
 //!
-//! `RATINGS=ratings.csv` (`id,welo,belo`) gives the players' ratings, which the grades depend on.
+//! `RATINGS=ratings.csv` (`id,welo,belo`) gives the players' ratings (for the `elo` column).
 //! `SWAP_MISS_BLUNDER=1` is needed for the 77,696-move strong-player set: it has the names of
 //! those two classes the wrong way round (its "misses" start level and end lost).
 //!
