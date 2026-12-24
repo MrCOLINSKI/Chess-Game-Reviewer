@@ -12,6 +12,16 @@ fn rect_of(el: &web_sys::Element) -> Rect {
     (r.left(), r.top(), r.width())
 }
 
+/// The dragged piece's style: centred on the pointer.
+fn ghost_style((left, top, size): Rect, x: f64, y: f64) -> String {
+    let s = size / 8.0;
+    format!(
+        "width:{s}px;height:{s}px;transform:translate3d({}px,{}px,0) scale(1.12)",
+        x - left - s / 2.0,
+        y - top - s / 2.0
+    )
+}
+
 /// The square under a point, or None off the board.
 fn square_from((left, top, size): Rect, x: f64, y: f64, flipped: bool) -> Option<u8> {
     if size <= 0.0 {
@@ -209,8 +219,8 @@ pub fn PlayBoard(
     let grabbing = StoredValue::new(false);
     // The board's rectangle, measured once per press.
     let rect = StoredValue::new((0.0, 0.0, 0.0));
-    // The dragged piece's sprite id and size; its position is set on the element directly.
-    let ghost = RwSignal::new(None::<(String, f64)>);
+    // The dragged piece's sprite id and first position; then it's moved on the element directly.
+    let ghost = RwSignal::new(None::<(String, String)>);
     let ghost_el = NodeRef::<leptos::svg::Svg>::new();
     let cursor = RwSignal::new(None::<u8>);
     // Space is down on the board: a button focused before it's let go would be clicked by
@@ -231,20 +241,8 @@ pub fn PlayBoard(
         piece_at.run(sq).is_some_and(|id| id.starts_with(c))
     };
     let place_ghost = move |x: f64, y: f64| {
-        // Also runs a frame later, when the board may have gone.
-        let Some((left, top, size)) = rect.try_get_value() else {
-            return;
-        };
-        if let Some(el) = ghost_el.try_get_untracked().flatten() {
-            let s = size / 8.0;
-            let _ = el.set_attribute(
-                "style",
-                &format!(
-                    "width:{s}px;height:{s}px;transform:translate({}px,{}px) scale(1.12)",
-                    x - left - s / 2.0,
-                    y - top - s / 2.0
-                ),
-            );
+        if let Some(el) = ghost_el.get_untracked() {
+            let _ = el.set_attribute("style", &ghost_style(rect.get_value(), x, y));
         }
     };
 
@@ -285,11 +283,14 @@ pub fn PlayBoard(
                 return;
             }
             lifted.set(Some(from));
-            if let Some(id) = piece_at.run(from) {
-                ghost.set(Some((id, rect.get_value().2 / 8.0)));
+            // The page may have moved since the press (a message above the board).
+            if let Some(el) = board_el(&ev) {
+                rect.set_value(rect_of(&el));
             }
-            // The ghost is drawn on the next tick; place it then.
-            request_animation_frame(move || place_ghost(x, y));
+            if let Some(id) = piece_at.run(from) {
+                ghost.set(Some((id, ghost_style(rect.get_value(), x, y))));
+            }
+            return;
         }
         place_ghost(x, y);
     };
@@ -309,6 +310,9 @@ pub fn PlayBoard(
         press.set_value(None);
         let dragged = lifted.get_untracked().is_some();
         ghost.set(None);
+        if let Some(el) = board_el(&ev) {
+            rect.set_value(rect_of(&el));
+        }
         let to = square_from(
             rect.get_value(),
             ev.client_x() as f64,
@@ -520,12 +524,19 @@ pub fn PlayBoard(
         }));
     });
 
+    let face = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        if let Some(f) = face.get() {
+            html.with(|h| super::patch::redraw(&f, h));
+        }
+    });
+
     view! {
         <div class="play-board">
             // Input goes to a layer that is never redrawn: a touch whose target is replaced
             // mid-gesture loses its later touch events, so it could not stop the scroll.
             <div class="board pz-board">
-                <div class="board-face" inner_html=move || html.get()></div>
+                <div class="board-face" node_ref=face></div>
                 <div class="board-hit" node_ref=hit tabindex="0" role="application"
                     aria-label="Board: arrow keys move, Enter picks up or drops a piece"
                     on:pointerdown=down on:pointermove=moved on:pointerup=up on:pointercancel=cancel
@@ -535,9 +546,9 @@ pub fn PlayBoard(
                 {picker}
             </div>
             <span class="visually-hidden" aria-live="polite">{move || said.get()}</span>
-            {move || ghost.get().map(|(id, size)| view! {
+            {move || ghost.get().map(|(id, style)| view! {
                 <svg class="drag-ghost" viewBox="0 0 40 40" node_ref=ghost_el
-                    style=format!("width:{size}px;height:{size}px")
+                    style=style
                     inner_html=format!(r##"<use href="#{id}"/>"##)></svg>
             })}
         </div>

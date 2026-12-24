@@ -380,11 +380,18 @@ async fn main() -> anyhow::Result<()> {
                 && p.text(".crs-mistakes").await.contains("1 mistake"),
             "a second wrong try shows the hint, still one mistake",
         );
-        p.play(scope, "e2e4", false).await?;
+        // Dragged this time. Pieces that don't move are never redrawn (it made them flash).
+        p.eval("(() => { window.keep = [...document.querySelectorAll('.board-face use')]; })()")
+            .await?;
+        p.drag(scope, "e2", "e4", false).await?;
         run.check(
             p.wait_for(".crs-toolbar .pz-tool:not([disabled])", "Hint", 10)
                 .await,
             "the right move goes on",
+        );
+        run.check(
+            p.until_js(5, "(() => { const at = [...document.querySelectorAll('.board-face use')].map(e => e.getAttribute('transform')); return at.length === 32 && new Set(at).size === 32 && keep.filter(e => e.isConnected).length === 30 && !document.querySelector('.drag-ghost'); })()").await,
+            "only the moved pieces were redrawn",
         );
         let errors = p.errors();
         run.check(errors.is_empty(), format!("no page errors {errors:?}"));

@@ -1,4 +1,5 @@
 //! The chess board: piece sets, the drawn board and graph (`svg`), and the playable board (`play`).
+mod patch;
 mod play;
 mod svg;
 use leptos::prelude::*;
