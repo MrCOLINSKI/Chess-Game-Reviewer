@@ -704,9 +704,11 @@ label.acct-pic:focus-within { outline: 2px solid var(--accent); outline-offset: 
 /* draggable board */
 .play-board { position: relative; width: 100%; }
 .pz-board { position: relative; }
-.board-face { width: 100%; height: 100%; }
+/* On its own, apart from the piece dragged over it. */
+.board-face { width: 100%; height: 100%; contain: layout paint style; pointer-events: none; }
 .board-hit { position: absolute; inset: 0; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
 .drag-ghost { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 5; will-change: transform; }
+.drag-ghost svg { display: block; width: 100%; height: 100%; }
 .board-hit:focus { outline: none; }
 .board-hit:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
 .board-cursor { display: none; position: absolute; width: 12.5%; height: 12.5%; pointer-events: none; box-shadow: inset 0 0 0 3px var(--primary), inset 0 0 0 5px rgba(255,255,255,.7); }

@@ -221,7 +221,10 @@ pub fn PlayBoard(
     let rect = StoredValue::new((0.0, 0.0, 0.0));
     // The dragged piece's sprite id and first position; then it's moved on the element directly.
     let ghost = RwSignal::new(None::<(String, String)>);
-    let ghost_el = NodeRef::<leptos::svg::Svg>::new();
+    let ghost_el = NodeRef::<leptos::html::Div>::new();
+    // Where the pointer is now, and whether the next frame will put the piece there.
+    let pointer = StoredValue::new((0.0, 0.0));
+    let frame_due = StoredValue::new(false);
     let cursor = RwSignal::new(None::<u8>);
     // Space is down on the board: a button focused before it's let go would be clicked by
     // its release, so the promotion picker takes focus only then.
@@ -240,9 +243,14 @@ pub fn PlayBoard(
         };
         piece_at.run(sq).is_some_and(|id| id.starts_with(c))
     };
-    let place_ghost = move |x: f64, y: f64| {
+    // Moved once per frame, not on every pointer event: a fast mouse sends a thousand a second.
+    let place_ghost = move || {
+        let (Some((x, y)), Some(rect)) = (pointer.try_get_value(), rect.try_get_value()) else {
+            return;
+        };
+        frame_due.set_value(false);
         if let Some(el) = ghost_el.get_untracked() {
-            let _ = el.set_attribute("style", &ghost_style(rect.get_value(), x, y));
+            let _ = el.set_attribute("style", &ghost_style(rect, x, y));
         }
     };
 
@@ -266,6 +274,10 @@ pub fn PlayBoard(
         }
         grabbing.set_value(true);
         ev.prevent_default();
+        // As a press anywhere else would do; the browser doesn't once it's prevented.
+        if let Some(s) = crate::util::window().get_selection().ok().flatten() {
+            let _ = s.remove_all_ranges();
+        }
         let _ = el.set_pointer_capture(ev.pointer_id());
         let was_selected = selected.get_untracked() == Some(sq);
         if !was_selected {
@@ -292,7 +304,11 @@ pub fn PlayBoard(
             }
             return;
         }
-        place_ghost(x, y);
+        pointer.set_value((x, y));
+        if !frame_due.get_value() {
+            frame_due.set_value(true);
+            request_animation_frame(place_ghost);
+        }
     };
     let up = move |ev: PointerEvent| {
         grabbing.set_value(false);
@@ -547,9 +563,9 @@ pub fn PlayBoard(
             </div>
             <span class="visually-hidden" aria-live="polite">{move || said.get()}</span>
             {move || ghost.get().map(|(id, style)| view! {
-                <svg class="drag-ghost" viewBox="0 0 40 40" node_ref=ghost_el
-                    style=style
-                    inner_html=format!(r##"<use href="#{id}"/>"##)></svg>
+                <div class="drag-ghost" node_ref=ghost_el style=style>
+                    <svg viewBox="0 0 40 40" inner_html=format!(r##"<use href="#{id}"/>"##)></svg>
+                </div>
             })}
         </div>
     }
