@@ -121,7 +121,7 @@ fn quiet_note(before: &Chess, mv: &Move, to: Square, role: Role) -> String {
                 ('d' | 'e', 2) if first && lets_out => {
                     "Supports the centre and opens a path for a bishop."
                 }
-                ('d' | 'e' | 'c' | 'f', 2) => "Supports the centre.",
+                ('c'..='f', 2) => "Supports the centre.",
                 ('d' | 'e', 4) => "Gains space in the centre.",
                 ('c' | 'f', 3) => "Hits the centre from the side.",
                 ('b' | 'g', 2) if lets_out => "Makes room to fianchetto the bishop.",
