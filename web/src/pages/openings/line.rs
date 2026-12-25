@@ -1,6 +1,6 @@
 //! One opening line: watch it, practise it move by move, or play on against Stockfish.
 use super::also_book;
-use super::book::{blurb, learned_lines, numbered, unique};
+use super::book::{blurb, home, learned_lines, numbered, unique};
 use super::game::{elo_picker, next_lines, parent, Game};
 use super::rows::{line_row, same_name};
 use super::trainer::{depth_label, reply, tick, Mode};
@@ -387,10 +387,7 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let (back, back_label) = if crate::app::came_from() == Some(Route::Openings) {
         (Route::Openings, "Openings")
     } else {
-        (
-            Route::OpeningFamily(line.family().to_string()),
-            line.family(),
-        )
+        (Route::OpeningFamily(home(index).to_string()), home(index))
     };
 
     view! {

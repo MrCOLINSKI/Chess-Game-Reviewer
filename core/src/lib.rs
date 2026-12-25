@@ -4,6 +4,7 @@ pub mod brilliant;
 pub mod cache;
 pub mod chesscom;
 pub mod course;
+pub mod family;
 pub mod lichess;
 pub mod linked;
 pub mod mistakes;

@@ -1,11 +1,12 @@
 //! Building blocks of the lists: line rows, board thumbnails, featured cards and a
 //! family's variation groups.
-use super::book::{families, find, numbered, unique};
+use super::book::{find, games, numbered, percent, unique, Family};
 use crate::app::{go, Route};
 use crate::ui::board::{board_svg, BoardState};
 use crate::ui::icons::Ico;
 use leptos::prelude::*;
 use review_core::book::{lines, Line};
+use review_core::family::{group, place};
 use review_core::pgn::move_squares;
 use shakmaty::{Chess, Color, Move};
 
@@ -56,119 +57,93 @@ pub(super) fn line_row(i: usize, done: bool) -> impl IntoView {
     }
 }
 
-/// The variation a line belongs to within its family: "Najdorf Variation" for
-/// "Sicilian Defense: Najdorf Variation, English Attack"; `None` for the family's main line.
-fn group_of(l: &Line) -> Option<&'static str> {
-    l.variation()
-        .map(|v| v.split(',').next().unwrap_or(v).trim())
+/// A variation of a family with everything under it.
+struct Group {
+    name: String,
+    /// Its openings and what each is called in the group, the one played most first.
+    lines: Vec<(usize, String)>,
+    /// Counted games that were one of them.
+    games: u64,
 }
 
-/// A variation group of a family: its name (`None` for the family's own lines), the moves
-/// of its shortest line, and the lines listed under it.
-type Group = (Option<&'static str>, String, Vec<usize>);
-
-/// Every family's groups as the family page lists them, worked out once.
-pub(super) fn grouped() -> &'static std::collections::HashMap<&'static str, Vec<Group>> {
-    static G: std::sync::OnceLock<std::collections::HashMap<&'static str, Vec<Group>>> =
-        std::sync::OnceLock::new();
-    G.get_or_init(|| {
-        families()
-            .iter()
-            .map(|(f, idx)| (*f, groups_of(idx)))
-            .collect()
-    })
-}
-
-/// The lines a family page lists: what its card counts.
-pub(super) fn shown(fam: &str) -> impl Iterator<Item = usize> + '_ {
-    grouped()
-        .get(fam)
-        .into_iter()
-        .flatten()
-        .flat_map(|(_, _, v)| v.iter().copied())
-}
-
-fn groups_of(idx: &[usize]) -> Vec<Group> {
-    let mut groups: Vec<(Option<&'static str>, Vec<usize>)> = Vec::new();
-    for &i in idx {
-        let g = group_of(&lines()[i]);
-        match groups.iter_mut().find(|(k, _)| *k == g) {
-            Some((_, v)) => v.push(i),
-            None => groups.push((g, vec![i])),
-        }
+/// A family's variations, the one played most first. The opening the family is named for is
+/// not among them when the page starts with it.
+fn groups(fam: &Family) -> Vec<Group> {
+    let main = fam.main();
+    let mut out: Vec<Group> = Vec::new();
+    for &i in &fam.lines {
+        let sub = match place(lines()[i].name).1 {
+            Some(sub) => sub,
+            None if i == main => continue,
+            None => fam.name.into(),
+        };
+        let (name, rest) = group(&sub);
+        let slot = out.iter().position(|g| g.name == name).unwrap_or_else(|| {
+            out.push(Group {
+                name: name.to_string(),
+                lines: Vec::new(),
+                games: 0,
+            });
+            out.len() - 1
+        });
+        // The variation itself goes by its name.
+        let label = rest.map_or_else(|| name.to_string(), |r| r.into_owned());
+        out[slot].lines.push((i, label));
+        out[slot].games += games(i);
     }
-    for (_, v) in groups.iter_mut() {
-        v.sort_by_key(|&i| (lines()[i].moves.len(), i));
+    for g in &mut out {
+        g.lines.sort_by_key(|&(i, _)| {
+            let l = &lines()[i];
+            (std::cmp::Reverse(l.reached), l.moves.len(), i)
+        });
     }
-    // Only named lines: the family's bare "main line" goes when it has variations, and so
-    // does each variation's own entry when it has named sub-lines.
-    if groups.len() > 1 {
-        groups.retain(|(g, _)| g.is_some());
-    }
-    let mut groups: Vec<(Option<&'static str>, String, Vec<usize>)> = groups
-        .into_iter()
-        .map(|(g, mut v)| {
-            let head = &lines()[v[0]];
-            let preview = numbered(&head.moves[..head.moves.len().min(8)]);
-            if g.is_some() && v.len() > 1 {
-                v.retain(|&i| lines()[i].variation().is_some_and(|x| x.contains(',')));
-            }
-            (g, preview, v)
-        })
-        .collect();
-    groups.sort_by_key(|(g, _, v)| (std::cmp::Reverse(v.len()), *g));
-    groups
+    out.sort_by(|a, b| b.games.cmp(&a.games).then_with(|| a.name.cmp(&b.name)));
+    out
 }
 
-/// One family's openings, each variation a collapsible group with its sub-lines.
+/// One family's openings by variation, each a collapsible group with its sub-lines.
 pub(super) fn family_groups(
-    fam: &'static str,
+    fam: &'static Family,
     done: &std::collections::HashSet<usize>,
 ) -> impl IntoView {
-    let groups: &'static [Group] = grouped().get(fam).map(Vec::as_slice).unwrap_or_default();
-    let total: usize = groups.iter().map(|(_, _, v)| v.len()).sum();
+    let total = fam.lines.len();
+    let groups = groups(fam);
     let single = groups.len() == 1;
     // Groups left open, so Back from a line finds the family as it was.
     let opened = crate::util::session_get("op_open").unwrap_or_default();
     let rows = groups
-        .iter()
-        .map(|(g, preview, v)| {
-            let (g, preview) = (*g, preview.clone());
-            let n = v.len();
-            let got = v.iter().filter(|i| done.contains(i)).count();
-            // A group down to one line is that line: name it fully ("Najdorf Variation,
-            // English Attack"), not just the group it would have opened.
-            let title = if n == 1 && !single {
-                lines()[v[0]].variation().or(g).unwrap_or(fam).to_string()
-            } else {
-                g.unwrap_or(fam).to_string()
-            };
-            let items = v
-                .iter()
-                .map(|&i| {
-                    let l = &lines()[i];
-                    let label = match l.variation().and_then(|x| x.split_once(',')) {
-                        Some((_, sub)) => sub.trim().to_string(),
-                        None if g.is_some() => g.unwrap_or(fam).to_string(),
-                        None => fam.to_string(),
-                    };
-                    sub_row(i, label, done.contains(&i))
-                })
-                .collect_view();
-            if n == 1 && !single {
-                let i = v[0];
+        .into_iter()
+        .map(|g| {
+            let n = g.lines.len();
+            let share = percent(g.games, fam.games);
+            // A group of one line is that line: name it fully ("Najdorf Variation, English
+            // Attack"), not just the group it would have opened.
+            if let [(i, _)] = g.lines[..] {
+                let title = place(lines()[i].name)
+                    .1
+                    .map_or_else(|| fam.name.to_string(), |s| s.into_owned());
                 let mark = done.contains(&i);
                 return view! {
                     <button class="op-group op-group-one" on:click=move |_| go(Route::Opening(i, false))>
                         <span class="op-group-ico">{mark.then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}</span>
                         <span class="op-group-name">{title}</span>
                         <span class="op-moves">{numbered(&lines()[i].moves)}</span>
-                        <span class="op-eco">{lines()[i].eco}</span>
+                        <span class="muted small op-group-n">"1 line"</span>
+                        <span class="op-share">{share}</span>
                     </button>
                 }
                 .into_any();
             }
-            let key = format!("{fam}/{title}");
+            // The moves of its shortest line.
+            let head = g.lines.iter().map(|&(i, _)| &lines()[i].moves).min_by_key(|m| m.len());
+            let preview = head.map(|m| numbered(&m[..m.len().min(10)]));
+            let got = g.lines.iter().filter(|(i, _)| done.contains(i)).count();
+            let items = g
+                .lines
+                .into_iter()
+                .map(|(i, label)| sub_row(i, label, done.contains(&i)))
+                .collect_view();
+            let key = format!("{}/{}", fam.name, g.name);
             let open = single || opened.lines().any(|l| l == key);
             view! {
                 <details class="op-group" open=open on:toggle=move |ev| {
@@ -181,9 +156,10 @@ pub(super) fn family_groups(
                     crate::util::session_set("op_open", &keep.join("\n"));
                 }>
                     <summary>
-                        <span class="op-group-name">{title}</span>
+                        <span class="op-group-name">{g.name}</span>
                         <span class="op-moves">{preview}</span>
-                        <span class="muted small op-group-n">{if got > 0 { format!("{got}/{n} learned") } else { format!("{n} line{}", if n == 1 { "" } else { "s" }) }}</span>
+                        <span class="muted small op-group-n">{if got > 0 { format!("{got}/{n} learned") } else { format!("{n} lines") }}</span>
+                        <span class="op-share">{share}</span>
                     </summary>
                     <div class="list op-group-list">{items}</div>
                 </details>
@@ -192,7 +168,7 @@ pub(super) fn family_groups(
         })
         .collect_view();
     view! {
-        <div class="muted small count">{format!("{total} opening{} in {fam}", if total == 1 { "" } else { "s" })}</div>
+        <div class="muted small count">{format!("{total} opening{} in {}, most played first", if total == 1 { "" } else { "s" }, fam.name)}</div>
         <div class="op-groups">{rows}</div>
     }
 }

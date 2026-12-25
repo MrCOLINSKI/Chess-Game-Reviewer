@@ -8,7 +8,7 @@ mod line;
 mod rows;
 mod trainer;
 
-pub use book::{mark_learned, practised_count};
+pub use book::{mark_learned, popularity, practised_count};
 pub use browse::Openings;
 pub use line::Opening;
 

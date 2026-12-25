@@ -1,6 +1,7 @@
 //! The book behind the page: featured lines, learned lines, and the openings
 //! deduplicated by name and grouped by family.
 use review_core::book::lines;
+use review_core::family::place;
 
 /// Hand-picked starting points: book name and what the line is about.
 const CLASSICS: [(&str, &str); 12] = [
@@ -261,25 +262,97 @@ pub(super) fn unique() -> &'static Unique {
     })
 }
 
-/// Index of every opening (one per name), grouped by family, biggest families first.
-pub(super) fn families() -> &'static [(&'static str, Vec<usize>)] {
-    static FAMILIES: std::sync::OnceLock<Vec<(&'static str, Vec<usize>)>> =
-        std::sync::OnceLock::new();
+/// The family a line is listed under.
+pub(super) fn home(i: usize) -> &'static str {
+    place(lines()[i].name).0
+}
+
+/// Counted games whose opening was this one (its last named position), whichever of the
+/// lines with its name they played.
+pub(super) fn games(i: usize) -> u64 {
+    let others = unique().others.get(&i).into_iter().flatten();
+    std::iter::once(&i)
+        .chain(others)
+        .map(|&j| lines()[j].last as u64)
+        .sum()
+}
+
+/// A share of games: "14%", "3.2%", "<0.1%".
+pub(super) fn percent(part: u64, whole: u64) -> String {
+    let p = part as f64 * 100.0 / whole.max(1) as f64;
+    match p {
+        _ if p >= 9.95 => format!("{p:.0}%"),
+        _ if p >= 0.05 => format!("{p:.1}%"),
+        _ => "<0.1%".into(),
+    }
+}
+
+/// A family of openings.
+pub(super) struct Family {
+    pub(super) name: &'static str,
+    /// Its openings, one per name.
+    pub(super) lines: Vec<usize>,
+    /// Counted games that were one of them.
+    pub(super) games: u64,
+}
+
+impl Family {
+    /// The opening played most: nearly always the one the family is named for, since its
+    /// variations come from it.
+    pub(super) fn main(&self) -> usize {
+        let key = |&i: &usize| {
+            (
+                lines()[i].reached,
+                std::cmp::Reverse(lines()[i].moves.len()),
+            )
+        };
+        self.lines.iter().copied().max_by_key(key).unwrap_or(0)
+    }
+}
+
+/// Every opening (one per name) by family, the family played most first.
+pub(super) fn families() -> &'static [Family] {
+    static FAMILIES: std::sync::OnceLock<Vec<Family>> = std::sync::OnceLock::new();
     if lines().is_empty() {
         return &[];
     }
     FAMILIES.get_or_init(|| {
-        let mut out: Vec<(&'static str, Vec<usize>)> = Vec::new();
+        let mut out: Vec<Family> = Vec::new();
         let mut index: std::collections::HashMap<&'static str, usize> = Default::default();
         for &i in &unique().keep {
-            let l = &lines()[i];
-            let slot = *index.entry(l.family()).or_insert_with(|| {
-                out.push((l.family(), Vec::new()));
+            let name = home(i);
+            let slot = *index.entry(name).or_insert_with(|| {
+                out.push(Family {
+                    name,
+                    lines: Vec::new(),
+                    games: 0,
+                });
                 out.len() - 1
             });
-            out[slot].1.push(i);
+            out[slot].lines.push(i);
+            out[slot].games += games(i);
         }
-        out.sort_by_key(|(f, v)| (std::cmp::Reverse(v.len()), *f));
+        out.sort_by_key(|f| {
+            (
+                std::cmp::Reverse(f.games),
+                std::cmp::Reverse(f.lines.len()),
+                f.name,
+            )
+        });
         out
     })
+}
+
+/// The family with this name, or the one an opening with this name is listed under.
+pub(super) fn family(name: &str) -> Option<&'static Family> {
+    let find = |n: &str| families().iter().find(|f| f.name == n);
+    find(name).or_else(|| find(place(name).0))
+}
+
+/// Where a family stands by how much it is played (0 is first); last when unknown.
+pub fn popularity(name: &str) -> usize {
+    families()
+        .iter()
+        .position(|f| f.name == name)
+        .unwrap_or(usize::MAX)
 }

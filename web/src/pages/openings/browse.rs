@@ -1,6 +1,8 @@
 //! The Openings page: search, featured lines and the family list, or one family's page.
-use super::book::{families, learned, numbered, numbered_starts_with, unique, GAMBITS};
-use super::rows::{family_groups, featured, line_row, shown, thumb_named};
+use super::book::{
+    families, home, learned, numbered, numbered_starts_with, percent, unique, Family, GAMBITS,
+};
+use super::rows::{family_groups, featured, line_row, thumb_named};
 use crate::app::{go, Route};
 use crate::ui::icons::Ico;
 use leptos::prelude::*;
@@ -30,22 +32,16 @@ fn plural(done: usize) -> String {
 }
 
 /// A family's page starts with its main line: the position, its moves and a lesson on it.
-fn family_head(f: &'static str) -> impl IntoView {
-    // The family's own opening moves: its shortest line, as on its card in the list.
-    let main = families()
-        .iter()
-        .find(|(name, _)| *name == f)
-        .and_then(|(_, all)| all.iter().copied().min_by_key(|&i| lines()[i].moves.len()));
+fn family_head(f: &'static Family) -> impl IntoView {
+    let i = f.main();
     view! {
         <button class="btn ghost back" on:click=move |_| crate::app::back_to(Route::Openings)><Ico name="back"/>"Openings"</button>
         <div class="op-fam-head">
-            {main.map(|i| view! { <div class="op-thumb" inner_html=thumb_named(&lines()[i])></div> })}
+            <div class="op-thumb" inner_html=thumb_named(&lines()[i])></div>
             <div class="op-fam-text">
-                <h1>{f}</h1>
-                {main.map(|i| view! {
-                    <p class="op-moves">{numbered(&lines()[i].moves)}</p>
-                    <button class="btn primary" on:click=move |_| go(Route::Opening(i, false))><Ico name="book"/>"Open the main line"</button>
-                })}
+                <h1>{f.name}</h1>
+                <p class="op-moves">{numbered(&lines()[i].moves)}</p>
+                <button class="btn primary" on:click=move |_| go(Route::Opening(i, false))><Ico name="book"/>"Open the main line"</button>
             </div>
         </div>
     }
@@ -57,9 +53,7 @@ fn family_head(f: &'static str) -> impl IntoView {
 #[component]
 pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
     let fams = families();
-    let family: Option<&'static str> = family
-        .as_deref()
-        .and_then(|f| fams.iter().find(|(n, _)| *n == f).map(|(n, _)| *n));
+    let family = family.as_deref().and_then(super::book::family);
     // Not playing the due lines any more: a lesson opened from here is just a lesson.
     crate::util::session_set("crs_review", "");
     let query = RwSignal::new(crate::util::session_get("op_q").unwrap_or_default());
@@ -125,7 +119,7 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
             .keep
             .iter()
             .map(|&i| (i, &lines()[i]))
-            .filter(|(_, l)| fam.is_none_or(|f| l.family() == f) && (!g || l.is_gambit()))
+            .filter(|(i, l)| fam.is_none_or(|f| home(*i) == f.name) && (!g || l.is_gambit()))
             .filter(|(_, l)| l.moves.len() >= 4)
             .map(|(i, _)| i)
             .collect();
@@ -149,20 +143,25 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
             return crate::pages::learn::courses_section().into_any();
         }
         if q.is_empty() && !g && family.is_none() {
+            let games: u64 = fams.iter().map(|f| f.games).sum();
             return done.with_value(|d| view! {
-                <p class="muted small count">{format!("{total} openings in {} families", fams.len())}</p>
+                <p class="muted small count">
+                    {format!("{total} openings in {} families, most played first. ", fams.len())}
+                    {format!("Counted in {:.1} million Lichess games.", games as f64 / 1e6)}
+                </p>
                 <div class="op-grid">
-                    {fams.iter().take(if all_fams.get() { usize::MAX } else { FAMS_SHOWN }).map(|(f, idx)| {
-                        let f = *f;
-                        // The family's main line: its shortest.
-                        let main = idx.iter().map(|&i| &lines()[i]).min_by_key(|l| l.moves.len()).unwrap();
-                        // Counted as the family's page lists them.
-                        let (n, got) = shown(f).fold((0, 0), |(n, got), i| (n + 1, got + d.contains(&i) as usize));
+                    {fams.iter().enumerate().take(if all_fams.get() { usize::MAX } else { FAMS_SHOWN }).map(|(rank, f)| {
+                        let main = &lines()[f.main()];
+                        let n = f.lines.len();
+                        let got = f.lines.iter().filter(|i| d.contains(i)).count();
                         view! {
-                            <button class="op-card" on:click=move |_| go(Route::OpeningFamily(f.to_string()))>
-                                <span class="op-card-name">{f}</span>
+                            <button class="op-card" on:click=move |_| go(Route::OpeningFamily(f.name.to_string()))>
+                                <span class="op-card-name"><span class="op-rank">{rank + 1}</span>{f.name}</span>
                                 <span class="op-moves">{numbered(&main.moves[..main.moves.len().min(6)])}</span>
-                                <span class="muted small">{if got > 0 { format!("{got} of {n} learned") } else { format!("{n} line{}", if n == 1 { "" } else { "s" }) }}</span>
+                                <span class="muted small op-card-n">
+                                    <span>{if got > 0 { format!("{got} of {n} learned") } else { format!("{n} line{}", if n == 1 { "" } else { "s" }) }}</span>
+                                    <span title="Share of games">{percent(f.games, games)}</span>
+                                </span>
                                 {(got > 0).then(|| view! { <span class="op-bar"><span style=format!("width:{}%", got * 100 / n.max(1))></span></span> })}
                             </button>
                         }
@@ -190,7 +189,7 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
         let mut hits: Vec<usize> = pool
             .into_iter()
             .map(|i| (i, &lines()[i]))
-            .filter(|(_, l)| fam.is_none_or(|f| l.family() == f))
+            .filter(|(i, _)| fam.is_none_or(|f| home(*i) == f.name))
             .filter(|(_, l)| !g || l.is_gambit())
             .filter(|(i, l)| {
                 q.is_empty()
@@ -200,18 +199,27 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
             })
             .map(|(i, _)| i)
             .collect();
-        // The opening named first, then main lines before deep sidelines.
-        hits.sort_by_key(|&i| {
-            let r = if qk.is_empty() { 0 } else { keys[i].rank(&qk) };
-            (r, lines()[i].moves.len())
-        });
+        if q.is_empty() {
+            hits.sort_by_key(|&i| {
+                (
+                    std::cmp::Reverse(lines()[i].reached),
+                    lines()[i].moves.len(),
+                )
+            });
+        } else {
+            // The opening named first, then main lines before deep sidelines.
+            hits.sort_by_key(|&i| {
+                let r = if qk.is_empty() { 0 } else { keys[i].rank(&qk) };
+                (r, lines()[i].moves.len())
+            });
+        }
         let limit = visible.get();
         let more = hits.len().saturating_sub(limit);
         view! {
             {(q.is_empty() && family.is_none()).then(|| done.with_value(|d| view! {
                 <h2 class="op-section">"Famous ones"</h2>
                 <div class="op-feats">{featured(&GAMBITS, d)}</div>
-                <h2 class="op-section">"Every gambit"</h2>
+                <h2 class="op-section">"Every gambit, most played first"</h2>
             }))}
             <div class="muted small count">{format!("{} line{}", hits.len(), if hits.len() == 1 { "" } else { "s" })}</div>
             {if hits.is_empty() {
@@ -227,7 +235,7 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
     };
 
     let placeholder = match family {
-        Some(f) => format!("Search the {f}"),
+        Some(f) => format!("Search the {}", f.name),
         None => "Search: Sicilian, King's Gambit, B90, 1. e4 e5 2. f4\u{2026}".to_string(),
     };
 

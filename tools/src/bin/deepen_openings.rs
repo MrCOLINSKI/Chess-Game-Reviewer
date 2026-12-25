@@ -228,7 +228,7 @@ fn main() {
     let rows: Vec<Vec<String>> = text
         .lines()
         .filter(|l| !l.trim().is_empty())
-        .map(|l| l.split('\t').take(3).map(str::to_string).collect())
+        .map(|l| l.split('\t').map(str::to_string).collect())
         .collect();
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
     let next = AtomicUsize::new(0);
@@ -244,12 +244,14 @@ fn main() {
                     let Some(r) = rows.get(i) else { break };
                     let (book, engine) = deepen(&books, &mut eng, &san_tokens(&r[2]));
                     let line = format!(
-                        "{}\t{}\t{}\t{}\t{}",
+                        "{}\t{}\t{}\t{}\t{}\t{}",
                         r[0],
                         r[1],
                         r[2],
                         book.join(" "),
-                        engine.join(" ")
+                        engine.join(" "),
+                        // How often it is played, from `line_counts`.
+                        r.get(5).map_or("", String::as_str)
                     );
                     results.lock().unwrap()[i] = Some(line);
                     let d = done.fetch_add(1, Ordering::Relaxed) + 1;

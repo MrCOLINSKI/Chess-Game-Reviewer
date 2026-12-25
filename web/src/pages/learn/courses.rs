@@ -65,9 +65,11 @@ pub fn courses_section() -> impl IntoView {
         let i: usize = i.parse().ok()?;
         courses()[ci].chapters.get(i).map(|_| (ci, i))
     });
-    let cards = courses()
-        .iter()
-        .enumerate()
+    // The opening played most first; the traps, which are no opening, last.
+    let mut order: Vec<_> = courses().iter().enumerate().collect();
+    order.sort_by_key(|(_, c)| crate::pages::openings::popularity(&c.name));
+    let cards = order
+        .into_iter()
         .map(|(ci, c)| {
             let total = c.chapters.len();
             let keys: Vec<String> = (0..total).map(|i| chapter_key(c, i)).collect();

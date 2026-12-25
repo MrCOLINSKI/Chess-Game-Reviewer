@@ -780,6 +780,19 @@ async fn main() -> anyhow::Result<()> {
         let p = run.tab(1280, 900).await?;
         p.goto(&format!("{base}#/openings")).await?;
         p.click(".chip", "All openings").await?;
+        // Families and a family's variations go by how much they are played.
+        let falling = |sel: &str| {
+            format!("(() => {{ const n = [...document.querySelectorAll('{sel}')].map(e => e.textContent.startsWith('<') ? 0 : parseFloat(e.textContent)); return n.length > 10 && n[0] > 0 && n.every((x, i) => !i || x <= n[i - 1]); }})()")
+        };
+        p.click("button.more", "Show all").await?;
+        run.check(
+            p.eval(&falling(".op-card-n > :last-child")).await? == true,
+            "families listed most played first",
+        );
+        run.check(
+            p.eval("['King\\'s Gambit Accepted', 'London System, with Be2'].every(n => ![...document.querySelectorAll('.op-card-name')].some(e => e.textContent.endsWith(n)))").await? == true,
+            "one family per opening",
+        );
         p.click(".op-card", "Sicilian Defense").await?;
         p.wait(".op-group").await?;
         let groups = p
@@ -796,6 +809,10 @@ async fn main() -> anyhow::Result<()> {
                 && names.contains(&"Dragon Variation"),
             format!("Sicilian grouped by variation ({} groups)", names.len()),
         );
+        run.check(
+            p.eval(&falling(".op-share")).await? == true,
+            "a family's variations listed most played first",
+        );
         p.click(".op-group summary", "Najdorf Variation").await?;
         run.check(
             p.wait_for(".op-group[open] .op-row", "English Attack", 5)
@@ -810,7 +827,7 @@ async fn main() -> anyhow::Result<()> {
             format!("no duplicate openings in a group ({dupes})"),
         );
         let unnamed = p
-            .eval("(() => [...document.querySelectorAll('.op-group-list .op-row b')].filter(e => e.textContent === 'Main line' || e.textContent === e.closest('.op-group').querySelector('.op-group-name').textContent).length)()")
+            .eval("(() => [...document.querySelectorAll('.op-group-list .op-row b')].filter(e => e.textContent === 'Main line' || !e.textContent.trim()).length)()")
             .await?;
         run.check(
             unnamed == 0,

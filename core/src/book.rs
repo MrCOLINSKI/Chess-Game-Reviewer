@@ -383,6 +383,10 @@ pub struct Line {
     /// Whether White played the last named move of the shortest line with this name, which
     /// is the move the name is for.
     named_by_white: bool,
+    /// Games (of those counted by `tools line_counts`) that came to a position of this name.
+    pub reached: u32,
+    /// Games in which this line's was the last named position.
+    pub last: u32,
 }
 
 /// The SAN moves of a book column ("1. e4 c5 2. Nf3" or "Nf3 d6"), move numbers dropped.
@@ -492,13 +496,18 @@ fn parse_lines(data: &'static str) -> Vec<Line> {
             let mut p = l.split('\t');
             let (eco, name) = (p.next()?, p.next()?);
             let moves: Vec<&str> = sans(p.next()?).collect();
+            let (book_text, engine_text) = (p.next().unwrap_or(""), p.next().unwrap_or(""));
+            let mut counts = p.next().unwrap_or("").split(' ').map(|n| n.parse().ok());
+            let mut count = || counts.next().flatten().unwrap_or(0);
             Some(Line {
                 eco,
                 name,
                 named_by_white: moves.len() % 2 == 1,
                 moves,
-                book_text: p.next().unwrap_or(""),
-                engine_text: p.next().unwrap_or(""),
+                book_text,
+                engine_text,
+                reached: count(),
+                last: count(),
                 detail: None,
             })
         })
