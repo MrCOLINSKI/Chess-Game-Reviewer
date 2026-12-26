@@ -50,7 +50,7 @@ fn main() {
         let name = path.file_name().unwrap().to_string_lossy();
         let _ = writeln!(
             out,
-            "    (\"puzzles/{name}\", \"{:016x}\", {lo}, {hi}),",
+            "    (\"/puzzles/{name}\", \"{:016x}\", {lo}, {hi}),",
             hash(text.as_bytes())
         );
     }

@@ -202,7 +202,7 @@ fn loss_code(status: &str) -> &'static str {
         "mate" => "checkmated",
         "resign" => "resigned",
         "outoftime" => "timeout",
-        "timeout" | "noStart" | "aborted" | "cheat" => "abandoned",
+        "timeout" | "noStart" | "cheat" => "abandoned",
         _ => "lose",
     }
 }
@@ -211,6 +211,7 @@ fn draw_code(status: &str) -> &'static str {
     match status {
         "stalemate" => "stalemate",
         "insufficientMaterialClaim" => "insufficient",
+        "aborted" | "noStart" => "aborted",
         // Flagged with nothing left to mate with.
         "outoftime" => "timevsinsufficient",
         // Lichess says only "draw" for agreement, repetition and the 50-move rule alike.

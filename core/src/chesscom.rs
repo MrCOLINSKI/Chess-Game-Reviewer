@@ -145,11 +145,18 @@ struct GamesResp {
     games: Vec<ApiGame>,
 }
 
+#[derive(Deserialize)]
+struct LooseGames {
+    games: Vec<serde_json::Value>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     Win,
     Loss,
     Draw,
+    /// Called off at the start: nobody scored.
+    Aborted,
 }
 
 #[derive(Debug, Clone)]
@@ -165,17 +172,6 @@ pub struct GameSummary {
 }
 
 impl GameSummary {
-    /// Points scored by (white, black): "1", "0" or "½".
-    pub fn scores(&self) -> (&'static str, &'static str) {
-        let pts = |o| match o {
-            Outcome::Win => "1",
-            Outcome::Loss => "0",
-            Outcome::Draw => "½",
-        };
-        let w = outcome_for(&self.game.white, &self.game.black);
-        let b = outcome_for(&self.game.black, &self.game.white);
-        (pts(w), pts(b))
-    }
     /// "Rapid · 10 min · Nov 3, 2026 · checkmate" (date supplied by the caller).
     pub fn subtitle(&self, date: &str) -> String {
         let mut parts = vec![
@@ -256,6 +252,9 @@ impl GameSummary {
 }
 
 fn outcome_for(p: &Player, other: &Player) -> Outcome {
+    if p.result == "aborted" || other.result == "aborted" {
+        return Outcome::Aborted;
+    }
     if p.result == "win" {
         Outcome::Win
     } else if other.result == "win" {
@@ -267,11 +266,20 @@ fn outcome_for(p: &Player, other: &Player) -> Outcome {
 
 /// Parse a monthly games response; newest game first.
 pub fn parse_games(json: &str, username: &str) -> Result<Vec<GameSummary>, String> {
-    let r: GamesResp = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    Ok(summarize(r.games, username))
+    let games = match serde_json::from_str::<GamesResp>(json) {
+        Ok(r) => r.games,
+        // One game in an unexpected shape doesn't cost the whole month.
+        Err(_) => {
+            let r: LooseGames = serde_json::from_str(json).map_err(|e| e.to_string())?;
+            r.games
+                .into_iter()
+                .filter_map(|g| serde_json::from_value(g).ok())
+                .collect()
+        }
+    };
+    Ok(summarize(games, username))
 }
 
-/// Games as list rows from `username`'s side; newest first.
 /// The opening in a PGN's headers: Lichess's `Opening`, or the name in chess.com's `ECOUrl`
 /// (which has no apostrophes; the common ones are put back).
 fn opening_name(pgn: &str) -> Option<String> {
@@ -318,15 +326,17 @@ fn opening_name(pgn: &str) -> Option<String> {
     Some(out)
 }
 
-/// Games won, drawn and lost.
+/// Games won, drawn and lost (aborted ones are none of these).
 pub fn record<'a>(games: impl Iterator<Item = &'a GameSummary>) -> (usize, usize, usize) {
     games.fold((0, 0, 0), |(w, d, l), g| match g.outcome {
         Outcome::Win => (w + 1, d, l),
         Outcome::Draw => (w, d + 1, l),
         Outcome::Loss => (w, d, l + 1),
+        Outcome::Aborted => (w, d, l),
     })
 }
 
+/// Games as list rows from `username`'s side; newest first.
 pub fn summarize(games: Vec<ApiGame>, username: &str) -> Vec<GameSummary> {
     let user = clean_username(username);
     let mut out: Vec<GameSummary> = games
@@ -401,6 +411,30 @@ pub fn parse_profile(json: &str) -> Option<Profile> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aborted_and_unreadable_games() {
+        let game = |white: &str, black: &str, rating: &str| {
+            format!(
+                r#"{{"url":"https://www.chess.com/game/live/1","pgn":"1. e4 e5 *","rules":"chess","white":{{"username":"a","rating":{rating},"result":"{white}"}},"black":{{"username":"b","rating":900,"result":"{black}"}}}}"#
+            )
+        };
+        let month = format!(
+            r#"{{"games":[{},{},{}]}}"#,
+            game("aborted", "aborted", "800"),
+            game("win", "resigned", "800"),
+            game("win", "resigned", "null"),
+        );
+        let games = parse_games(&month, "a").unwrap();
+        assert_eq!(games.len(), 2, "one bad game doesn't cost the month");
+        assert_eq!(
+            record(games.iter()),
+            (1, 0, 0),
+            "an aborted game is no draw"
+        );
+        assert!(games.iter().any(|g| g.outcome == Outcome::Aborted));
+        assert!(parse_games("{}", "a").is_err());
+    }
 
     #[test]
     fn openings_from_headers() {
@@ -535,8 +569,6 @@ mod tests {
         assert!(!g[2].reviewable);
         assert_eq!(g[2].time_label(), "1 day");
         assert_eq!(g[2].ending(), "checkmate");
-        assert_eq!(g[0].scores(), ("½", "½"));
-        assert_eq!(g[1].scores(), ("1", "0"));
         assert_eq!(
             g[1].subtitle("Jan 1, 2026"),
             "Rapid · 10 min · Jan 1, 2026 · resignation"

@@ -18,7 +18,7 @@ pub fn class_color(c: Class) -> &'static str {
 }
 
 fn icon_url(c: Class) -> String {
-    format!("icons/{}.png", c.name().to_ascii_lowercase())
+    format!("/icons/{}.png", c.name().to_ascii_lowercase())
 }
 
 /// Icon in a 20x20 coordinate space, for embedding in other SVGs (board badge).
@@ -43,9 +43,9 @@ pub fn class_icon(c: Class) -> String {
 /// Time-control icons (bullet, blitz, rapid, daily).
 pub fn time_icon(time_class: &str) -> String {
     match time_class {
-        "bullet" | "blitz" | "rapid" => img(&format!("icons/tc-{time_class}.png")),
+        "bullet" | "blitz" | "rapid" => img(&format!("/icons/tc-{time_class}.png")),
         "daily" => r##"<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="4" fill="#e8a33d"/><g stroke="#e8a33d" stroke-width="1.8" stroke-linecap="round"><path d="M10 1.8v2.2M10 16v2.2M1.8 10h2.2M16 10h2.2M4.2 4.2l1.5 1.5M14.3 14.3l1.5 1.5M4.2 15.8l1.5-1.5M14.3 5.7l1.5-1.5"/></g></svg>"##.into(),
-        _ => img("icons/tc-rapid.png"),
+        _ => img("/icons/tc-rapid.png"),
     }
 }
 

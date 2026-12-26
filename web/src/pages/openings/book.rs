@@ -288,15 +288,14 @@ pub(super) struct Family {
 
 impl Family {
     /// The opening played most: nearly always the one the family is named for, since its
-    /// variations come from it.
+    /// variations come from it. Where a variation is met more often (other move orders lead
+    /// into it), the shorter line the family is named for.
     pub(super) fn main(&self) -> usize {
-        let key = |&i: &usize| {
-            (
-                lines()[i].reached,
-                std::cmp::Reverse(lines()[i].moves.len()),
-            )
-        };
-        self.lines.iter().copied().max_by_key(key).unwrap_or(0)
+        let len = |i: usize| lines()[i].moves.len();
+        let key = |&i: &usize| (lines()[i].reached, std::cmp::Reverse(len(i)));
+        let most = self.lines.iter().copied().max_by_key(key).unwrap_or(0);
+        let named = |&i: &usize| lines()[i].name == self.name && len(i) < len(most);
+        self.lines.iter().copied().find(named).unwrap_or(most)
     }
 }
 

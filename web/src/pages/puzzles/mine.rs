@@ -11,7 +11,7 @@ use leptos::prelude::*;
 use review_core::mistakes::{self, Card};
 use review_core::pgn::Game;
 use review_core::review::{uci_to_move, PosEval, Review};
-use shakmaty::{fen::Fen, CastlingMode, Chess, Color, Position, Square};
+use shakmaty::{CastlingMode, Chess, Color, Position, Square};
 
 const KEY: &str = "mis_deck";
 /// Positions in one sitting.
@@ -55,11 +55,9 @@ fn sq(s: &str) -> Option<u8> {
 }
 
 fn position(c: &Card) -> Option<Chess> {
-    c.fen
-        .parse::<Fen>()
-        .ok()?
-        .into_position(CastlingMode::Standard)
-        .ok()
+    let fen = c.fen.parse().ok()?;
+    let (pos, _) = review_core::pgn::start_position(&fen, CastlingMode::Standard)?;
+    Some(pos)
 }
 
 fn last_squares(c: &Card) -> Option<(u8, u8)> {
@@ -158,7 +156,12 @@ pub fn MyMistakes() -> impl IntoView {
         let ids = session.get();
         let t = today();
         let all = deck();
-        if !ids.is_empty() {
+        // A card can be gone (dropped from a full deck in another tab) or damaged: with
+        // nothing left to practise, the overview.
+        let ready = ids
+            .iter()
+            .any(|id| all.iter().any(|c| &c.id == id && spot(c, t).is_some()));
+        if ready {
             let cards: Vec<Card> = ids
                 .iter()
                 .filter_map(|id| all.iter().find(|c| &c.id == id).cloned())
@@ -188,6 +191,8 @@ pub fn MyMistakes() -> impl IntoView {
             .into_any();
         }
 
+        // New mistakes from another device show here, but never interrupt practice above.
+        crate::pages::profile::ctx().pulled.track();
         let back = view! {
             <button class="btn ghost back" on:click=move |_| crate::app::back_to(Route::Puzzles)><Ico name="back"/>"Puzzles"</button>
         };

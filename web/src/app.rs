@@ -306,7 +306,7 @@ fn page_title(r: &Route) -> String {
         Route::Puzzles => "Puzzles".into(),
         Route::DailyPuzzle => "Daily puzzle".into(),
         Route::Mistakes => "Your mistakes".into(),
-        Route::OpeningFamily(f) => f.clone(),
+        Route::OpeningFamily(f) => review_core::family::place(f).0.to_string(),
         Route::Opening(i, _) | Route::BookLesson(i, _) => review_core::book::lines()
             .get(*i)
             .map(|l| l.name.to_string())
@@ -494,15 +494,10 @@ pub fn App() -> impl IntoView {
     let page = move || {
         let r = route.get();
         // Progress from another device redraws overview pages, never a drill or puzzle
-        // in progress.
+        // in progress (Home and Your mistakes redraw only their own lists).
         if matches!(
             r,
-            Route::Home
-                | Route::Openings
-                | Route::OpeningFamily(_)
-                | Route::Course(_)
-                | Route::ReviewDue
-                | Route::Mistakes
+            Route::Openings | Route::OpeningFamily(_) | Route::Course(_) | Route::ReviewDue
         ) {
             pulled.track();
         }

@@ -338,6 +338,12 @@ async fn signup(kv: &KvStore, mut req: Request) -> Result<Response> {
     if kv.get(&user_key).text().await?.is_some() {
         return fail(409, "taken");
     }
+    // Counted first: when many arrive at once this write is the one that fails, before a name
+    // is taken by a profile nobody got a sign-in for.
+    kv.put(&limit, (made + 1).to_string())?
+        .expiration_ttl(3600)
+        .execute()
+        .await?;
     let salt = random(16);
     let user = User {
         id: random(16),
@@ -347,10 +353,6 @@ async fn signup(kv: &KvStore, mut req: Request) -> Result<Response> {
         created: worker::Date::now().as_millis() as f64,
     };
     kv.put(&user_key, serde_json::to_string(&user)?)?
-        .execute()
-        .await?;
-    kv.put(&limit, (made + 1).to_string())?
-        .expiration_ttl(3600)
         .execute()
         .await?;
     let token = new_session(kv, &name, &user).await?;
@@ -626,6 +628,12 @@ async fn static_file(req: Request, env: Env) -> Result<Response> {
             .headers_mut()
             .set("x-content-type-options", "nosniff")?;
         return Ok(missing);
+    }
+    if html {
+        // The app's page under one of those paths (/puzzles/daily): checked on every visit.
+        let headers = r.headers().clone();
+        headers.set("cache-control", "no-cache")?;
+        return Ok(r.with_headers(headers));
     }
     Ok(r)
 }

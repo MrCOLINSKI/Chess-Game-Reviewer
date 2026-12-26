@@ -20,10 +20,10 @@ use wasm_bindgen::prelude::*;
 use web_sys::{ErrorEvent, MessageEvent, Worker};
 
 /// WASM build (needs WebAssembly SIMD: Safari 16.4+, Chrome 91+, Firefox 89+).
-const FILE_WASM: &str = "stockfish/stockfish-19-lite-single.js";
+const FILE_WASM: &str = "/stockfish/stockfish-19-lite-single.js";
 /// Plain JavaScript build for browsers without WASM SIMD (older iPads and iPhones):
 /// several times slower, but it runs anywhere.
-const FILE_ASM: &str = "stockfish/stockfish-19-asm.js";
+const FILE_ASM: &str = "/stockfish/stockfish-19-asm.js";
 const BOOT_MS: u64 = 30_000;
 /// The JavaScript build takes much longer to load on the old devices that need it.
 const BOOT_MS_JS: u64 = 90_000;
@@ -283,12 +283,13 @@ async fn boot(s: &Slot) -> Result<(), String> {
         }
     });
     let on_err = Closure::<dyn FnMut(ErrorEvent)>::new(move |ev: ErrorEvent| {
-        let m = ev.message();
-        let m = if m.is_empty() {
-            "unknown error".into()
-        } else {
-            m
-        };
+        // A file that couldn't be loaded reports a plain event with no message, and
+        // `ev.message()` would throw on that.
+        let m = js_sys::Reflect::get(&ev, &"message".into())
+            .ok()
+            .and_then(|m| m.as_string())
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| "it couldn\u{2019}t be loaded".into());
         let _ = tx.unbounded_send(Msg::Crash(format!("Engine crashed: {m}")));
     });
     worker.set_onmessage(Some(on_msg.as_ref().unchecked_ref()));

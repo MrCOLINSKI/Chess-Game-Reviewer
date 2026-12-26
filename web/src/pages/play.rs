@@ -3,8 +3,8 @@
 use crate::app::{go, Route};
 use crate::services::engine::{level_label, DEFAULT_LEVEL, FULL, LEVELS};
 use crate::ui::board::{
-    board_svg, choose_move, double_tap_guard, piece_id_at, premove_targets, targets, BoardState,
-    PlayBoard,
+    board_svg, choose_move, close_promotion, double_tap_guard, piece_id_at, premove_targets,
+    targets, BoardState, PlayBoard,
 };
 use crate::ui::icons::{piece, Ico};
 use crate::ui::player::PlayerLine;
@@ -271,6 +271,7 @@ pub fn Play() -> impl IntoView {
 
     // Takes back the player's last move (and the engine's reply to it).
     let takeback = move |_| {
+        close_promotion(None);
         token.update(|t| *t += 1);
         thinking.set(false);
         let n = moves.with_untracked(Vec::len);

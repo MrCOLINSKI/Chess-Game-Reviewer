@@ -1,4 +1,6 @@
 //! Small browser helpers: localStorage, hash routing, dates.
+use std::cell::RefCell;
+use std::collections::HashMap;
 use wasm_bindgen::JsValue;
 
 pub fn window() -> web_sys::Window {
@@ -39,18 +41,27 @@ pub fn store_remove(key: &str) {
         let _ = s.remove_item(key);
     }
 }
+thread_local! {
+    /// What the browser wouldn't store (storage blocked or full): kept until the page closes.
+    static UNSTORED: RefCell<HashMap<String, String>> = RefCell::default();
+}
+
 /// sessionStorage (survives reloads of this tab).
 pub fn session_get(key: &str) -> Option<String> {
-    session()?.get_item(key).ok().flatten()
+    UNSTORED
+        .with_borrow(|u| u.get(key).cloned())
+        .or_else(|| session()?.get_item(key).ok().flatten())
 }
 pub fn session_remove(key: &str) {
+    UNSTORED.with_borrow_mut(|u| u.remove(key));
     if let Some(s) = session() {
         let _ = s.remove_item(key);
     }
 }
 pub fn session_set(key: &str, val: &str) {
-    if let Some(s) = session() {
-        let _ = s.set_item(key, val);
+    session_remove(key);
+    if session().is_none_or(|s| s.set_item(key, val).is_err()) {
+        UNSTORED.with_borrow_mut(|u| u.insert(key.into(), val.into()));
     }
 }
 

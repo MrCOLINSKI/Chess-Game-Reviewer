@@ -56,16 +56,18 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
     let family = family.as_deref().and_then(super::book::family);
     // Not playing the due lines any more: a lesson opened from here is just a lesson.
     crate::util::session_set("crs_review", "");
-    let query = RwSignal::new(crate::util::session_get("op_q").unwrap_or_default());
+    // Each page keeps its own: a search on one never empties another.
+    let key = move |k: &str| family.map_or(k.to_string(), |f| format!("{k}/{}", f.name));
+    let query = RwSignal::new(crate::util::session_get(&key("op_q")).unwrap_or_default());
     // A family's page has no courses: it starts on all of its lines.
-    let tab = RwSignal::new(match crate::util::session_get("op_g").as_deref() {
+    let tab = RwSignal::new(match crate::util::session_get(&key("op_g")).as_deref() {
         Some("1") => Tab::Gambits,
         Some("a") => Tab::All,
         _ => Tab::Courses,
     });
     let gambits = Memo::new(move |_| tab.get() == Tab::Gambits);
     let visible = RwSignal::new(
-        crate::util::session_get("op_vis")
+        crate::util::session_get(&key("op_vis"))
             .and_then(|v| v.parse().ok())
             .unwrap_or(PAGE),
     );
@@ -81,11 +83,11 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
     let done = learned();
     let done_count = super::practised_count().unwrap_or(0);
     let done = StoredValue::new(done);
-    let all_fams = RwSignal::new(false);
+    let all_fams = RwSignal::new(crate::util::session_get("op_fams").is_some());
     Effect::new(move |prev: Option<()>| {
-        query.with(|q| crate::util::session_set("op_q", q));
+        query.with(|q| crate::util::session_set(&key("op_q"), q));
         crate::util::session_set(
-            "op_g",
+            &key("op_g"),
             match tab.get() {
                 Tab::Gambits => "1",
                 Tab::All => "a",
@@ -109,7 +111,7 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
             }
         }
     });
-    Effect::new(move |_| crate::util::session_set("op_vis", &visible.get().to_string()));
+    Effect::new(move |_| crate::util::session_set(&key("op_vis"), &visible.get().to_string()));
 
     // Practise a random line: from the open family, the gambits, or everything.
     let drill = move || {
@@ -161,7 +163,10 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
                     }).collect_view()}
                 </div>
                 {(!all_fams.get() && fams.len() > FAMS_SHOWN).then(|| view! {
-                    <button class="btn more" on:click=move |_| all_fams.set(true)>{format!("Show all {} families", fams.len())}</button>
+                    <button class="btn more" on:click=move |_| {
+                        crate::util::session_set("op_fams", "1");
+                        all_fams.set(true);
+                    }>{format!("Show all {} families", fams.len())}</button>
                 })}
             }
             .into_any());

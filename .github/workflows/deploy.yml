@@ -4,7 +4,13 @@ name: Deploy to Cloudflare Pages
 on:
   push:
     branches: [main]
+  # "Run workflow" on GitHub deploys main again.
   workflow_dispatch:
+    inputs:
+      skip_browser_tests:
+        description: Skip the browser tests (only if Chrome itself broke them, not the site)
+        type: boolean
+        default: false
 # The token only needs to read the repository.
 permissions:
   contents: read
@@ -18,13 +24,14 @@ jobs:
     uses: ./.github/workflows/ci.yml
   deploy:
     needs: check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: bash build.sh
       # Browser tests against the build about to go live (fake chess.com/Lichess APIs).
       - name: Browser tests
+        if: ${{ !inputs.skip_browser_tests }}
         env:
           CHROME: /usr/bin/google-chrome
         run: |

@@ -9,9 +9,9 @@ use std::cell::RefCell;
 use std::thread::LocalKey;
 
 /// (file, version): fetched as `file?v=version`.
-const OPENINGS: (&str, &str) = ("openings.txt", env!("OPENINGS_VERSION"));
+const OPENINGS: (&str, &str) = ("/openings.txt", env!("OPENINGS_VERSION"));
 /// Positions master games reach often beyond the named lines (see `review_core::book`).
-const MASTER: (&str, &str) = ("master_book.bin", env!("MASTER_VERSION"));
+const MASTER: (&str, &str) = ("/master_book.bin", env!("MASTER_VERSION"));
 
 /// The puzzle set in rating bands, lowest first: (file, version, lowest rating, highest rating).
 pub const PUZZLE_BANDS: &[(&str, &str, u16, u16)] =
@@ -36,26 +36,48 @@ pub async fn sleep(ms: u64) {
 /// connection or a server error is tried again after a pause (a weak signal often recovers);
 /// a missing file isn't.
 pub async fn fetch_text(file: (&str, &str)) -> Option<String> {
-    let resp = fetch(file).await?;
-    resp.text().await.ok()
+    String::from_utf8(fetch_bytes(file).await?).ok()
 }
 
-/// A versioned file from this site as bytes, retried like `fetch_text`.
-pub async fn fetch_bytes(file: (&str, &str)) -> Option<Vec<u8>> {
-    let resp = fetch(file).await?;
-    resp.binary().await.ok()
+/// A versioned file from this site as bytes, retried like `fetch_text`. While a new version
+/// spreads, the old file can come back under the new one's URL, where the browser would keep
+/// it for good: a file that doesn't match its version is asked for once more under a URL
+/// nothing has kept.
+pub async fn fetch_bytes((file, version): (&str, &str)) -> Option<Vec<u8>> {
+    let bytes = fetch(file, version, "").await?.binary().await.ok()?;
+    if format!("{:016x}", hash(&bytes)) == version {
+        return Some(bytes);
+    }
+    let again = match fetch(file, version, &js_sys::Date::now().to_string()).await {
+        Some(resp) => resp.binary().await.ok(),
+        None => None,
+    };
+    Some(again.unwrap_or(bytes))
 }
 
-async fn fetch((file, version): (&str, &str)) -> Option<gloo_net::http::Response> {
+/// FNV-1a, as `build.rs` versions the files.
+fn hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+async fn fetch(file: &str, version: &str, again: &str) -> Option<gloo_net::http::Response> {
     for wait in [0, 1_500, 4_000] {
         if wait > 0 {
             sleep(wait).await;
         }
-        let Ok(resp) = gloo_net::http::Request::get(file)
-            .query([("v", version)])
-            .send()
-            .await
-        else {
+        let mut query = vec![("v", version)];
+        if !again.is_empty() {
+            query.push(("again", again));
+        }
+        let mut req = gloo_net::http::Request::get(file).query(query);
+        // Give up on a download that hangs, so the page can offer Retry.
+        if let Ok(a) = web_sys::AbortController::new() {
+            req = req.abort_signal(Some(&a.signal()));
+            set_timeout(move || a.abort(), TIMEOUT);
+        }
+        let Ok(resp) = req.send().await else {
             continue;
         };
         match resp.status() {
@@ -66,6 +88,9 @@ async fn fetch((file, version): (&str, &str)) -> Option<gloo_net::http::Response
     }
     None
 }
+
+/// Long enough for the largest file on a very slow connection.
+const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 type Loaded = Result<(), String>;
 type Load = Shared<LocalBoxFuture<'static, Loaded>>;

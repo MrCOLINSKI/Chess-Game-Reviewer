@@ -52,7 +52,7 @@ fn reload() {
 pub fn watch() {
     let w = util::window();
     let on_hash = Closure::<dyn Fn()>::new(|| {
-        if STALE.get() {
+        if STALE.get() && util::window().navigator().on_line() {
             reload();
         } else {
             check();

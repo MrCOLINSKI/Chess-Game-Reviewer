@@ -57,8 +57,9 @@ fn daily_pick(loaded: &Pool, day: u32) -> Option<Puzzle<'static>> {
     let mut pool: Vec<&Puzzle<'static>> = loaded.band(daily_band())?.iter().collect();
     pool.sort_by_key(|p| p.id);
     pool.dedup_by_key(|p| p.id);
-    // Spread neighbouring days across the band.
-    let i = ((day as u64).wrapping_mul(2_654_435_761) >> 7) as usize % pool.len().max(1);
+    // Neighbouring days land far apart, and every puzzle has its day before one comes back
+    // (163 is prime and doesn't divide the band's size).
+    let i = (day as usize * 163) % pool.len().max(1);
     pool.get(i).map(|p| (*p).clone())
 }
 
@@ -191,7 +192,8 @@ pub fn Puzzles(#[prop(optional)] daily: bool) -> impl IntoView {
             let day = daily_day.get_untracked();
             let old =
                 util::store_get("puz_daily").and_then(|v| v.split_once(':')?.0.parse::<u32>().ok());
-            if old != Some(day) {
+            // Nor does yesterday's, left open past midnight, once today's is done.
+            if old != Some(day) && old != Some(day + 1) {
                 util::store_set("puz_daily", &format!("{day}:{}", u8::from(won)));
             }
             done_today.set(daily_done());

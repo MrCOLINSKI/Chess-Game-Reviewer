@@ -22,6 +22,62 @@
   <meta name="theme-color" data-scheme="dark" content="#141413" media="(prefers-color-scheme: dark)" />
   <!-- A theme chosen on the profile page, applied before the first paint (util::set_theme does the same). -->
   <script>try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") { document.documentElement.dataset.theme = t; document.querySelectorAll("meta[name=theme-color]").forEach(function (m) { m.media = m.dataset.scheme === t ? "all" : "not all"; }); } } catch (e) {}</script>
+  <!-- If a file the app needs doesn't arrive (a new version going out, a dropped connection),
+       it is tried once more, then the page says so instead of staying blank or unstyled. -->
+  <script>
+    (function () {
+      var done, note, timer, unstyled;
+      // Reloads once the site answers again. The files are fetched afresh first: a bad kept copy is
+      // dropped, and Safari would otherwise go on failing with a script that failed once.
+      function again() {
+        fetch("/sw.js", { cache: "no-store" }).then(function (r) {
+          if (!r.ok) throw 0;
+          return window.caches && caches.delete("hindsight");
+        }).catch(function () {}).then(function () {
+          return Promise.all([].map.call(document.querySelectorAll("link[rel=modulepreload], link[rel=stylesheet]"), function (l) {
+            return fetch(l.href, { cache: "reload" }).then(function (r) { return r.text(); }).catch(function () {});
+          }));
+        }).then(function () { location.reload(); });
+      }
+      function failed(e) {
+        var t = e.target;
+        // Pictures, icons and other people's scripts (extensions) don't count.
+        if (done || (e.type === "error" && t !== window && t.type !== "module" && t.rel !== "stylesheet")) return;
+        done = true;
+        unstyled = t.rel === "stylesheet";
+        try {
+          if (navigator.onLine && sessionStorage.getItem("boot_retry") !== "1") {
+            sessionStorage.setItem("boot_retry", "1");
+            timer = setTimeout(again, 1500);
+            return;
+          }
+          sessionStorage.removeItem("boot_retry");
+        } catch (x) {}
+        var boot = document.getElementById("boot"), b = document.createElement("button");
+        if (!boot) return;
+        note = document.createElement("p");
+        note.setAttribute("role", "alert");
+        note.style.cssText = "max-width:26rem;margin:4rem auto;padding:0 1rem;text-align:center";
+        note.textContent = "Hindsight couldn\u2019t load. Check your connection and try again.";
+        b.className = "btn";
+        b.style.cssText = "display:flex;margin:1rem auto";
+        b.textContent = "Try again";
+        b.onclick = again;
+        note.appendChild(b);
+        boot.after(note);
+      }
+      addEventListener("error", failed, true);
+      addEventListener("unhandledrejection", failed);
+      // Sent once the app runs: whatever went wrong didn't matter, unless it was the stylesheet.
+      addEventListener("TrunkApplicationStarted", function () {
+        done = true;
+        if (unstyled) return;
+        clearTimeout(timer);
+        if (note) note.remove();
+        try { sessionStorage.removeItem("boot_retry"); } catch (x) {}
+      });
+    })();
+  </script>
   <!-- Not minified: the minifier drops the older-browser fallbacks (100vh before 100svh, colours before color-mix). -->
   <link data-trunk rel="css" href="style.css" data-no-minify />
   <link data-trunk rel="copy-dir" href="assets/stockfish" />
@@ -89,38 +145,6 @@
         h.dataset.go = "1";
         h.querySelector(".btn").textContent = "Loading\u2026";
       });
-    })();
-  </script>
-  <!-- If the app can't start (a file missing while a new version is going out, a dropped
-       connection), it is tried once more, then says so instead of staying blank. -->
-  <script>
-    (function () {
-      var done;
-      function failed(e) {
-        var boot = document.getElementById("boot");
-        // The app removes the bar when it starts; pictures and icons don't count.
-        if (done || !boot || (e.type === "error" && e.target !== window && e.target.tagName !== "SCRIPT")) return;
-        done = true;
-        try {
-          if (navigator.onLine && sessionStorage.getItem("boot_retry") !== "1") {
-            sessionStorage.setItem("boot_retry", "1");
-            return setTimeout(function () { location.reload(); }, 1500);
-          }
-          sessionStorage.removeItem("boot_retry");
-        } catch (x) {}
-        var p = document.createElement("p"), b = document.createElement("button");
-        p.setAttribute("role", "alert");
-        p.style.cssText = "max-width:26rem;margin:4rem auto;padding:0 1rem;text-align:center";
-        p.textContent = "Hindsight couldn\u2019t load. Check your connection and try again.";
-        b.className = "btn";
-        b.style.cssText = "display:flex;margin:1rem auto";
-        b.textContent = "Try again";
-        b.onclick = function () { location.reload(); };
-        p.appendChild(b);
-        boot.after(p);
-      }
-      addEventListener("error", failed, true);
-      addEventListener("unhandledrejection", failed);
     })();
   </script>
   <!-- Offline support (web/assets/sw.js). -->

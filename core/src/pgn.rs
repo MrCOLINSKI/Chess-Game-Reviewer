@@ -58,6 +58,23 @@ impl Game {
             .unwrap_or("*")
     }
 
+    /// It starts with more material than promotions could give (an odds game with extra
+    /// queens): Stockfish won't run on such a position.
+    pub fn extra_material(&self) -> bool {
+        self.positions.first().is_some_and(|p| {
+            let m = p.board().material();
+            [m.white, m.black].iter().any(|s| {
+                let extra = |n: u8, normal: u8| n.saturating_sub(normal);
+                s.pawn
+                    + extra(s.queen, 1)
+                    + extra(s.rook, 2)
+                    + extra(s.bishop, 2)
+                    + extra(s.knight, 2)
+                    > 8
+            })
+        })
+    }
+
     pub fn header(&self, key: &str) -> Option<&str> {
         find_header(&self.headers, key)
     }
@@ -525,6 +542,37 @@ pub fn move_count(pgn: &str) -> usize {
     san_tokens(&body).len().div_ceil(2)
 }
 
+/// The position in `fen`, with the castling mode it needs.
+pub fn start_position(fen: &Fen, mode: CastlingMode) -> Option<(Chess, CastlingMode)> {
+    if let Ok(p) = fen.clone().into_position(mode) {
+        return Some((p, mode));
+    }
+    // A side never has more than 16 pieces, odds games included; a board full of queens has
+    // more legal moves than there is room for.
+    let board = &fen.as_setup().board;
+    if [shakmaty::Color::White, shakmaty::Color::Black]
+        .iter()
+        .any(|&c| board.by_color(c).count() > 16)
+    {
+        return None;
+    }
+    // Non-standard castling rights: treat as Chess960.
+    if let Ok(p) = fen.clone().into_position(CastlingMode::Chess960) {
+        return Some((p, CastlingMode::Chess960));
+    }
+    // A hand-made FEN with castling rights or an en passant square the board doesn't allow:
+    // drop them, as other chess software does. Odds games (chess.com's extra queens) have
+    // more material than a game can.
+    let p = fen
+        .clone()
+        .into_position::<Chess>(mode)
+        .or_else(PositionError::ignore_invalid_castling_rights)
+        .or_else(PositionError::ignore_invalid_ep_square)
+        .or_else(PositionError::ignore_too_much_material)
+        .ok()?;
+    Some((p, mode))
+}
+
 pub fn parse(pgn: &str) -> Result<Game, PgnError> {
     let (headers, body) = parse_headers(pgn);
     let hv = |k: &str| find_header(&headers, k).map(str::to_owned);
@@ -547,25 +595,9 @@ pub fn parse(pgn: &str) -> Result<Game, PgnError> {
         Some(fen) if !fen.trim().is_empty() => {
             let bad = || PgnError::BadFen(fen.clone());
             let parsed = Fen::from_ascii(fen.trim().as_bytes()).map_err(|_| bad())?;
-            match parsed.clone().into_position(mode) {
-                Ok(p) => p,
-                // Non-standard castling rights: treat as Chess960.
-                Err(_) => match parsed.clone().into_position(CastlingMode::Chess960) {
-                    Ok(p) => {
-                        mode = CastlingMode::Chess960;
-                        p
-                    }
-                    // A hand-made FEN with castling rights or an en passant square the
-                    // board doesn't allow: drop them, as other chess software does. Odds
-                    // games (chess.com's extra queens) have more material than a game can.
-                    Err(_) => parsed
-                        .into_position::<Chess>(mode)
-                        .or_else(PositionError::ignore_invalid_castling_rights)
-                        .or_else(PositionError::ignore_invalid_ep_square)
-                        .or_else(PositionError::ignore_too_much_material)
-                        .map_err(|_| bad())?,
-                },
-            }
+            let (pos, found) = start_position(&parsed, mode).ok_or_else(bad)?;
+            mode = found;
+            pos
         }
         _ => Chess::default(),
     };
@@ -762,6 +794,24 @@ mod tests {
         // A brace in a header value doesn't hide the headers after it.
         let g = parse("[Event \"Club {blitz\"]\n[White \"x\"]\n\n1. e4 *").unwrap();
         assert_eq!(g.header("White"), Some("x"));
+    }
+
+    #[test]
+    fn extra_pieces() {
+        let game = |fen: &str, mv: &str| parse(&format!("[FEN \"{fen}\"]\n\n1. {mv}"));
+        let odds = game(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/QNBQKBNR w Kkq - 0 1",
+            "e4",
+        );
+        assert!(odds.unwrap().extra_material());
+        let normal = game(
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "e4",
+        );
+        assert!(!normal.unwrap().extra_material());
+        // More legal moves than the move list holds.
+        let full = "KQQQQQQB/Q6Q/Q6Q/Q6Q/Q6Q/Q6Q/Q5RB/QQQQQQBk w - - 0 1";
+        assert!(matches!(game(full, "Ka1"), Err(PgnError::BadFen(_))));
     }
 
     #[test]

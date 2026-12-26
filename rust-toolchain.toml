@@ -1,0 +1,7 @@
+# One fixed Rust version, here and on GitHub: a new release brings new lints, and those would
+# stop deploys of code that hasn't changed. Raise it by hand when there is a reason to.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

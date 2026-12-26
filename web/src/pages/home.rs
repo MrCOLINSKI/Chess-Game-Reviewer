@@ -177,7 +177,14 @@ pub fn Home() -> impl IntoView {
         </section>
         <SampleReview/>
         </div>
-        <KeepGoing/>
+        // Progress from another device redraws these rows, never what is being typed above.
+        {
+            let pulled = crate::pages::profile::ctx().pulled;
+            move || {
+                pulled.track();
+                view! { <KeepGoing/> }
+            }
+        }
         <section class="legend">
             <h2>"How moves are graded"</h2>
             <p class="muted">"Each move is scored by how much it lowered your winning chances compared with the engine\u{2019}s best move."</p>
@@ -473,24 +480,19 @@ fn save_recent(list: &[(Site, String)]) {
 }
 
 /// The name typed on the home page, waiting for the site to confirm the player exists.
-/// Kept for the tab (a reload of the games page still counts), and in memory for when
-/// the browser won't store anything.
+/// Kept for the tab (a reload of the games page still counts).
 const PENDING: &str = "pending_player";
-thread_local! {
-    static PENDING_MEM: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-}
 
 /// A search for `typed` on `site`: it joins Recent once the site confirms the player.
 pub fn searched(site: Site, typed: &str) {
     util::session_remove(RETYPE);
     let v = format!("{}:{typed}", site_code(site));
     util::session_set(PENDING, &v);
-    PENDING_MEM.with(|p| *p.borrow_mut() = Some(v));
 }
 
 /// The pending name if it is `user` on `site`, as it was typed.
 fn pending(site: Site, user: &str) -> Option<String> {
-    let p = util::session_get(PENDING).or_else(|| PENDING_MEM.with(|p| p.borrow().clone()))?;
+    let p = util::session_get(PENDING)?;
     let (code, typed) = p.split_once(':')?;
     (code == site_code(site) && typed.eq_ignore_ascii_case(user)).then(|| typed.to_string())
 }
@@ -537,7 +539,6 @@ fn take_retype() -> Option<(Site, String)> {
 
 fn clear_pending() {
     util::session_remove(PENDING);
-    PENDING_MEM.with(|p| *p.borrow_mut() = None);
 }
 
 /// The games page found this player: a name searched from the home page joins Recent,

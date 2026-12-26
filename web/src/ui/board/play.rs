@@ -15,6 +15,21 @@ fn rect_of(el: &web_sys::Element) -> Rect {
 /// The dragged piece's style: centred on the pointer.
 fn ghost_style((left, top, size): Rect, x: f64, y: f64) -> String {
     let s = size / 8.0;
+    // Kept inside the window: past its edge the page would grow and get scrollbars.
+    let (x, y) = match crate::util::window()
+        .document()
+        .and_then(|d| d.document_element())
+    {
+        Some(page) => {
+            let edge = s * 0.56;
+            let within = |v: f64, end: i32| v.min(f64::from(end) - edge).max(edge);
+            (
+                within(x, page.client_width()),
+                within(y, page.client_height()),
+            )
+        }
+        None => (x, y),
+    };
     format!(
         "width:{s}px;height:{s}px;transform:translate3d({}px,{}px,0) scale(1.12)",
         x - left - s / 2.0,
@@ -56,7 +71,8 @@ thread_local! {
     static PROMO_DONE: RefCell<Done> = const { RefCell::new(None) };
 }
 
-fn close_promotion(pick: Option<Role>) {
+/// Closes the picker, playing the promotion if a piece was picked.
+pub fn close_promotion(pick: Option<Role>) {
     PROMO.with(|s| s.set(None));
     let done = PROMO_DONE.with(|d| d.borrow_mut().take());
     if let (Some(done), Some(role)) = (done, pick) {
@@ -286,6 +302,10 @@ pub fn PlayBoard(
         press.set_value((selected.get_untracked() == Some(sq)).then_some((sq, x, y, was_selected)));
     };
     let moved = move |ev: PointerEvent| {
+        // A second finger never takes over the first one's drag.
+        if !ev.is_primary() {
+            return;
+        }
         let Some((from, sx, sy, _)) = press.get_value() else {
             return;
         };
@@ -311,6 +331,9 @@ pub fn PlayBoard(
         }
     };
     let up = move |ev: PointerEvent| {
+        if !ev.is_primary() {
+            return;
+        }
         grabbing.set_value(false);
         if let Some((sq, sx, sy)) = tap.get_value() {
             tap.set_value(None);
@@ -350,13 +373,27 @@ pub fn PlayBoard(
             });
         }
     };
-    let cancel = move |_: PointerEvent| {
+    let let_go = move || {
         grabbing.set_value(false);
         tap.set_value(None);
         press.set_value(None);
         lifted.set(None);
         ghost.set(None);
     };
+    let cancel = move |ev: PointerEvent| {
+        if ev.is_primary() {
+            let_go();
+        }
+    };
+    // Escape puts a dragged piece back. On the window: a press doesn't focus the board.
+    let esc = window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.key() == "Escape" && lifted.try_get_untracked().flatten().is_some() {
+            ev.prevent_default();
+            let_go();
+            selected.set(None);
+        }
+    });
+    on_cleanup(move || esc.remove());
 
     // Keyboard play: a cursor square, moved with the arrow keys.
     let describe = move |sq: u8| {

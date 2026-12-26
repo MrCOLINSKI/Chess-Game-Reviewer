@@ -177,6 +177,7 @@ pub fn from_summary(g: &crate::chesscom::GameSummary) -> Option<Played> {
             Outcome::Win => 1.0,
             Outcome::Draw => 0.5,
             Outcome::Loss => 0.0,
+            Outcome::Aborted => return None,
         }),
         accuracy: None,
         day: (g.game.end_time.max(0) / 86_400) as u32,
@@ -193,9 +194,9 @@ pub fn record(log: &[Played], p: Played) -> Vec<Played> {
 }
 
 /// The opening family: the name before the first colon ("Sicilian Defense: Najdorf
-/// Variation" -> "Sicilian Defense").
+/// Variation" -> "Sicilian Defense"), grouped as on the openings pages.
 pub fn family(name: &str) -> &str {
-    name.split(':').next().unwrap_or(name).trim()
+    crate::family::place(name).0
 }
 
 #[derive(Debug, Clone, PartialEq)]

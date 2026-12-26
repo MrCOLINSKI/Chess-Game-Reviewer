@@ -158,6 +158,7 @@ pub fn PgnReview() -> impl IntoView {
                 } else {
                     None
                 },
+                own: true,
                 subtitle: [
                     game.known_header("Event").map(str::to_string),
                     game.known_header("Date").map(pgn_date),

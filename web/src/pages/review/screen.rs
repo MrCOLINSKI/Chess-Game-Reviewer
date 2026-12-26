@@ -210,8 +210,9 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 (d.ply, format!("{no}{}", sans[d.ply]), who, book, d.line)
             })
     };
+    let odds = game.extra_material();
     // The player's own game, once reviewed: logged for the profile's favourite openings.
-    if let Some(color) = data.user_color {
+    if let Some(color) = data.user_color.filter(|_| data.own) {
         let vs = if color == Color::White {
             data.black.name.clone()
         } else {
@@ -824,8 +825,16 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
             </div>
 
             <Show when=move || error.get().is_some()>
-                <div class="engine-err"><span>"The analysis stopped before finishing."</span>
-                <button class="btn sm" on:click=move |_| restart.update(|r| *r += 1)>"Restart analysis"</button></div>
+                <div class="engine-err">
+                {if odds {
+                    view! { <span>"This game starts with extra pieces, which Stockfish can\u{2019}t analyse. You can still play through the moves."</span> }.into_any()
+                } else {
+                    view! {
+                        <span>"The analysis stopped before finishing."</span>
+                        <button class="btn sm" on:click=move |_| restart.update(|r| *r += 1)>"Restart analysis"</button>
+                    }.into_any()
+                }}
+                </div>
             </Show>
 
             <div class="review-grid">
@@ -853,7 +862,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 <div class="panel">
                     {has_opening.then(|| view! {
                         <div class="opening-now" title="Opening so far">
-                            <img src="icons/book.png" alt="" width="18" height="18" style:visibility=move || if ply.get() == 0 { "hidden" } else { "visible" }/>
+                            <img src="/icons/book.png" alt="" width="18" height="18" style:visibility=move || if ply.get() == 0 { "hidden" } else { "visible" }/>
                             <span>{opening_now}</span>
                         </div>
                     })}

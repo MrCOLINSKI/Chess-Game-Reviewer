@@ -442,6 +442,7 @@ fn game_row(site: Site, g: &GameSummary, user: &str, month: &Month) -> impl Into
         Outcome::Win => ("win", "Won"),
         Outcome::Loss => ("loss", "Lost"),
         Outcome::Draw => ("draw", "Drew"),
+        Outcome::Aborted => ("draw", "Aborted"),
     };
     let route = Route::Review {
         site,
@@ -618,6 +619,13 @@ fn watch_new_games(
                         .iter()
                         .filter(|n| !known.iter().any(|g| g.game.url == n.game.url))
                         .count();
+                    // A new month would replace the list being read further down: only say so
+                    // (and look again), until the top of the page is back in view.
+                    let reading = util::window().scroll_y().unwrap_or(0.0) > 200.0;
+                    if reading && selected.try_get_untracked().flatten().as_ref() != Some(&m) {
+                        let _ = checked.try_set(Checked::New(new));
+                        return;
+                    }
                     // The month first: the list reads it when the games change.
                     if selected.try_get_untracked().flatten().as_ref() != Some(&m) {
                         let _ = selected.try_set(Some(m));
