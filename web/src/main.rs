@@ -11,6 +11,7 @@ fn main() {
     util::store_remove("puz_hist");
     util::set_theme(&util::theme(), false);
     services::update::watch();
+    ui::height::watch();
     ui::sound::unlock_on_first_gesture();
     // The placeholders from index.html; the app draws the real ones.
     if let Some(d) = util::window().document() {
