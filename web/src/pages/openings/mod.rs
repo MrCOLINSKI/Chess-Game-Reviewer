@@ -11,6 +11,7 @@ mod trainer;
 pub use book::{mark_learned, popularity, practised_count};
 pub use browse::Openings;
 pub use line::Opening;
+pub use rows::CourseLines;
 
 /// What to say when a move tried in practice isn't this line's but is played in another:
 /// `name` is the opening it leads to, empty when there is none.

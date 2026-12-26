@@ -1,6 +1,6 @@
 //! Building blocks of the lists: line rows, board thumbnails, featured cards and a
 //! family's variation groups.
-use super::book::{find, games, numbered, percent, unique, Family};
+use super::book::{family, find, games, learned, numbered, unique, Family};
 use crate::app::{go, Route};
 use crate::ui::board::{board_svg, BoardState};
 use crate::ui::icons::Ico;
@@ -42,8 +42,6 @@ fn picture(l: &Line, ps: &[Chess], ms: &[Move]) -> String {
 
 pub(super) fn line_row(i: usize, done: bool) -> impl IntoView {
     let l = &lines()[i];
-    let preview =
-        numbered(&l.moves[..l.moves.len().min(10)]) + if l.moves.len() > 10 { " …" } else { "" };
     view! {
         <button class="op-row" on:click=move |_| go(Route::Opening(i, false))>
             <span class="op-name">
@@ -51,7 +49,7 @@ pub(super) fn line_row(i: usize, done: bool) -> impl IntoView {
                 <b>{l.family().to_string()}</b>
                 {l.variation().map(|v| format!(": {v}"))}
             </span>
-            <span class="op-moves">{preview}</span>
+            <span class="op-moves">{numbered(&l.moves)}</span>
             <span class="op-eco">{l.eco}</span>
         </button>
     }
@@ -66,17 +64,11 @@ struct Group {
     games: u64,
 }
 
-/// A family's variations, the one played most first. The opening the family is named for is
-/// not among them when the page starts with it.
+/// A family's variations, the one played most first, and the opening it is named for.
 fn groups(fam: &Family) -> Vec<Group> {
-    let main = fam.main();
     let mut out: Vec<Group> = Vec::new();
     for &i in &fam.lines {
-        let sub = match place(lines()[i].name).1 {
-            Some(sub) => sub,
-            None if i == main => continue,
-            None => fam.name.into(),
-        };
+        let sub = place(lines()[i].name).1.unwrap_or(fam.name.into());
         let (name, rest) = group(&sub);
         let slot = out.iter().position(|g| g.name == name).unwrap_or_else(|| {
             out.push(Group {
@@ -97,7 +89,12 @@ fn groups(fam: &Family) -> Vec<Group> {
             (std::cmp::Reverse(l.reached), l.moves.len(), i)
         });
     }
-    out.sort_by(|a, b| b.games.cmp(&a.games).then_with(|| a.name.cmp(&b.name)));
+    // The variations come from the family's own opening, so that one leads.
+    let own = (place(lines()[fam.main()].name).1.is_none()).then_some(fam.name);
+    out.sort_by(|a, b| {
+        let key = |g: &Group| (own != Some(g.name.as_str()), std::cmp::Reverse(g.games));
+        key(a).cmp(&key(b)).then_with(|| a.name.cmp(&b.name))
+    });
     out
 }
 
@@ -108,14 +105,12 @@ pub(super) fn family_groups(
 ) -> impl IntoView {
     let total = fam.lines.len();
     let groups = groups(fam);
-    let single = groups.len() == 1;
-    // Groups left open, so Back from a line finds the family as it was.
-    let opened = crate::util::session_get("op_open").unwrap_or_default();
+    // All open; those closed stay closed, so Back from a line finds the family as it was.
+    let closed = crate::util::session_get("op_shut").unwrap_or_default();
     let rows = groups
         .into_iter()
         .map(|g| {
             let n = g.lines.len();
-            let share = percent(g.games, fam.games);
             // A group of one line is that line: name it fully ("Najdorf Variation, English
             // Attack"), not just the group it would have opened.
             if let [(i, _)] = g.lines[..] {
@@ -128,15 +123,11 @@ pub(super) fn family_groups(
                         <span class="op-group-ico">{mark.then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}</span>
                         <span class="op-group-name">{title}</span>
                         <span class="op-moves">{numbered(&lines()[i].moves)}</span>
-                        <span class="muted small op-group-n">"1 line"</span>
-                        <span class="op-share">{share}</span>
+                        <span class="op-eco">{lines()[i].eco}</span>
                     </button>
                 }
                 .into_any();
             }
-            // The moves of its shortest line.
-            let head = g.lines.iter().map(|&(i, _)| &lines()[i].moves).min_by_key(|m| m.len());
-            let preview = head.map(|m| numbered(&m[..m.len().min(10)]));
             let got = g.lines.iter().filter(|(i, _)| done.contains(i)).count();
             let items = g
                 .lines
@@ -144,22 +135,20 @@ pub(super) fn family_groups(
                 .map(|(i, label)| sub_row(i, label, done.contains(&i)))
                 .collect_view();
             let key = format!("{}/{}", fam.name, g.name);
-            let open = single || opened.lines().any(|l| l == key);
+            let open = !closed.lines().any(|l| l == key);
             view! {
                 <details class="op-group" open=open on:toggle=move |ev| {
                     let now = event_target::<web_sys::Element>(&ev).has_attribute("open");
-                    let all = crate::util::session_get("op_open").unwrap_or_default();
+                    let all = crate::util::session_get("op_shut").unwrap_or_default();
                     let mut keep: Vec<&str> = all.lines().filter(|l| *l != key).collect();
-                    if now {
+                    if !now {
                         keep.push(&key);
                     }
-                    crate::util::session_set("op_open", &keep.join("\n"));
+                    crate::util::session_set("op_shut", &keep.join("\n"));
                 }>
                     <summary>
                         <span class="op-group-name">{g.name}</span>
-                        <span class="op-moves">{preview}</span>
                         <span class="muted small op-group-n">{if got > 0 { format!("{got}/{n} learned") } else { format!("{n} lines") }}</span>
-                        <span class="op-share">{share}</span>
                     </summary>
                     <div class="list op-group-list">{items}</div>
                 </details>
@@ -168,22 +157,20 @@ pub(super) fn family_groups(
         })
         .collect_view();
     view! {
-        <div class="muted small count">{format!("{total} opening{} in {}, most played first", if total == 1 { "" } else { "s" }, fam.name)}</div>
+        <div class="muted small count">{format!("{total} opening{} in {}", if total == 1 { "" } else { "s" }, fam.name)}</div>
         <div class="op-groups">{rows}</div>
     }
 }
 
 fn sub_row(i: usize, label: String, done: bool) -> impl IntoView {
     let l = &lines()[i];
-    let preview =
-        numbered(&l.moves[..l.moves.len().min(12)]) + if l.moves.len() > 12 { " …" } else { "" };
     view! {
         <button class="op-row" on:click=move |_| go(Route::Opening(i, false))>
             <span class="op-name">
                 {done.then(|| view! { <span class="op-check" title="Learned"><Ico name="check"/></span> })}
                 <b>{label}</b>
             </span>
-            <span class="op-moves">{preview}</span>
+            <span class="op-moves">{numbered(&l.moves)}</span>
             <span class="op-eco">{l.eco}</span>
         </button>
     }
@@ -233,5 +220,16 @@ pub(super) fn same_name(index: usize) -> Option<impl IntoView> {
                 }).collect_view()}</div>
             </div>
         }
+    })
+}
+
+/// Every line of the opening a course teaches, under its lessons. Nothing for a course that
+/// is no opening (the traps).
+#[component]
+pub fn CourseLines(name: String) -> impl IntoView {
+    let fam = family(&name).filter(|f| f.name == name)?;
+    Some(view! {
+        <h2 class="op-section">{format!("Every {name} line")}</h2>
+        {family_groups(fam, &learned())}
     })
 }

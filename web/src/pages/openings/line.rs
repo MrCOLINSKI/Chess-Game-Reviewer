@@ -382,12 +382,17 @@ pub fn Opening(index: usize, practice: bool) -> impl IntoView {
     let (eco, name) = (line.eco, line.name);
     let desc = blurb(name);
     let elo_picker = move || elo_picker(elo);
-    // Back to the search results when that is where the line was opened from, otherwise
-    // to the line's family.
-    let (back, back_label) = if crate::app::came_from() == Some(Route::Openings) {
-        (Route::Openings, "Openings")
-    } else {
-        (Route::OpeningFamily(home(index).to_string()), home(index))
+    // Back to the search results or the course the line was opened from, otherwise to the
+    // line's family.
+    let (back, back_label) = match crate::app::came_from() {
+        Some(Route::Openings) => (Route::Openings, "Openings"),
+        Some(Route::Course(c)) => (
+            Route::Course(c),
+            review_core::course::courses()
+                .get(c)
+                .map_or("Openings", |c| c.name.as_str()),
+        ),
+        _ => (Route::OpeningFamily(home(index).to_string()), home(index)),
     };
 
     view! {

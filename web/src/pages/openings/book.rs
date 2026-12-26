@@ -277,16 +277,6 @@ pub(super) fn games(i: usize) -> u64 {
         .sum()
 }
 
-/// A share of games: "14%", "3.2%", "<0.1%".
-pub(super) fn percent(part: u64, whole: u64) -> String {
-    let p = part as f64 * 100.0 / whole.max(1) as f64;
-    match p {
-        _ if p >= 9.95 => format!("{p:.0}%"),
-        _ if p >= 0.05 => format!("{p:.1}%"),
-        _ => "<0.1%".into(),
-    }
-}
-
 /// A family of openings.
 pub(super) struct Family {
     pub(super) name: &'static str,

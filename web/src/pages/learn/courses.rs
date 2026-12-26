@@ -3,6 +3,7 @@ use super::{
     all_memory, chapter_key, course_index, due_count, lines_learned, memory, streak, today,
 };
 use crate::app::{go, Route};
+use crate::services::assets::WithLines;
 use crate::ui::board::{board_svg, BoardState};
 use crate::ui::icons::Ico;
 use leptos::prelude::*;
@@ -219,6 +220,7 @@ pub fn CoursePage(index: usize) -> impl IntoView {
                 <p class="muted small">"Learn a line with the explanations, then play it from memory. Lines you play cleanly come back for review after 1, 3, 7, 16 and 35 days."</p>
             </div>
             <div class="crs-chs">{rows}</div>
+            <WithLines><crate::pages::openings::CourseLines name=c.name.clone()/></WithLines>
         </section>
     }
     .into_any()

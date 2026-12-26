@@ -1,6 +1,6 @@
 //! The Openings page: search, featured lines and the family list, or one family's page.
 use super::book::{
-    families, home, learned, numbered, numbered_starts_with, percent, unique, Family, GAMBITS,
+    families, home, learned, numbered, numbered_starts_with, unique, Family, GAMBITS,
 };
 use super::rows::{family_groups, featured, line_row, thumb_named};
 use crate::app::{go, Route};
@@ -143,25 +143,18 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
             return crate::pages::learn::courses_section().into_any();
         }
         if q.is_empty() && !g && family.is_none() {
-            let games: u64 = fams.iter().map(|f| f.games).sum();
             return done.with_value(|d| view! {
-                <p class="muted small count">
-                    {format!("{total} openings in {} families, most played first. ", fams.len())}
-                    {format!("Counted in {:.1} million Lichess games.", games as f64 / 1e6)}
-                </p>
+                <p class="muted small count">{format!("{total} openings in {} families", fams.len())}</p>
                 <div class="op-grid">
-                    {fams.iter().enumerate().take(if all_fams.get() { usize::MAX } else { FAMS_SHOWN }).map(|(rank, f)| {
+                    {fams.iter().take(if all_fams.get() { usize::MAX } else { FAMS_SHOWN }).map(|f| {
                         let main = &lines()[f.main()];
                         let n = f.lines.len();
                         let got = f.lines.iter().filter(|i| d.contains(i)).count();
                         view! {
                             <button class="op-card" on:click=move |_| go(Route::OpeningFamily(f.name.to_string()))>
-                                <span class="op-card-name"><span class="op-rank">{rank + 1}</span>{f.name}</span>
+                                <span class="op-card-name">{f.name}</span>
                                 <span class="op-moves">{numbered(&main.moves[..main.moves.len().min(6)])}</span>
-                                <span class="muted small op-card-n">
-                                    <span>{if got > 0 { format!("{got} of {n} learned") } else { format!("{n} line{}", if n == 1 { "" } else { "s" }) }}</span>
-                                    <span title="Share of games">{percent(f.games, games)}</span>
-                                </span>
+                                <span class="muted small">{if got > 0 { format!("{got} of {n} learned") } else { format!("{n} line{}", if n == 1 { "" } else { "s" }) }}</span>
                                 {(got > 0).then(|| view! { <span class="op-bar"><span style=format!("width:{}%", got * 100 / n.max(1))></span></span> })}
                             </button>
                         }
@@ -219,7 +212,7 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
             {(q.is_empty() && family.is_none()).then(|| done.with_value(|d| view! {
                 <h2 class="op-section">"Famous ones"</h2>
                 <div class="op-feats">{featured(&GAMBITS, d)}</div>
-                <h2 class="op-section">"Every gambit, most played first"</h2>
+                <h2 class="op-section">"Every gambit"</h2>
             }))}
             <div class="muted small count">{format!("{} line{}", hits.len(), if hits.len() == 1 { "" } else { "s" })}</div>
             {if hits.is_empty() {

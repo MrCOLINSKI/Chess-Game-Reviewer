@@ -781,12 +781,23 @@ async fn main() -> anyhow::Result<()> {
         p.goto(&format!("{base}#/openings")).await?;
         p.click(".chip", "All openings").await?;
         // Families and a family's variations go by how much they are played.
-        let falling = |sel: &str| {
-            format!("(() => {{ const n = [...document.querySelectorAll('{sel}')].map(e => e.textContent.startsWith('<') ? 0 : parseFloat(e.textContent)); return n.length > 10 && n[0] > 0 && n.every((x, i) => !i || x <= n[i - 1]); }})()")
+        let in_order = |sel: &str, names: &[&str]| {
+            format!("(() => {{ const t = [...document.querySelectorAll('{sel}')].map(e => e.textContent); const at = {names:?}.map(n => t.indexOf(n)); return at.every((x, i) => x >= 0 && (!i || x > at[i - 1])); }})()")
         };
         p.click("button.more", "Show all").await?;
         run.check(
-            p.eval(&falling(".op-card-n > :last-child")).await? == true,
+            p.eval(&in_order(
+                ".op-card-name",
+                &[
+                    "Sicilian Defense",
+                    "French Defense",
+                    "Ruy Lopez",
+                    "Nimzo-Indian Defense",
+                    "Bongcloud Attack",
+                ],
+            ))
+            .await?
+                == true,
             "families listed most played first",
         );
         run.check(
@@ -804,20 +815,30 @@ async fn main() -> anyhow::Result<()> {
             .unwrap_or_default();
         run.check(
             !names.contains(&"Main line")
-                && !names.contains(&"Sicilian Defense")
+                && names.first() == Some(&"Sicilian Defense")
                 && names.contains(&"Najdorf Variation")
                 && names.contains(&"Dragon Variation"),
             format!("Sicilian grouped by variation ({} groups)", names.len()),
         );
         run.check(
-            p.eval(&falling(".op-share")).await? == true,
+            p.eval(&in_order(
+                ".op-group-name",
+                &["Closed", "Najdorf Variation", "Dragon Variation"],
+            ))
+            .await?
+                == true,
             "a family's variations listed most played first",
         );
-        p.click(".op-group summary", "Najdorf Variation").await?;
         run.check(
             p.wait_for(".op-group[open] .op-row", "English Attack", 5)
                 .await,
-            "a group opens to its sub-lines",
+            "every variation shows its lines",
+        );
+        run.check(
+            p.eval("(() => { const n = document.querySelectorAll('.op-group-list .op-row, .op-group-one').length; return n === parseInt(document.querySelector('.count').textContent) && ![...document.querySelectorAll('.op-groups .op-moves')].some(e => e.textContent.includes('\u{2026}') || e.scrollWidth > e.clientWidth + 1); })()")
+                .await?
+                == true,
+            "every line is listed with all its moves",
         );
         let dupes = p
             .eval("(() => { const t = [...document.querySelectorAll('.op-group-list .op-row b')].map(e => e.closest('.op-group').querySelector('.op-group-name').textContent + '/' + e.textContent); return t.length - new Set(t).size; })()")
@@ -833,7 +854,23 @@ async fn main() -> anyhow::Result<()> {
             unnamed == 0,
             format!("only named lines in a group ({unnamed} unnamed)"),
         );
-        p.click(".openings > .back", "Openings").await?;
+        // A course's page lists the whole opening under its lessons; Back from a line
+        // returns to it.
+        p.goto(&format!("{base}#/learn/italian")).await?;
+        run.check(
+            p.wait_for(".crs-chs ~ .op-groups .op-group-name", "Two Knights Defense", 10)
+                .await
+                && p.eval("[...document.querySelectorAll('.op-group-name')].some(e => e.textContent === 'Italian Game')").await? == true,
+            "a course lists every line of its opening under the lessons",
+        );
+        p.click(".op-group-one", "Italian Game").await?;
+        p.click(".opening-page .btn", "Italian Game").await?;
+        run.check(
+            p.wait_for(".course-page .op-group-name", "Two Knights Defense", 5)
+                .await,
+            "back from a line returns to the course",
+        );
+        p.goto(&format!("{base}#/openings")).await?;
         p.fill("input[type=search]", "Giuoco Pianissimo").await?;
         let found = "[...document.querySelectorAll('.list .op-row .op-name')].filter(e => e.textContent.trim() === 'Italian Game: Classical Variation, Giuoco Pianissimo').length";
         p.until_js(5, &format!("{found} > 0")).await;

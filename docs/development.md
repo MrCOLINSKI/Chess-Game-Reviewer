@@ -51,7 +51,7 @@ gives a run its own Chrome profile, so two runs can share a machine.
 |---|---|
 | `cargo run -p tools --release --bin pick_puzzles -- lichess_db_puzzle.csv.zst` | Picks the puzzle set from the Lichess puzzle dump into `web/assets/puzzles/` |
 | `cargo run -p tools --release --bin deepen_openings -- BOOK.bin [BOOK.bin…]` | Extends every opening line with master-book moves (Polyglot books, first that knows the position wins), then Stockfish (`stockfish` on PATH or `STOCKFISH=`) |
-| `cargo run -p tools --release --bin line_counts -- count\|apply …` | Counts how often each opening is played in a Lichess rated-games dump, for the ranking on the Openings page |
+| `cargo run -p tools --release --bin line_counts -- count\|apply …` | Counts how often each opening is played in a Lichess rated-games dump, for the order of the lists on the Openings page |
 | `cargo run -p tools --bin piece_sprites -- <dir> <out.svg> "<credit>"` | Builds a piece-set sprite for `web/src/ui/board/pieces/` |
 | `cargo run -p tools --release --bin calibrate` | Calibrates accuracy and move classes against reference reviews |
 | `MASTER_BIN=8 RARE_BELOW=5 cargo run -p tools --release --bin book_stats -- core/data/master_book.bin 2000 40 lichess_db_broadcast_*.pgn.zst` | Rebuilds the master-games book positions from Lichess broadcast dumps |
