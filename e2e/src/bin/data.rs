@@ -856,7 +856,7 @@ async fn main() -> anyhow::Result<()> {
         );
         // A course's page lists the whole opening under its lessons; Back from a line
         // returns to it.
-        p.goto(&format!("{base}#/learn/italian")).await?;
+        p.hash("#/learn/italian").await?;
         run.check(
             p.wait_for(".crs-chs ~ .op-groups .op-group-name", "Two Knights Defense", 10)
                 .await
@@ -870,7 +870,7 @@ async fn main() -> anyhow::Result<()> {
                 .await,
             "back from a line returns to the course",
         );
-        p.goto(&format!("{base}#/openings")).await?;
+        p.hash("#/openings").await?;
         p.fill("input[type=search]", "Giuoco Pianissimo").await?;
         let found = "[...document.querySelectorAll('.list .op-row .op-name')].filter(e => e.textContent.trim() === 'Italian Game: Classical Variation, Giuoco Pianissimo').length";
         p.until_js(5, &format!("{found} > 0")).await;
