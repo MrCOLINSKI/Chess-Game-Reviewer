@@ -3,7 +3,7 @@
 use crate::util;
 use gloo_net::http::{Request, RequestBuilder};
 use leptos::prelude::*;
-use review_core::sync::{fix_future, merge, worth_saving, Progress, KEYS};
+use review_core::sync::{add_puzzles, fix_future, merge, worth_saving, Progress, KEYS};
 use std::cell::Cell;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
@@ -12,8 +12,13 @@ pub(super) const STORE: &str = "profile";
 pub(super) const PIC: &str = "profile_pic";
 const SINCE: &str = "profile_since";
 const ROUNDS: u32 = 600_000;
-/// Minimum time between automatic syncs (ms).
-const QUIET_MS: f64 = 15_000.0;
+/// Minimum time between automatic syncs while using the site (ms). The server's free store
+/// takes 1,000 saves a day for everyone together; leaving the page saves at once anyway.
+const QUIET_MS: f64 = 300_000.0;
+/// The same when coming back to the page (progress may be waiting from another device).
+const BACK_MS: f64 = 15_000.0;
+/// This device's puzzles (name, played, rating) as last shared with the server.
+const PUZ_BASE: &str = "profile_puz";
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Session {
@@ -93,27 +98,28 @@ pub fn start() {
         pulled: RwSignal::new(0),
     };
     provide_context(s);
-    let soon = move || {
+    let soon = move |quiet: f64| {
         if !util::window().document().is_some_and(|d| d.hidden())
-            && js_sys::Date::now() - LAST.get() >= QUIET_MS
+            && js_sys::Date::now() - LAST.get() >= quiet
         {
             sync_now(s);
         }
     };
-    soon();
+    soon(QUIET_MS);
     if session().is_some() {
         leptos::task::spawn_local(load_account(s));
     }
-    let a = window_event_listener(leptos::ev::hashchange, move |_| soon());
+    let a = window_event_listener(leptos::ev::hashchange, move |_| soon(QUIET_MS));
     let b = window_event_listener(leptos::ev::visibilitychange, move |_| {
         // Leaving: send what was just done. Coming back: fetch what changed meanwhile.
         if util::window().document().is_some_and(|d| d.hidden()) {
             sync_now(s);
         } else {
-            soon();
+            soon(BACK_MS);
         }
     });
-    let t = set_interval_with_handle(soon, std::time::Duration::from_secs(60)).ok();
+    let t =
+        set_interval_with_handle(move || soon(QUIET_MS), std::time::Duration::from_secs(60)).ok();
     on_cleanup(move || {
         a.remove();
         b.remove();
@@ -284,9 +290,24 @@ fn local_progress() -> Progress {
         .collect()
 }
 
+fn puzzle_base(s: &Session) -> Option<(u32, i32)> {
+    let v = util::store_get(PUZ_BASE)?;
+    let mut parts = v.split('\t');
+    (parts.next()? == s.name).then_some(())?;
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+fn keep_puzzle_base(s: &Session, p: &Progress) {
+    let get = |k: &str| p.get(k).cloned().unwrap_or_default();
+    let v = format!("{}\t{}\t{}", s.name, get("puz_played"), get("puz_rating"));
+    util::store_set(PUZ_BASE, &v);
+}
+
 /// One round of sync. `Ok(true)` when progress from another device came in.
 async fn sync(s: &Session) -> Result<bool, Error> {
-    let (code, v) = send(authed(Request::get("/api/progress"), s).build()).await?;
+    // `NoStore`: Chrome holds a request back while an identical one stalls, unless told so.
+    let get = Request::get("/api/progress").cache(web_sys::RequestCache::NoStore);
+    let (code, v) = send(authed(get, s).build()).await?;
     if code != 200 {
         return Err(status_error(code));
     }
@@ -300,12 +321,15 @@ async fn sync(s: &Session) -> Result<bool, Error> {
             fix_future(&mut mine, day);
             fix_future(&mut theirs, day);
         }
+        add_puzzles(&mut mine, &theirs, puzzle_base(s));
         let merged = merge(&mine, &theirs);
         for (k, val) in &merged {
             if local.get(k) != Some(val) {
                 changed |= util::store_set(k, val);
             }
         }
+        // Set before the save: should its reply get lost, nothing is counted twice.
+        keep_puzzle_base(s, &merged);
         if !worth_saving(&merged, &remote) {
             return Ok(changed);
         }
@@ -313,7 +337,10 @@ async fn sync(s: &Session) -> Result<bool, Error> {
         let (code, v) = send(with_json(authed(Request::put("/api/progress"), s), &body)).await?;
         match code {
             200 => return Ok(changed),
-            409 => (rev, remote, _) = parse_progress(&v),
+            409 => {
+                keep_puzzle_base(s, &remote);
+                (rev, remote, _) = parse_progress(&v);
+            }
             c => return Err(status_error(c)),
         }
     }
@@ -363,7 +390,7 @@ async fn derive_key(name: &str, password: &str) -> Result<String, Error> {
 
 /// Signs this device out (local progress stays).
 fn forget(s: Sync) {
-    for k in [STORE, PIC, SINCE] {
+    for k in [STORE, PIC, SINCE, PUZ_BASE] {
         util::store_remove(k);
     }
     s.who.set(None);

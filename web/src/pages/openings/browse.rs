@@ -139,7 +139,7 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
 
     let body = move || {
         let q = query.get().trim().to_lowercase();
-        let qk = review_core::book::search_key(&q);
+        let qk = review_core::book::search_query(&q);
         let g = gambits.get();
         if browsing.get() {
             return crate::pages::learn::courses_section().into_any();
@@ -176,7 +176,8 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
             return done.with_value(|d| family_groups(f, d).into_any());
         }
         let keys = name_keys();
-        let by_moves = q.starts_with(|c: char| c.is_ascii_digit());
+        let played = review_core::book::searched_moves(&q);
+        let by_moves = played.is_some() || q.starts_with(|c: char| c.is_ascii_digit());
         // By moves or ECO code every line counts; by name each opening shows once.
         let by_eco = lines().iter().any(|l| l.eco.eq_ignore_ascii_case(&q));
         let pool: Vec<usize> = if by_moves || by_eco {
@@ -194,6 +195,12 @@ pub fn Openings(#[prop(optional)] family: Option<String>) -> impl IntoView {
                     || keys[*i].matches(&qk)
                     || l.eco.eq_ignore_ascii_case(&q)
                     || (by_moves && numbered_starts_with(&l.moves, &q))
+                    || played.as_ref().is_some_and(|p| {
+                        p.len() <= l.moves.len()
+                            && p.iter()
+                                .zip(&l.moves)
+                                .all(|(a, b)| b.eq_ignore_ascii_case(a))
+                    })
             })
             .map(|(i, _)| i)
             .collect();

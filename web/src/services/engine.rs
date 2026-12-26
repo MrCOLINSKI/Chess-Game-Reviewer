@@ -24,6 +24,7 @@ const FILE_WASM: &str = "/stockfish/stockfish-19-lite-single.js";
 /// Plain JavaScript build for browsers without WASM SIMD (older iPads and iPhones):
 /// several times slower, but it runs anywhere.
 const FILE_ASM: &str = "/stockfish/stockfish-19-asm.js";
+const NO_ANSWER: &str = "Engine stopped responding";
 const BOOT_MS: u64 = 30_000;
 /// The JavaScript build takes much longer to load on the old devices that need it.
 const BOOT_MS_JS: u64 = 90_000;
@@ -382,9 +383,13 @@ async fn search(
     bump_activity();
     // `None`: cut short for a search someone is waiting for. Its half-done answer is thrown
     // away, so a review's grades never depend on what else the engine was asked.
+    // A phone that was locked or in another app comes back past the time limit with a frozen
+    // engine: the position is searched once more, on a fresh one.
+    let mut again = true;
     let result = loop {
         match search_on(i, cmds, movetime_ms, review).await {
             Ok(None) => {}
+            Err(e) if again && e == NO_ANSWER => again = false,
             Ok(Some(lines)) => break Ok(lines),
             Err(e) => break Err(e),
         }
@@ -424,7 +429,7 @@ async fn search_on(
     let mut deadline = sleep(movetime_ms as u64 + 20_000);
     let mut lines = Vec::new();
     let result = loop {
-        match next_line(&mut rx, &mut deadline, "Engine stopped responding").await {
+        match next_line(&mut rx, &mut deadline, NO_ANSWER).await {
             Ok(l) if l.starts_with("bestmove") => {
                 lines.push(l);
                 break Ok(lines);

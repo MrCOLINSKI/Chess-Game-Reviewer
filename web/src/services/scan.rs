@@ -292,12 +292,14 @@ fn run_older_than(s: Scanner, every_ms: f64) {
         if let Err(e) = crate::services::assets::opening_book().await {
             error = Some(e);
         }
+        let no_book = error.is_some();
         for (site, name) in todo {
-            if error.is_some() || GEN.get() != gen {
+            if no_book || GEN.get() != gen {
                 break;
             }
+            // Trouble with one site doesn't keep the other from being read.
             if let Err(e) = scan_account(s, site, &name, gen).await {
-                error = Some(e);
+                error.get_or_insert(e);
             }
         }
         RUNNING.set(false);

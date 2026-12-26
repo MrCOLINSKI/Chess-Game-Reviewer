@@ -205,6 +205,12 @@ async fn fetch(site: Site, url: String, recheck: bool) -> Result<Rc<str>, FetchE
     match resp.status() {
         200 => {
             let text: Rc<str> = resp.text().await.map_err(|_| unreachable())?.into();
+            // An error page or a cut-off answer is never kept, so Retry asks again.
+            if !list && serde_json::from_str::<serde::de::IgnoredAny>(&text).is_err() {
+                return Err(FetchError::Other(format!(
+                    "Unexpected response from {name}."
+                )));
+            }
             CACHE.with(|c| {
                 c.borrow_mut()
                     .insert(&url, text.clone(), js_sys::Date::now())
@@ -375,12 +381,15 @@ pub async fn games_within(
     minutes: f64,
 ) -> Result<Arc<Vec<GameSummary>>, ApiError> {
     // Past months never change; the current one (and Lichess's latest games) gets
-    // new games, so keep it briefly. Archives are by UTC month; near midnight on the
+    // new games, so keep it briefly. So does one that ended in the last two days: its last
+    // games may be missing from the copy kept here. Archives are by UTC month; near midnight on the
     // 1st the local month can differ, so either counts as current.
     let now = js_sys::Date::new_0();
+    let lately = js_sys::Date::new(&(js_sys::Date::now() - 2.0 * 86_400_000.0).into());
     let is_current = month.year == 0
         || (month.year == now.get_utc_full_year() && month.month == now.get_utc_month() + 1)
-        || (month.year == now.get_full_year() && month.month == now.get_month() + 1);
+        || (month.year == now.get_full_year() && month.month == now.get_month() + 1)
+        || (month.year == lately.get_utc_full_year() && month.month == lately.get_utc_month() + 1);
     let ttl = if is_current {
         Ttl::Minutes(minutes)
     } else {

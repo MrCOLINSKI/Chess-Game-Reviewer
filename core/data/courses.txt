@@ -91,7 +91,7 @@ O-O | Castles first and gets the rook ready for the e-file, where Black's king s
 c6 | Supports the d5 knight once more.
 d4 | Opens the centre while Black's king is stuck on e6. White has a dangerous attack for the piece.
 
-= ruy | Ruy Lopez | The Spanish Game: pressure the knight that guards e5. Played at the top level since the 1500s.
+= ruy | Ruy Lopez | The Spanish Game: pressure the knight that guards e5. Written about since the 1500s and still a favourite at the top.
 - w | The Closed Ruy Lopez | The main line: slow manoeuvres and a long fight for the centre.
 e4 |
 e5 |
@@ -186,7 +186,7 @@ h3 | Stops ...Bg4 and gives the bishop a home on h2, so ...Nh5 won't win it for 
 c5 | Black hits d4.
 c3 | Keeps the centre solid.
 Nc6 |
-O-O | Both sides are developed. White has a solid position and simple plans: Nbd2, a4 and slow pressure.
+O-O | Both kings are safe. White has a solid position and simple plans: Nbd2, a4 and slow pressure.
 
 = qg | Queen's Gambit | Offer the c-pawn to pull Black's d-pawn away from the centre. Black can't keep it for long.
 - w | Queen's Gambit Declined | Black keeps the pawn on d5 with ...e6. White pins and pressures it.
@@ -234,7 +234,7 @@ Rd1 | Lines up on the d-file: White takes back on d4 next.
 Be7 |
 exd4 | White has an isolated pawn on d4: active pieces in exchange for a weakness.
 O-O |
-Nc3 | Everything is developed. White aims for d5 or a kingside attack.
+Nc3 | White aims for d5 or a kingside attack, with the bishop ready to come out from c1.
 
 - w | The Slav | Black protects d5 with ...c6 and keeps the c8 bishop free.
 d4 |
@@ -444,7 +444,7 @@ c5 | Black hits d4 from the side.
 c3 |
 Nc6 |
 O-O |
-b6 | Black prepares ...Bb7 and keeps a flexible position, ready for ...e5 or ...Nh5.
+b6 | Black prepares ...Bb7 and keeps a flexible position.
 
 = kingsgambit | King's Gambit | Give a pawn on move two to tear open the f-file. A favourite of the 1800s.
 - w | Accepted: the Kieseritzky | Black takes and hangs on with ...g5. White blows the kingside open.

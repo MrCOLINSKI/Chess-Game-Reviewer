@@ -47,9 +47,9 @@ const MAX_SIGNUPS: u32 = 5;
 const MAX_DATA: usize = 256 * 1024;
 const MAX_PICTURE: usize = 48 * 1024;
 /// Progress saves per profile per day. A busy day of puzzles is well under this (the app
-/// saves at most every 15 s, and only after a change); it stops one profile from using up
-/// the store's daily writes for everyone.
-const MAX_SAVES_PER_DAY: u32 = 1000;
+/// saves every 5 minutes and on leaving, only after a change); it stops one profile from
+/// using up the store's daily writes (1,000 on the free plan) for everyone.
+const MAX_SAVES_PER_DAY: u32 = 200;
 /// Picture changes per profile per day.
 const MAX_PICTURES_PER_DAY: u32 = 20;
 /// How long a deleted profile's id is remembered (KV copies elsewhere last about a minute).

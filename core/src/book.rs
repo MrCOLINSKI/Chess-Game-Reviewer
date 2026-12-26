@@ -619,6 +619,49 @@ pub fn search_key(s: &str) -> String {
         .replace("centre", "center")
 }
 
+/// A search folded with [`search_key`], with other names and common misspellings turned into
+/// the name the book uses.
+pub fn search_query(q: &str) -> String {
+    const SAME: [(&str, &str); 14] = [
+        ("petroff", "petrov"),
+        ("russian game", "petrov"),
+        ("qgd", "queens gambit declined"),
+        ("qga", "queens gambit accepted"),
+        ("kid", "kings indian defense"),
+        ("gruenfeld", "grunfeld"),
+        ("karo kann", "caro kann"),
+        ("karokann", "caro kann"),
+        ("sicillian", "sicilian"),
+        ("cicilian", "sicilian"),
+        ("center counter", "scandinavian"),
+        ("volga gambit", "benko gambit"),
+        ("spanish", "ruy lopez"),
+        ("spanish game", "ruy lopez"),
+    ];
+    let key = search_key(q);
+    SAME.iter()
+        .find(|(k, _)| *k == key)
+        .map_or(key, |(_, to)| to.to_string())
+}
+
+/// The moves in a search like "1. e4 e5 2. Nf3" or "e4 e5 nf3", lower case; `None` when it
+/// isn't at least two moves.
+pub fn searched_moves(q: &str) -> Option<Vec<String>> {
+    let moves: Vec<String> = q
+        .split(|c: char| c.is_whitespace() || c == '.')
+        .filter(|w| !w.is_empty() && !w.bytes().all(|b| b.is_ascii_digit()))
+        .map(str::to_lowercase)
+        .collect();
+    let is_move = |m: &String| {
+        m.starts_with("o-o")
+            || (m.len() >= 2
+                && m.bytes().all(|b| b"abcdefgh12345678nbrqkx+#".contains(&b))
+                && m.trim_end_matches(['+', '#'])
+                    .ends_with(|c: char| c.is_ascii_digit()))
+    };
+    (moves.len() >= 2 && moves.iter().all(is_move)).then_some(moves)
+}
+
 /// Whether a search matches a name, both folded with `search_key`: every word appears (any
 /// order), or the whole search does with spaces ignored ("carokann").
 pub fn key_matches(n: &str, q: &str) -> bool {
@@ -905,6 +948,31 @@ mod tests {
         assert!(name_matches("Queen's Gambit Declined", "QUEENS GAMBIT"));
         assert!(!name_matches("Queen's Gambit Declined", "kings"));
         assert!(name_matches("Anything", "  "));
+    }
+
+    #[test]
+    fn search_by_other_names_and_moves() {
+        assert_eq!(search_query("Petroff"), "petrov");
+        assert_eq!(search_query("Najdorf"), "najdorf");
+        for q in [
+            "petroff",
+            "qgd",
+            "qga",
+            "kid",
+            "gruenfeld",
+            "karo kann",
+            "center counter",
+            "volga gambit",
+            "spanish",
+        ] {
+            let k = search_query(q);
+            assert!(name_keys().iter().any(|n| n.rank(&k) <= 1), "{q}");
+        }
+        let moves = |q: &str| searched_moves(q).map(|m| m.join(" "));
+        assert_eq!(moves("1.e4 c5 2. Nf3").as_deref(), Some("e4 c5 nf3"));
+        assert_eq!(moves("e4 e5 nf3").as_deref(), Some("e4 e5 nf3"));
+        assert_eq!(moves("kings gambit"), None);
+        assert_eq!(moves("dutch a6"), None);
     }
 
     #[test]

@@ -2490,6 +2490,7 @@ dependencies = [
  "js-sys",
  "leptos",
  "review-core",
+ "serde",
  "serde_json",
  "shakmaty",
  "wasm-bindgen",

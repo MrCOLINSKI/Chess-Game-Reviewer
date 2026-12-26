@@ -58,7 +58,9 @@
         note = document.createElement("p");
         note.setAttribute("role", "alert");
         note.style.cssText = "max-width:26rem;margin:4rem auto;padding:0 1rem;text-align:center";
-        note.textContent = "Hindsight couldn\u2019t load. Check your connection and try again.";
+        note.textContent = window.WebAssembly
+          ? "Hindsight couldn\u2019t load. Check your connection and try again."
+          : "Hindsight needs a newer browser. On an iPhone or iPad in Lockdown Mode, turn it off for this site.";
         b.className = "btn";
         b.style.cssText = "display:flex;margin:1rem auto";
         b.textContent = "Try again";

@@ -361,7 +361,8 @@ pub fn review(game: &Game, evals: &[Option<PosEval>]) -> Review {
                 let only_move = eb
                     .second
                     .is_some_and(|s| wp_before - s.win_pct_for(color) >= mist);
-                if only_move && !recapture {
+                // Nor is a move great when it turns out to lose all the same.
+                if only_move && !recapture && wp_after >= LOSING {
                     c = Class::Great;
                 }
             }

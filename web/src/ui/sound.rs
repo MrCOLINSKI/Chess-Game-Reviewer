@@ -37,7 +37,8 @@ fn context() -> Option<(AudioContext, AudioBuffer)> {
             *c = Some((ac, buf));
         }
         let (ac, buf) = c.as_ref()?;
-        if ac.state() == AudioContextState::Suspended {
+        // Suspended, or "interrupted" on iOS after a call.
+        if ac.state() != AudioContextState::Running {
             let _ = ac.resume();
         }
         Some((ac.clone(), buf.clone()))

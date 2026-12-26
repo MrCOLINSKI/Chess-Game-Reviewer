@@ -99,13 +99,17 @@ pub fn coach(themes: &[&str]) -> (String, &'static str) {
     let mate_in = (1..=5).find(|n| has(&format!("mateIn{n}")));
     let prompt = match mate_in {
         Some(1) => "There\u{2019}s checkmate in one. Find it.".to_string(),
+        // Lichess's "mate in 5" means five or more.
+        Some(5) => "There\u{2019}s a forced checkmate. Find it.".into(),
         Some(n) => format!("There\u{2019}s checkmate in {n}. Find it."),
         None if has("hangingPiece") => "Something is left undefended. Can you win it?".into(),
         None if has("trappedPiece") => "One piece has nowhere to go. Can you win it?".into(),
         None if has("promotion") || has("advancedPawn") => {
             "A pawn is close to queening. Make it count.".into()
         }
-        None if has("defensiveMove") || has("equality") => {
+        None if has("equality")
+            || (has("defensiveMove") && !has("crushing") && !has("advantage")) =>
+        {
             "You\u{2019}re under pressure. Find the best defence.".into()
         }
         None if has("crushing") => "There\u{2019}s a winning move here. Find it.".into(),
@@ -131,7 +135,7 @@ pub fn coach(themes: &[&str]) -> (String, &'static str) {
         ("intermezzo", "Look for an in-between move."),
         (
             "quietMove",
-            "The best move isn\u{2019}t a check or a capture.",
+            "Look for a quiet move: not every move here is a check or a capture.",
         ),
         ("promotion", "Push the pawn, or clear its path."),
         ("zugzwang", "Whatever they move next will hurt them."),
@@ -142,7 +146,7 @@ pub fn coach(themes: &[&str]) -> (String, &'static str) {
         .find(|(t, _)| has(t))
         .map(|(_, h)| *h)
         .unwrap_or(if mate_in.is_some() {
-            "Start with a check."
+            "Look at every check first."
         } else {
             "Check every check, capture and threat."
         });

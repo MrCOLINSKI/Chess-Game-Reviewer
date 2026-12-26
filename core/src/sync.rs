@@ -155,6 +155,29 @@ pub fn merge(local: &Progress, remote: &Progress) -> Progress {
     out
 }
 
+/// Puzzles solved on two devices since they last synced count together: `local` with its
+/// own new ones put on top of `remote`'s. `base` is the (played, rating) both had after the
+/// last sync; without it the device with more puzzles simply wins (see [`merge`]).
+pub fn add_puzzles(local: &mut Progress, remote: &Progress, base: Option<(u32, i32)>) {
+    let num = |p: &Progress, k: &str| get(p, k).parse::<i64>().ok();
+    let (Some((played0, rating0)), Some(lp), Some(lr), Some(rp), Some(rr)) = (
+        base,
+        num(local, "puz_played"),
+        num(local, "puz_rating"),
+        num(remote, "puz_played"),
+        num(remote, "puz_rating"),
+    ) else {
+        return;
+    };
+    let new = lp - i64::from(played0);
+    if new <= 0 || rp <= i64::from(played0) {
+        return;
+    }
+    local.insert("puz_played".into(), (rp + new).to_string());
+    let rating = (rr + lr - i64::from(rating0)).max(100);
+    local.insert("puz_rating".into(), rating.to_string());
+}
+
 /// Whether `merged` has anything the server's copy lacks. The last lesson opened differs from
 /// device to device; on its own it isn't worth a save, or two devices would take turns
 /// overwriting it for as long as both are open.
@@ -498,5 +521,31 @@ mod tests {
         let m = Memory::default().after_drill(0, 100).after_drill(0, 101);
         assert_eq!(m.drilled_on(), 101);
         assert_eq!(m.after_drill(2, 110).drilled_on(), 110);
+    }
+
+    #[test]
+    fn puzzles_from_two_devices_add_up() {
+        let p = |played: &str, rating: &str| -> Progress {
+            [("puz_played", played), ("puz_rating", rating)]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .into()
+        };
+        let combine = |mut mine: Progress, theirs: &Progress, base| {
+            add_puzzles(&mut mine, theirs, base);
+            let m = merge(&mine, theirs);
+            (m["puz_played"].clone(), m["puz_rating"].clone())
+        };
+        let is = |a: &str, b: &str| (a.to_string(), b.to_string());
+        // Both had 3; four more here, three more there.
+        let base = Some((3, 800));
+        assert_eq!(
+            combine(p("7", "840"), &p("6", "780"), base),
+            is("10", "820")
+        );
+        // Only one of them moved on.
+        assert_eq!(combine(p("7", "840"), &p("3", "800"), base), is("7", "840"));
+        assert_eq!(combine(p("3", "800"), &p("6", "780"), base), is("6", "780"));
+        // Never synced before.
+        assert_eq!(combine(p("7", "840"), &p("6", "780"), None), is("7", "840"));
     }
 }
