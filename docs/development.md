@@ -4,7 +4,7 @@
 
 ```bash
 rustup target add wasm32-unknown-unknown
-cargo install trunk --locked
+cargo install trunk --locked   # Rust itself: the version in rust-toolchain.toml
 cd web && trunk build --release      # output: web/dist
 ```
 

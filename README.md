@@ -35,7 +35,7 @@ More detail: [docs/features.md](docs/features.md).
 | `precompress/` | Build step: strongest-level brotli copies of the big build files. |
 | `tools/` | Offline Rust tools that build the data files (puzzles, opening lines, piece sprites) and a local server. |
 | `e2e/` | Browser tests in Rust (Chromium over the DevTools protocol, fake chess.com/Lichess APIs). |
-| `docs/` | [Features in detail](docs/features.md), [development, testing and deploy](docs/development.md). |
+| `docs/` | [Features in detail](docs/features.md), [development, testing and deploy](docs/development.md), [running the site without a developer](docs/running-the-site.md). |
 
 ## Quick start
 
