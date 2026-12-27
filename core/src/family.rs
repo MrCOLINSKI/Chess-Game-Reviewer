@@ -78,6 +78,78 @@ pub fn place(name: &str) -> (&str, Option<Cow<'_, str>>) {
     (head, var.map(Cow::from))
 }
 
+/// Variations the book writes in two ways: family, the other way, the name used.
+const SAME: [(&str, &str, &str); 25] = [
+    ("Benko Gambit", "Zaitsev Variation", "Zaitsev System"),
+    ("Caro-Kann Defense", "Advance", "Advance Variation"),
+    ("Catalan Opening", "Closed", "Closed Variation"),
+    ("Dutch Defense", "Leningrad", "Leningrad Variation"),
+    (
+        "English Opening",
+        "Anglo-Dutch Variation",
+        "Anglo-Dutch Defense",
+    ),
+    (
+        "English Opening",
+        "King's English",
+        "King's English Variation",
+    ),
+    (
+        "English Opening",
+        "Mikenas-Carls",
+        "Mikenas-Carls Variation",
+    ),
+    ("English Opening", "Symmetrical", "Symmetrical Variation"),
+    ("French Defense", "Classical", "Classical Variation"),
+    ("Grob Opening", "Spike", "Spike Attack"),
+    (
+        "King's Gambit",
+        "Accepted: Allgaier",
+        "Accepted: Allgaier Gambit",
+    ),
+    (
+        "King's Gambit",
+        "Accepted: Kieseritzky",
+        "Accepted: Kieseritzky Gambit",
+    ),
+    (
+        "King's Gambit",
+        "Declined: Classical",
+        "Declined: Classical Variation",
+    ),
+    ("Modern Defense", "Averbakh Variation", "Averbakh System"),
+    ("Philidor Defense", "Hanham", "Hanham Variation"),
+    ("Philidor Defense", "Nimzowitsch", "Nimzowitsch Variation"),
+    (
+        "Queen's Gambit",
+        "Accepted: Classical",
+        "Accepted: Classical Defense",
+    ),
+    (
+        "Queen's Gambit",
+        "Declined: Austrian Attack",
+        "Declined: Austrian Defense",
+    ),
+    (
+        "Queen's Gambit",
+        "Declined: Three Knights",
+        "Declined: Three Knights Variation",
+    ),
+    ("Queen's Pawn Game", "Veresov", "Veresov Attack"),
+    ("Ruy Lopez", "Classical Defense", "Classical Variation"),
+    ("Ruy Lopez", "Exchange", "Exchange Variation"),
+    ("Scotch Game", "Paulsen", "Paulsen Attack"),
+    ("Scotch Game", "Paulsen Variation", "Paulsen Attack"),
+    ("Vienna Game", "Hamppe-Muzio", "Hamppe-Muzio Gambit"),
+];
+
+/// The name a family's group goes by, so a variation written two ways is one group.
+pub fn group_name<'a>(family: &str, name: &'a str) -> &'a str {
+    SAME.iter()
+        .find(|(f, from, _)| *f == family && *from == name)
+        .map_or(name, |(_, _, to)| to)
+}
+
 /// The group within the family that a name from [`place`] belongs to, and the rest of it:
 /// ("Najdorf Variation", "English Attack"). A gambit accepted or declined goes with the gambit.
 pub fn group(sub: &str) -> (&str, Option<Cow<'_, str>>) {
@@ -158,6 +230,26 @@ mod tests {
             group("With e3: Line, a"),
             ("With e3", Some("Line, a".into()))
         );
+    }
+
+    /// Every entry of `SAME` joins two groups the book really has.
+    #[test]
+    fn joined_groups_exist() {
+        let mut groups = std::collections::HashSet::new();
+        for l in crate::book::lines() {
+            if let (family, Some(sub)) = place(l.name) {
+                groups.insert((family.to_string(), group(&sub).0.to_string()));
+            }
+        }
+        for (family, from, to) in SAME {
+            for name in [from, to] {
+                assert!(
+                    groups.contains(&(family.into(), name.into())),
+                    "{family}: {name}"
+                );
+            }
+            assert_eq!(group_name(family, from), to);
+        }
     }
 
     /// Within a family no two openings go by the same name, and only one is the family's own.

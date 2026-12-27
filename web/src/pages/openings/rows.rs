@@ -6,7 +6,7 @@ use crate::ui::board::{board_svg, BoardState};
 use crate::ui::icons::Ico;
 use leptos::prelude::*;
 use review_core::book::{lines, Line};
-use review_core::family::{group, place};
+use review_core::family::{group, group_name, place};
 use review_core::pgn::move_squares;
 use shakmaty::{Chess, Color, Move};
 
@@ -69,7 +69,8 @@ fn groups(fam: &Family) -> Vec<Group> {
     let mut out: Vec<Group> = Vec::new();
     for &i in &fam.lines {
         let sub = place(lines()[i].name).1.unwrap_or(fam.name.into());
-        let (name, rest) = group(&sub);
+        let (own, rest) = group(&sub);
+        let name = group_name(fam.name, own);
         let slot = out.iter().position(|g| g.name == name).unwrap_or_else(|| {
             out.push(Group {
                 name: name.to_string(),
@@ -79,14 +80,16 @@ fn groups(fam: &Family) -> Vec<Group> {
             out.len() - 1
         });
         // The variation itself goes by its name.
-        let label = rest.map_or_else(|| name.to_string(), |r| r.into_owned());
+        let label = rest.map_or_else(|| own.to_string(), |r| r.into_owned());
         out[slot].lines.push((i, label));
         out[slot].games += games(i);
     }
     for g in &mut out {
-        g.lines.sort_by_key(|&(i, _)| {
-            let l = &lines()[i];
-            (std::cmp::Reverse(l.reached), l.moves.len(), i)
+        // The line the variation is named for, then those played most.
+        g.lines.sort_by_key(|(i, label)| {
+            let l = &lines()[*i];
+            let named = *label != g.name;
+            (named, std::cmp::Reverse(l.reached), l.moves.len(), *i)
         });
     }
     // The variations come from the family's own opening, so that one leads.

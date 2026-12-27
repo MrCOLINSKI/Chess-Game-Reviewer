@@ -59,3 +59,9 @@ Don't use *Re-run jobs* on an old run: that publishes the old version.
 
 There are no backups of profiles outside Cloudflare. Deleting the `PROFILES` storage there deletes
 everyone's progress on the server for good.
+
+## Where progress is stored
+
+Profiles and sign-ins are in Cloudflare KV (1,000 writes a day on the free plan). Progress goes to a
+D1 database when one is bound to the Pages project as `PROGRESS_DB` (100,000 writes a day), and to
+KV when none is. Once it is bound, leave it: newer progress is only in the database.

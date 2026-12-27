@@ -26,6 +26,41 @@ pub(super) struct Session {
     token: String,
 }
 
+/// Whose progress this device holds: the profile it last synced with, kept after signing out.
+const OWNER: &str = "progress_of";
+
+pub(super) fn owner() -> Option<String> {
+    util::store_get(OWNER).filter(|n| valid_name(n))
+}
+
+/// Before `name` signs in: another profile's progress on this device is put aside for when
+/// they sign in here again, never added to `name`'s; `name`'s own, put aside earlier, is back.
+fn make_room(name: &str) {
+    let aside = |n: &str| format!("progress_of_{}", n.to_ascii_lowercase());
+    if let Some(other) = owner().filter(|o| !o.eq_ignore_ascii_case(name)) {
+        let theirs = local_progress();
+        if let Ok(text) = serde_json::to_string(&theirs) {
+            // Not saved (no space): leave everything as it is rather than lose it.
+            if !theirs.is_empty() && !util::store_set(&aside(&other), &text) {
+                return;
+            }
+        }
+        for k in KEYS {
+            util::store_remove(k);
+        }
+    }
+    util::store_set(OWNER, name);
+    let mine = util::store_get(&aside(name))
+        .and_then(|t| serde_json::from_str::<Progress>(&t).ok())
+        .unwrap_or_default();
+    if !mine.is_empty() {
+        for (k, v) in merge(&local_progress(), &mine) {
+            util::store_set(&k, &v);
+        }
+    }
+    util::store_remove(&aside(name));
+}
+
 /// The profile signed in on this device. A damaged stored value is dropped, so the page
 /// shows "signed out" instead of failing every sync.
 pub(super) fn session() -> Option<Session> {
@@ -312,6 +347,11 @@ async fn sync(s: &Session) -> Result<bool, Error> {
         return Err(status_error(code));
     }
     let (mut rev, mut remote, day) = parse_progress(&v);
+    // Someone else signed in while waiting: the progress here is theirs now.
+    if !s.is_current() {
+        return Err(Error::SignedOut);
+    }
+    util::store_set(OWNER, &s.name);
     let mut changed = false;
     // A 409 means another device saved in between: merge with that and try again.
     for _ in 0..4 {
@@ -337,6 +377,7 @@ async fn sync(s: &Session) -> Result<bool, Error> {
         let (code, v) = send(with_json(authed(Request::put("/api/progress"), s), &body)).await?;
         match code {
             200 => return Ok(changed),
+            409 if !s.is_current() => return Err(Error::SignedOut),
             409 => {
                 keep_puzzle_base(s, &remote);
                 (rev, remote, _) = parse_progress(&v);
@@ -470,6 +511,8 @@ pub(super) async fn enter(
         let _ = send(authed(Request::post("/api/account/logout"), &sess).build()).await;
         return Err(Error::Storage);
     }
+    make_room(name);
+    s.pulled.update(|n| *n += 1);
     s.who.set(Some(name.to_string()));
     LAST.set(f64::NEG_INFINITY);
     sync_now(s);
@@ -504,7 +547,8 @@ pub(super) async fn leave(s: Sync, delete: bool) -> Result<(), Error> {
     // from this device, so nobody here can use it again.
     if delete {
         match sent? {
-            (200, _) => {}
+            // The progress stays here and belongs to nobody: the next profile may have it.
+            (200, _) => util::store_remove(OWNER),
             (401, _) => {
                 forget(s);
                 s.status.set(Status::Idle);

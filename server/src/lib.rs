@@ -7,6 +7,13 @@
 //! PBKDF2 (600k rounds, salted with the username) and sends that. The server keeps only
 //! SHA-256(random salt || key), so a leaked store can't be used to sign in.
 //!
+//! Progress goes to the D1 database bound as `PROGRESS_DB` when there is one: the free plan
+//! takes 100,000 writes a day there, against KV's 1,000. A profile's progress moves over from
+//! KV with its next save. Without the binding everything stays in KV.
+//!
+//! D1 layout
+//!   progress(name, id, rev, body)   body: the record below, as JSON
+//!
 //! KV layout
 //!   user:<name>              {id, salt, hash, created}   id: random, new for every signup
 //!   progress:<name>          {id, rev, data, updated, day, writes}   id: the profile's, so a
@@ -31,8 +38,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+use worker::wasm_bindgen::JsValue;
 use worker::{
-    event, kv::KvStore, Context, EncodeBody, Env, Headers, Method, Request, Response, Result,
+    event, kv::KvStore, Context, D1Database, EncodeBody, Env, Headers, Method, Request, Response,
+    Result,
 };
 
 const SESSION_TTL: u64 = 180 * 24 * 3600;
@@ -48,7 +57,7 @@ const MAX_DATA: usize = 256 * 1024;
 const MAX_PICTURE: usize = 48 * 1024;
 /// Progress saves per profile per day. A busy day of puzzles is well under this (the app
 /// saves every 5 minutes and on leaving, only after a change); it stops one profile from
-/// using up the store's daily writes (1,000 on the free plan) for everyone.
+/// using up the store's daily writes for everyone.
 const MAX_SAVES_PER_DAY: u32 = 200;
 /// Picture changes per profile per day.
 const MAX_PICTURES_PER_DAY: u32 = 20;
@@ -398,10 +407,73 @@ async fn login(kv: &KvStore, mut req: Request) -> Result<Response> {
     signed_in(&user, &name, &token)
 }
 
-async fn progress(kv: &KvStore, mut req: Request, name: &str, user: &User) -> Result<Response> {
-    let key = format!("progress:{name}");
-    let found: Option<Stored> = kv.get(&key).json().await?;
-    let found = found.filter(|s| s.belongs_to(&user.id));
+/// Runs a statement on the progress table and gives its first row's `col`; makes the table
+/// the first time.
+async fn row(db: &D1Database, sql: &str, args: &[JsValue], col: &str) -> Result<Option<Value>> {
+    let first = || async { db.prepare(sql).bind(args)?.first::<Value>(Some(col)).await };
+    match first().await {
+        Err(e) if e.to_string().contains("no such table") => {
+            db.prepare(
+                "CREATE TABLE IF NOT EXISTS progress (name TEXT PRIMARY KEY, id TEXT NOT NULL, \
+                 rev INTEGER NOT NULL, body TEXT NOT NULL) WITHOUT ROWID",
+            )
+            .run()
+            .await?;
+            first().await
+        }
+        r => r,
+    }
+}
+
+/// `user`'s stored progress: from D1, or from KV if it hasn't moved over yet.
+async fn load(
+    kv: &KvStore,
+    db: Option<&D1Database>,
+    name: &str,
+    user: &User,
+) -> Result<Option<Stored>> {
+    if let Some(db) = db {
+        let sql = "SELECT body FROM progress WHERE name = ?1";
+        let body = row(db, sql, &[name.into()], "body").await?;
+        let found: Option<Stored> = match body.as_ref().and_then(Value::as_str) {
+            Some(text) => Some(serde_json::from_str(text)?),
+            None => None,
+        };
+        if let Some(s) = found.filter(|s| s.belongs_to(&user.id)) {
+            return Ok(Some(s));
+        }
+    }
+    let found: Option<Stored> = kv.get(&format!("progress:{name}")).json().await?;
+    Ok(found.filter(|s| s.belongs_to(&user.id)))
+}
+
+/// Stores `new` in place of revision `new.rev - 1`; false when another device was faster.
+async fn save(kv: &KvStore, db: Option<&D1Database>, name: &str, new: &Stored) -> Result<bool> {
+    let text = serde_json::to_string(new)?;
+    let Some(db) = db else {
+        kv.put(&format!("progress:{name}"), text)?.execute().await?;
+        return Ok(true);
+    };
+    let sql = "INSERT INTO progress (name, id, rev, body) VALUES (?1, ?2, ?3, ?4) \
+               ON CONFLICT (name) DO UPDATE SET id = ?2, rev = ?3, body = ?4 \
+               WHERE progress.rev = ?3 - 1 OR progress.id <> ?2 RETURNING rev";
+    let args = [
+        name.into(),
+        new.id.as_str().into(),
+        (new.rev as f64).into(),
+        text.into(),
+    ];
+    Ok(row(db, sql, &args, "rev").await?.is_some())
+}
+
+async fn progress(
+    kv: &KvStore,
+    db: Option<&D1Database>,
+    mut req: Request,
+    name: &str,
+    user: &User,
+) -> Result<Response> {
+    let found = load(kv, db, name, user).await?;
     let first = found.is_none();
     let stored = found.unwrap_or_default();
     // The day by the server's clock, so a device whose clock is wrong can tell.
@@ -431,8 +503,7 @@ async fn progress(kv: &KvStore, mut req: Request, name: &str, user: &User) -> Re
         day,
         writes: saves + 1,
     };
-    let text = serde_json::to_string(&new)?;
-    if text.len() > MAX_DATA {
+    if serde_json::to_string(&new)?.len() > MAX_DATA {
         return fail(413, "too_big");
     }
     // Changed elsewhere since this device last read it: it merges and tries again.
@@ -453,7 +524,10 @@ async fn progress(kv: &KvStore, mut req: Request, name: &str, user: &User) -> Re
     if first && !user.id.is_empty() && kv.get(&gone_key(&user.id)).text().await?.is_some() {
         return fail(401, "signed_out");
     }
-    kv.put(&key, text)?.execute().await?;
+    if !save(kv, db, name, &new).await? {
+        let now = load(kv, db, name, user).await?.unwrap_or_default();
+        return reply(json!({ "rev": now.rev, "data": now.data, "day": day }), 409);
+    }
     reply(json!({ "rev": new.rev }), 200)
 }
 
@@ -463,7 +537,13 @@ fn gone_key(id: &str) -> String {
 
 /// Deletes the profile and everything stored under it. The profile itself and this sign-in go
 /// last: if a step fails, the person is still signed in and can try again.
-async fn delete_account(kv: &KvStore, name: &str, session: &str, user: &User) -> Result<Response> {
+async fn delete_account(
+    kv: &KvStore,
+    db: Option<&D1Database>,
+    name: &str,
+    session: &str,
+    user: &User,
+) -> Result<Response> {
     if !user.id.is_empty() {
         // A precaution: failing to write it mustn't stop the deletion.
         let _ = kv
@@ -471,6 +551,10 @@ async fn delete_account(kv: &KvStore, name: &str, session: &str, user: &User) ->
             .expiration_ttl(GONE_TTL)
             .execute()
             .await;
+    }
+    if let Some(db) = db {
+        let sql = "DELETE FROM progress WHERE name = ?1 RETURNING name";
+        row(db, sql, &[name.into()], "name").await?;
     }
     for k in [
         &format!("progress:{name}"),
@@ -533,6 +617,7 @@ async fn route(req: Request, env: Env) -> Result<Response> {
     let Ok(kv) = env.kv("PROFILES") else {
         return fail(503, "off");
     };
+    let db = env.d1("PROGRESS_DB").ok();
     let url = req.url()?;
     let path = url.path().trim_start_matches("/api/").to_string();
     let method = req.method();
@@ -561,9 +646,13 @@ async fn route(req: Request, env: Env) -> Result<Response> {
     };
     match (path.as_str(), method) {
         ("account", Method::Get) => account(&kv, &name, &user).await,
-        ("account", Method::Delete) => delete_account(&kv, &name, &session, &user).await,
+        ("account", Method::Delete) => {
+            delete_account(&kv, db.as_ref(), &name, &session, &user).await
+        }
         ("account/picture", Method::Put) => set_picture(&kv, req, &name).await,
-        ("progress", Method::Get | Method::Put) => progress(&kv, req, &name, &user).await,
+        ("progress", Method::Get | Method::Put) => {
+            progress(&kv, db.as_ref(), req, &name, &user).await
+        }
         _ => fail(404, "not_found"),
     }
 }

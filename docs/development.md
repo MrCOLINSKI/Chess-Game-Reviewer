@@ -37,7 +37,7 @@ cargo run -p e2e --bin data  -- http://127.0.0.1:8080/        # data files, fail
 cargo run -p e2e --bin flows -- http://127.0.0.1:8080/        # promotion, play to mate, drills, hints, history, theme
 
 # Profiles need the API too: build the worker (end of build.sh), then serve with local KV
-npx wrangler pages dev web/dist --kv PROFILES --port 8790 &
+npx wrangler pages dev web/dist --kv PROFILES --d1 PROGRESS_DB --port 8790 &
 cargo run -p e2e --bin profile -- http://localhost:8790/
 ```
 
@@ -68,6 +68,10 @@ It deploys only after the checks in `ci.yml` (fmt, clippy, unit tests) and the `
 and `flows` browser tests against the fresh `web/dist` pass. After uploading, it checks that the live site's
 `/version.txt` (the commit, written by `build.sh`) matches.
 It needs the repo secret `CLOUDFLARE_API_TOKEN` (a token with *Account → Cloudflare Pages → Edit*).
+
+Progress is stored in a D1 database bound as `PROGRESS_DB` (same place, D1 database); the worker
+makes its table and moves each profile over from KV at its next save. Without that binding
+progress stays in KV, which takes 1,000 writes a day on the free plan.
 
 Profiles need a KV namespace bound to the Pages project as `PROFILES` (dashboard: Workers & Pages →
 hindsight-chess → Settings → Bindings → Add → KV namespace). Without it the API answers 503 and the

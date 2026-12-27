@@ -179,7 +179,10 @@ pub fn Account() -> impl IntoView {
                 </form>
                 <div class="acct-preview">
                     <h2 class="op-section">"On this device"</h2>
-                    <p class="muted small">"Signing in keeps all of this and adds it to your profile."</p>
+                    <p class="muted small">{match super::sync::owner() {
+                        Some(name) => format!("This is {name}\u{2019}s progress. It is only added to {name}\u{2019}s profile: signing in with another one opens that profile\u{2019}s own."),
+                        None => "Signing in keeps all of this and adds it to your profile.".into(),
+                    }}</p>
                     {st.any().then(|| tiles(&st))}
                     {favourites()}
                     <h2 class="op-section">"Linked accounts"</h2>

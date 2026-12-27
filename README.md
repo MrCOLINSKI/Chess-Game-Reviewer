@@ -56,5 +56,5 @@ Hindsight's code is licensed under the [GNU GPL v3.0 or later](LICENSE). Bundled
 - Stockfish 19 — GPLv3 (`web/assets/stockfish/COPYING.txt`), WASM port by Nathan Rugg.
 - Pieces (picked on the profile page, Merida by default) — Merida by Armando Hernandez Marroquin (GPLv2+), Celtic by Maurizio Monge (MIT), Kosal by Kosal Sen (CC BY 4.0), all via Lichess; Classic by Cburnett (CC BY-SA 3.0), via cm-chessboard. Sprites built with `cargo run -p tools --bin piece_sprites`.
 - Opening names — lichess-org/chess-openings (CC0).
-- Move-classification and time-control icons (`web/assets/icons`) are from chess.com's public brand resources (chess.com/article/view/chess-com-brand-resources).
+- Move-classification and time-control icons (`web/assets/icons`) were drawn for this project.
 - Not affiliated with chess.com; uses its public API.
