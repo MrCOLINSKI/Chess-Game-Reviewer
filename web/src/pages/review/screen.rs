@@ -862,7 +862,7 @@ pub(super) fn ReviewScreen(data: ReviewData, back: Route) -> impl IntoView {
                 <div class="panel">
                     {has_opening.then(|| view! {
                         <div class="opening-now" title="Opening so far">
-                            <img src="/icons/book.svg" alt="" width="18" height="18" style:visibility=move || if ply.get() == 0 { "hidden" } else { "visible" }/>
+                            <img src="/icons/book.png" alt="" width="18" height="18" style:visibility=move || if ply.get() == 0 { "hidden" } else { "visible" }/>
                             <span>{opening_now}</span>
                         </div>
                     })}
